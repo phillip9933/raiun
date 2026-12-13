@@ -122,6 +122,7 @@ enum DavMultistatus {
     var result: [CloudItem] = []
     var paths = Set<String>()
     var ids = Set<String>()
+    var checksumIDs = Set<Data>()
     var foundSelf = false
     for response in document.children {
       try Task.checkCancellation()
@@ -151,7 +152,11 @@ enum DavMultistatus {
       let id =
         optional(properties, "fileid", "http://owncloud.org/ns")
         ?? optional(properties, "id", "http://owncloud.org/ns")
-      guard let id, !id.isEmpty, ids.insert(id).inserted else { throw CloudError.invalidResponse }
+      guard let id, !id.isEmpty else { throw CloudError.invalidResponse }
+      let unique =
+        inspectChecksums == nil
+        ? ids.insert(id).inserted : checksumIDs.insert(Data(id.utf8)).inserted
+      guard unique else { throw CloudError.invalidResponse }
       let name = optional(properties, "name", "http://owncloud.org/ns") ?? url.lastPathComponent
       let contentType = optional(properties, "getcontenttype")
       let encrypted =
@@ -233,7 +238,7 @@ enum DavMultistatus {
             entry.text.utf8.count <= 4_096
           else { throw CloudError.invalidResponse }
           let tokens = entry.text.split(whereSeparator: \.isWhitespace)
-          guard !tokens.isEmpty else { throw CloudError.invalidResponse }
+          if tokens.isEmpty { continue }
           for token in tokens {
             let parts = token.split(separator: ":", omittingEmptySubsequences: false)
             guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty,

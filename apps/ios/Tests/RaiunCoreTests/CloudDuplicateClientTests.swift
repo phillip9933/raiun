@@ -77,6 +77,9 @@ final class CloudDuplicateClientTests: XCTestCase {
       _ = try await compare(transport, files: [item("a"), item("a")])
       XCTFail("Ambiguous item IDs")
     } catch { XCTAssertEqual(error as? CloudError, .invalidResponse) }
+    let zero = try await compare(transport, files: [item("a", size: 0), item("b", size: 0)])
+    XCTAssertTrue(zero.groups.isEmpty)
+    XCTAssertEqual(zero.skipped, 0)
     let requests = await transport.recorded()
     XCTAssertTrue(requests.isEmpty)
   }
@@ -97,6 +100,13 @@ final class CloudDuplicateClientTests: XCTestCase {
       transport(row("b", extra: checksum)), files: [item("a"), item("b", version: "W/\"v1\"")])
     XCTAssertEqual(weak.skipped, 1)
     XCTAssertTrue(weak.groups.isEmpty)
+  }
+
+  func testEmptyChecksumEntrySkipsOnlyThatFile() async throws {
+    let empty = "<oc:checksums><oc:checksum/></oc:checksums>"
+    let result = try await compare(transport(row("b", extra: empty)))
+    XCTAssertTrue(result.groups.isEmpty)
+    XCTAssertEqual(result.skipped, 1)
   }
 
   func testMalformedDeniedAndConflictingEvidenceNeverReturnsPartialMatches() async throws {

@@ -34,13 +34,16 @@ struct BrowserCloudDuplicates: View {
             Text("Some files could not be checked. Results may be incomplete.")
               .fixedSize(horizontal: false, vertical: true)
               .raiunSettingsRowSurface()
-          } else if report.groups.isEmpty {
+          }
+          if report.matches.isEmpty {
             Text("No matches found").raiunSettingsRowSurface()
           }
-          ForEach(report.groups.indices, id: \.self) { index in
-            let group = report.groups[index]
+          ForEach(report.matches.indices, id: \.self) { index in
+            let match = report.matches[index]
+            let group = match.files
             Section {
-              ForEach(group) { file in
+              ForEach(group.indices, id: \.self) { offset in
+                let file = group[offset]
                 Text(verbatim: file.name)
                   .fixedSize(horizontal: false, vertical: true)
                   .raiunSettingsRowSurface()
@@ -49,7 +52,7 @@ struct BrowserCloudDuplicates: View {
               if let size = group.first?.size {
                 Text(
                   verbatim:
-                    "\(group.count) × \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))"
+                    "\(group.count) × \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) · \(match.algorithm)"
                 )
               }
             }

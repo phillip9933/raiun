@@ -12,7 +12,8 @@ final class CloudDuplicateReportTests: XCTestCase {
     let small = [file("smaller-first", size: 2), file("smaller-second", size: 2)]
     let large = [file("larger-first", size: 4), file("larger-second", size: 4)]
     let rows = [small[0], large[0], small[1], large[1]]
-    let checksums = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, ["SHA-256": sha256]) })
+    let checksums = Dictionary(
+      uniqueKeysWithValues: rows.map { (Data($0.id.utf8), ["SHA-256": sha256]) })
 
     let report = try CloudDuplicateReport.compare(candidates: rows, checksums: checksums)
 
@@ -20,17 +21,18 @@ final class CloudDuplicateReportTests: XCTestCase {
     XCTAssertEqual(report.skipped, 0)
   }
 
-  func testMixedAlgorithmsUseSharedDigestAndDoNotRepeatGroup() throws {
+  func testSharedWeakDigestCannotExpandStrongerPair() throws {
     let rows = [file("one"), file("two"), file("three")]
     let report = try CloudDuplicateReport.compare(
       candidates: rows,
       checksums: [
-        "one": ["SHA-256": sha256, "SHA-1": sha1, "MD5": md5],
-        "two": ["SHA-256": sha256, "SHA-1": sha1, "MD5": md5],
-        "three": ["SHA-1": sha1],
+        Data("one".utf8): ["SHA-256": sha256, "SHA-1": sha1, "MD5": md5],
+        Data("two".utf8): ["SHA-256": sha256, "SHA-1": sha1, "MD5": md5],
+        Data("three".utf8): ["SHA-1": sha1],
       ])
 
-    XCTAssertEqual(report.groups, [rows])
+    XCTAssertEqual(report.groups, [[rows[0], rows[1]]])
+    XCTAssertEqual(report.matches.map(\.algorithm), ["SHA-256"])
     XCTAssertEqual(report.skipped, 0)
   }
 
@@ -42,7 +44,9 @@ final class CloudDuplicateReportTests: XCTestCase {
     ] {
       let report = try CloudDuplicateReport.compare(
         candidates: rows,
-        checksums: ["one": ["SHA-256": sha256, "MD5": md5], "two": conflictingEvidence])
+        checksums: [
+          Data("one".utf8): ["SHA-256": sha256, "MD5": md5], Data("two".utf8): conflictingEvidence,
+        ])
 
       XCTAssertTrue(report.groups.isEmpty)
       XCTAssertEqual(report.skipped, 0)
@@ -56,8 +60,9 @@ final class CloudDuplicateReportTests: XCTestCase {
     let report = try CloudDuplicateReport.compare(
       candidates: [last, bridge, first],
       checksums: [
-        "first": ["SHA-256": sha256], "bridge": ["SHA-256": sha256, "MD5": md5],
-        "last": ["MD5": md5],
+        Data("first".utf8): ["SHA-256": sha256],
+        Data("bridge".utf8): ["SHA-256": sha256, "MD5": md5],
+        Data("last".utf8): ["MD5": md5],
       ])
 
     XCTAssertEqual(report.groups, [[bridge, first]])
@@ -68,8 +73,9 @@ final class CloudDuplicateReportTests: XCTestCase {
     let report = try CloudDuplicateReport.compare(
       candidates: [file("one"), file("two"), file("isolated"), file("empty"), file("missing")],
       checksums: [
-        "one": ["SHA-256": sha256], "two": ["SHA-256": String(repeating: "d", count: 64)],
-        "isolated": ["SHA-1": sha1], "empty": [:],
+        Data("one".utf8): ["SHA-256": sha256],
+        Data("two".utf8): ["SHA-256": String(repeating: "d", count: 64)],
+        Data("isolated".utf8): ["SHA-1": sha1], Data("empty".utf8): [:],
       ])
 
     XCTAssertTrue(report.groups.isEmpty)
@@ -78,10 +84,34 @@ final class CloudDuplicateReportTests: XCTestCase {
 
   func testSoleVerifiedFileDoesNotCountAsSkipped() throws {
     let report = try CloudDuplicateReport.compare(
-      candidates: [file("verified"), file("missing")], checksums: ["verified": ["MD5": md5]])
+      candidates: [file("verified"), file("missing")],
+      checksums: [Data("verified".utf8): ["MD5": md5]])
 
     XCTAssertTrue(report.groups.isEmpty)
     XCTAssertEqual(report.skipped, 1)
+  }
+
+  func testStrongerDigestWinsOverLargerWeakGroupAndZeroByteFilesAreExcluded() throws {
+    let strongA = file("strong-a")
+    let strongB = file("strong-b")
+    let weakA = file("weak-a")
+    let weakB = file("weak-b")
+    let weakC = file("weak-c")
+    let report = try CloudDuplicateReport.compare(
+      candidates: [
+        strongA, strongB, weakA, weakB, weakC, file("zero-a", size: 0), file("zero-b", size: 0),
+      ],
+      checksums: [
+        Data("strong-a".utf8): ["SHA-256": sha256, "MD5": md5],
+        Data("strong-b".utf8): ["SHA-256": sha256, "MD5": md5],
+        Data("weak-a".utf8): ["MD5": md5], Data("weak-b".utf8): ["MD5": md5],
+        Data("weak-c".utf8): ["MD5": md5],
+        Data("zero-a".utf8): ["SHA-256": sha256], Data("zero-b".utf8): ["SHA-256": sha256],
+      ])
+
+    XCTAssertEqual(report.groups, [[strongA, strongB], [weakA, weakB, weakC]])
+    XCTAssertEqual(report.matches.map(\.algorithm), ["SHA-256", "MD5"])
+    XCTAssertEqual(report.skipped, 0)
   }
 
   func testCancelledComparisonThrowsEvenWithoutCandidates() async {

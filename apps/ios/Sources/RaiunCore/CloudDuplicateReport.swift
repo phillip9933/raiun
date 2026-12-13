@@ -1,6 +1,13 @@
+import Foundation
+
 /// Read-only hints based on server checksums. A hint cannot authorize a file mutation.
 public struct CloudDuplicateReport: Sendable {
-  public let groups: [[CloudItem]]
+  public struct Match: Sendable {
+    public let algorithm: String
+    public let files: [CloudItem]
+  }
+  public let matches: [Match]
+  public var groups: [[CloudItem]] { matches.map(\.files) }
   public let skipped: Int
 
   private static let algorithms = ["SHA-256", "SHA-1", "MD5"]
@@ -8,7 +15,7 @@ public struct CloudDuplicateReport: Sendable {
 
   /// Candidates are distinct, ordinary files from size buckets with at least two files.
   /// Only checksums verified against the corresponding candidate version belong in `checksums`.
-  static func compare(candidates: [CloudItem], checksums: [String: [String: String]]) throws
+  static func compare(candidates: [CloudItem], checksums: [Data: [String: String]]) throws
     -> CloudDuplicateReport
   {
     try Task.checkCancellation()
@@ -16,28 +23,34 @@ public struct CloudDuplicateReport: Sendable {
     var skipped = 0
     for item in candidates {
       try Task.checkCancellation()
-      guard let size = item.size, let digests = checksums[item.id], !digests.isEmpty else {
+      if item.size == 0 { continue }
+      guard let size = item.size, size > 0,
+        let digests = checksums[Data(item.id.utf8)], !digests.isEmpty
+      else {
         skipped += 1
         continue
       }
       bySize[size, default: []].append((item, digests))
     }
 
-    var groups: [[CloudItem]] = []
+    var groups: [Match] = []
     for (_, files) in bySize.sorted(by: { $0.key > $1.key }) where files.count > 1 {
       let (matches, incomparable) = try compareSameSize(files)
       groups.append(contentsOf: matches)
       skipped += incomparable
     }
     try Task.checkCancellation()
-    return CloudDuplicateReport(groups: groups, skipped: skipped)
+    return CloudDuplicateReport(matches: groups, skipped: skipped)
   }
 
   private static func compareSameSize(_ files: [VerifiedFile]) throws -> (
-    groups: [[CloudItem]], skipped: Int
+    groups: [Match], skipped: Int
   ) {
     var sharedAlgorithms: Set<String> = []
-    var possibleGroups: [[CloudItem]] = []
+    var shown = Set<Data>()
+    var groups: [Match] = []
+    // Stronger evidence gets first choice. Never expand an established
+    // group with weaker evidence or discard an independent remaining pair.
     for algorithm in algorithms {
       var byDigest: [String: [VerifiedFile]] = [:]
       var digestOrder: [String] = []
@@ -53,22 +66,15 @@ public struct CloudDuplicateReport: Sendable {
       for digest in digestOrder {
         try Task.checkCancellation()
         if let group = byDigest[digest], group.count > 1, try agrees(group) {
-          possibleGroups.append(group.map(\.item))
+          let remaining = group.map(\.item).filter { !shown.contains(Data($0.id.utf8)) }
+          if remaining.count > 1 {
+            shown.formUnion(remaining.map { Data($0.id.utf8) })
+            groups.append(Match(algorithm: algorithm, files: remaining))
+          }
         }
       }
     }
 
-    var shown: Set<String> = []
-    var groups: [[CloudItem]] = []
-    // Stable sorting keeps the algorithm and encounter order when group counts tie.
-    for group in possibleGroups.sorted(by: { $0.count > $1.count }) {
-      try Task.checkCancellation()
-      let ids = group.map(\.id)
-      if shown.isDisjoint(with: ids) {
-        shown.formUnion(ids)
-        groups.append(group)
-      }
-    }
     let skipped = files.count { sharedAlgorithms.isDisjoint(with: $0.checksums.keys) }
     return (groups, skipped)
   }
