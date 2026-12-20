@@ -1,6 +1,6 @@
 # Raiun headless CLI
 
-Setup for the unsigned, unpublished Desktop 1.0.0 beta candidate. Linux uses
+Setup for the unsigned, unpublished Desktop 1.0.0-beta.1 candidate. Linux uses
 FUSE and Windows uses Cloud Files. Use this guide for Linux installation and the
 shared CLI options. See the [Windows setup guide](HEADLESS-WINDOWS.md) for Windows
 installation and provider requirements.

@@ -1,4 +1,4 @@
-# Desktop 1.0.0 beta feature comparison
+# Desktop 1.0.0-beta.1 feature comparison
 
 | Area | Linux GUI | Windows GUI | Linux CLI | Windows CLI |
 | --- | --- | --- | --- | --- |

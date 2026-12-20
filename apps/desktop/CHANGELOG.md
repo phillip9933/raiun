@@ -1,6 +1,6 @@
 # Raiun Desktop changelog
 
-## 1.0.0 Beta — in review
+## 1.0.0-beta.1 — in review
 
 - Both desktop apps share Storm navigation, an integrated title bar, six color palettes and adjustable text size. Account colors remain independent.
 - Transfers shows Windows Explorer activity separately from Sync Folder history. Linux users can see when an upload moves into cloud confirmation.

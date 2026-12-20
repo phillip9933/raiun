@@ -1,6 +1,6 @@
 # Desktop implementation status
 
-## Desktop 1.0.0 beta candidate
+## Desktop 1.0.0-beta.1 candidate
 
 The desktop shell uses the same navigation and appearance settings on Linux and
 Windows. The title bar follows the palette. Account colors identify profiles

@@ -14,9 +14,9 @@
   },
   "gaps": [],
   "lock_sha256": {
-    "Cargo.lock": "73d45ec724a12bf8f43643c0ea25f1fc2b62c23660827409e9bfa7b6a18961c3",
-    "desktop-shell/package-lock.json": "31c2b0d9e598f3731ffb47423eae96cab74fe711ce3043cd6c78f9bfef328aa4",
-    "desktop-shell/src-tauri/Cargo.lock": "6b64b48428b596c573f056b9f29784ccf7d81a6e84010bcfe7f19cabf40b7f19",
+    "Cargo.lock": "50eff472a92e357de5c2596c9540239242768abdb3d9d64189275ad55c3d4d4c",
+    "desktop-shell/package-lock.json": "99976a077ce035622157dd7aea4646566a20042c0b0defc6ffa49395ef8bbecd",
+    "desktop-shell/src-tauri/Cargo.lock": "8f1b1a34174bd8c88d20b3fe23f46c5d3fecde5d0abf7a780392d1f1afb41945",
     "package-lock.json": "fc694dd4b238d9f55909d1a8229f1cfb8f063f042f2bb0256c20c73495dad64d"
   },
   "production_ui_packages": [

@@ -1,6 +1,6 @@
 # Windows headless CLI
 
-The unsigned, unpublished Desktop 1.0.0 beta candidate includes a standalone
+The unsigned, unpublished Desktop 1.0.0-beta.1 candidate includes a standalone
 Rust CLI and agent. It uses the same ordinary Windows Cloud Files provider as
 the GUI, with its own state, credentials, IPC and drive registrations. Ordinary
 uploads require full remote readback before native completion. Routine OAuth
@@ -25,7 +25,7 @@ startup, PATH, sign-in and mounting to you.
 
 ```powershell
 ./install.ps1
-# Or: ./install.ps1 -Destination 'C:\Users\you\Apps\RaiunHeadlessCLI-1.0.0'
+# Or: ./install.ps1 -Destination 'C:\Users\you\Apps\RaiunHeadlessCLI-1.0.0-beta.1'
 ```
 
 In one PowerShell terminal, run the agent in the foreground:

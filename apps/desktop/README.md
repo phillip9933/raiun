@@ -10,7 +10,7 @@ OpenCloud/
     Team space/
 ```
 
-**Desktop 1.0.0 beta candidate** targets Linux and Windows x86-64. This branch contains source for review. For published downloads, use [Linux 0.8.0 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.8.0) or [Windows 0.7.5 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.7.5).
+**Desktop 1.0.0-beta.1 candidate** targets Linux and Windows x86-64. This branch contains source for review. For published downloads, use [Linux 0.8.0 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.8.0) or [Windows 0.7.5 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.7.5).
 
 See [Desktop updates](docs/DESKTOP-UPDATES.md) for update channels and trust, [authentication](docs/AUTHENTICATION.md) for sign-in, and [feature comparison](docs/GUI-PARITY.md) for platform differences.
 
@@ -20,7 +20,7 @@ The app provides an OpenCloud drive, folder sync, offline caching, encrypted fil
 
 ## Screenshots
 
-These browser previews show the earlier interface. The 1.0.0 candidate includes the Storm design and an integrated title bar.
+These browser previews show the earlier interface. The 1.0.0-beta.1 candidate includes the Storm design and an integrated title bar.
 
 | Light | Dark |
 | --- | --- |
