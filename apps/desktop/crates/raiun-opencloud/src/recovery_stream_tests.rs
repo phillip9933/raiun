@@ -1461,10 +1461,12 @@ fn parent_create_changed_original_id_or_revision_never_puts_or_rebases() {
             .err()
             .expect("original parent mismatch must refuse");
         assert_eq!(error.kind, ErrorKind::Conflict);
-        assert_eq!(
-            error.message,
-            "create parent identity, revision or role changed"
-        );
+        let expected = match fault {
+            Fault::ParentId => "ordinary create parent identity changed",
+            Fault::ParentEtag => "create parent identity, revision or role changed",
+            _ => unreachable!(),
+        };
+        assert_eq!(error.message, expected);
         assert_eq!(fixture.puts.load(Ordering::Acquire), 0);
         assert_eq!(fixture.gets.load(Ordering::Acquire), 0);
         assert_eq!(parent.etag, "\"parent-v1\"");

@@ -9701,7 +9701,7 @@ mod tests {
     }
 
     #[test]
-    fn verified_mutations_refresh_offline_tree_and_uncertain_mutation_stays_invalidated() {
+    fn delete_invalidates_until_relisted_and_uncertain_mutation_stays_invalidated() {
         let state = tempfile::tempdir().expect("state dir");
         #[cfg(unix)]
         fs::set_permissions(
@@ -9754,8 +9754,8 @@ mod tests {
             raiun_cache::PinState::Stale
         );
 
-        // Rename, directory creation, and delete all update the complete
-        // parent snapshot before it can be used as an offline listing.
+        // Deletion invalidates the parent before the request. A subsequent
+        // online listing must repopulate it before offline reads can succeed.
         engine
             .rename(
                 "space",
@@ -9776,6 +9776,16 @@ mod tests {
             .expect("verified delete");
 
         *cloud.fail_all.lock().expect("offline mode lock") = Some(ErrorKind::Offline);
+        assert_eq!(
+            engine.list("space", "/sync").unwrap_err().kind,
+            ErrorKind::Offline,
+            "the pre-delete listing must not be available offline"
+        );
+        *cloud.fail_all.lock().unwrap() = None;
+        let refreshed = engine.list("space", "/sync").expect("relist after delete");
+        assert_eq!(refreshed.len(), 1);
+        assert_eq!(refreshed[0].path, "/sync/new-folder");
+        *cloud.fail_all.lock().unwrap() = Some(ErrorKind::Offline);
         let offline = engine
             .list("space", "/sync")
             .expect("fresh verified parent snapshot is available offline");
@@ -11327,7 +11337,7 @@ mod tests {
                         .unwrap()
                         .0
                         .directory = false;
-                    ErrorKind::Unsupported
+                    ErrorKind::Conflict
                 }
                 "encrypted-parent" => {
                     cloud
@@ -11338,7 +11348,7 @@ mod tests {
                         .unwrap()
                         .0
                         .encrypted = true;
-                    ErrorKind::Unsupported
+                    ErrorKind::Conflict
                 }
                 "entries" => {
                     *cloud.list_repeat.lock().unwrap() = MAX_LIST_ENTRIES + 1;

@@ -2,7 +2,7 @@
 use super::*;
 use crate::tests::{GRAPH, fixture};
 
-const ROOT: &str = r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/personal/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><oc:fileid>root-id</oc:fileid><d:getcontentlength>0</d:getcontentlength><d:getetag>"root-etag"</d:getetag><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#;
+pub(super) const ROOT: &str = r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/personal/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><oc:fileid>root-id</oc:fileid><d:getcontentlength>0</d:getcontentlength><d:getetag>"root-etag"</d:getetag><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#;
 
 fn graph_count(requests: &[String]) -> usize {
     requests
@@ -45,9 +45,7 @@ fn engine_root_metadata_reuses_one_graph_resolution_per_operation() {
     let (url, peer) = fixture(vec![
         ("200 OK", GRAPH.into()),
         ("207 Multi-Status", ROOT.into()),
-        ("207 Multi-Status", ROOT.into()),
         ("200 OK", GRAPH.into()),
-        ("207 Multi-Status", changed.clone()),
         ("207 Multi-Status", changed),
     ]);
     let client = Arc::new(
@@ -62,15 +60,15 @@ fn engine_root_metadata_reuses_one_graph_resolution_per_operation() {
     assert_eq!(second.unwrap().id, "next-root-id", "no cross-call reuse");
     assert_eq!(old_requests.len(), 4);
     assert_eq!(graph_count(&old_requests), 2);
-    assert_eq!(requests.len(), 6);
+    assert_eq!(requests.len(), 4);
     assert_eq!(graph_count(&requests), 2, "one fresh Graph query per call");
     assert_eq!(
         requests
             .iter()
             .filter(|request| request.starts_with("PROPFIND "))
             .count(),
-        4,
-        "both original root DAV checks remain in each operation"
+        2,
+        "one fresh root DAV check per operation"
     );
 }
 
@@ -109,11 +107,7 @@ fn root_metadata_denies_unknown_encrypted_and_foreign_spaces_before_dav() {
 fn root_metadata_keeps_read_only_space_and_root_readable() {
     let graph = GRAPH.replace("\"id\":\"root\",", "\"id\":\"root\",\"permissions\":\"R\",");
     let root = ROOT.replace("RDNVW", "R");
-    let (url, peer) = fixture(vec![
-        ("200 OK", graph),
-        ("207 Multi-Status", root.clone()),
-        ("207 Multi-Status", root),
-    ]);
+    let (url, peer) = fixture(vec![("200 OK", graph), ("207 Multi-Status", root)]);
     let client = Arc::new(
         OpenCloudClient::new_with_proxy(&url, "synthetic".into(), &ProxyConfig::Direct).unwrap(),
     );
@@ -124,7 +118,7 @@ fn root_metadata_keeps_read_only_space_and_root_readable() {
     let root = result.unwrap();
     assert_eq!(root.id, "root-id");
     assert!(!root.writable);
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 2);
     assert_eq!(graph_count(&requests), 1);
 }
 
@@ -210,7 +204,7 @@ fn root_metadata_refuses_rotation_during_final_dav_response() {
     let peer = Peer(Some(thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut seen = Vec::new();
-        for (index, body) in [GRAPH, ROOT, ROOT].into_iter().enumerate() {
+        for (index, body) in [GRAPH, ROOT].into_iter().enumerate() {
             let mut stream = loop {
                 match listener.accept() {
                     Ok((stream, _)) => break stream,
@@ -251,7 +245,8 @@ fn root_metadata_refuses_rotation_during_final_dav_response() {
                 return seen;
             }
             seen.push(header);
-            if index == 2 {
+            if index == 1 {
+                assert!(seen[1].starts_with("PROPFIND /dav/personal/ "));
                 // The final metadata request used the original bearer. Rotate
                 // before delivering its response; no old observation may escape.
                 rotate.set_bearer_token("synthetic-rotated".into()).unwrap();
@@ -277,6 +272,6 @@ fn root_metadata_refuses_rotation_during_final_dav_response() {
     let result = client.space_root_metadata("drive-1");
     let requests = peer.finish();
     assert_eq!(result.unwrap_err().kind, ErrorKind::Unauthorized);
-    assert_eq!(requests.len(), 3);
+    assert_eq!(requests.len(), 2);
     assert_eq!(graph_count(&requests), 1);
 }
