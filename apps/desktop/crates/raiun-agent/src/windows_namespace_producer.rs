@@ -171,6 +171,8 @@ mod connected {
             Error::InvalidSyntheticPath => "native_presend_invalid_synthetic_path",
             Error::SyntheticRootChanged => "native_presend_synthetic_root_changed",
             Error::SyntheticCallbackFailed => "native_presend_synthetic_callback_failed",
+            Error::CreateAdmission { .. } => "native_presend_create_admission",
+            Error::FileCreateContinuation { .. } => "native_presend_file_create_continuation",
             Error::EditRecoveryUnavailable => "native_presend_edit_recovery_unavailable",
             Error::InvalidConfiguredRoot => "native_presend_invalid_configured_root",
             Error::ConfiguredRootNotEmpty => "native_presend_configured_root_not_empty",
@@ -203,6 +205,7 @@ mod connected {
             && progress.remote == NamespacePhase::Pending
             && progress.attention.is_none()
             && !progress.local_completed
+            && !progress.continued
             && !progress.recorded_complete
             && progress.source_removal.is_none()
     }
@@ -1085,6 +1088,7 @@ mod connected {
         fn presend_pristine_requires_every_progress_fence_and_broad_aliases() {
             let initial = NamespaceProgressSnapshot {
                 local_completed: false,
+                continued: false,
                 remote: NamespacePhase::Pending,
                 source_removal: None,
                 attention: None,
@@ -1095,6 +1099,10 @@ mod connected {
             let variants = [
                 NamespaceProgressSnapshot {
                     sequence: 1,
+                    ..initial
+                },
+                NamespaceProgressSnapshot {
+                    continued: true,
                     ..initial
                 },
                 NamespaceProgressSnapshot {

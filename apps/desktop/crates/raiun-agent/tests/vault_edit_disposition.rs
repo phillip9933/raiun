@@ -14,3 +14,8 @@ mod vault_edit_disposition;
 #[allow(dead_code)]
 #[path = "../src/vault_edit_upload.rs"]
 mod vault_edit_upload;
+
+#[cfg(windows)]
+#[allow(dead_code)]
+#[path = "../src/windows_vault_streamed_edit.rs"]
+mod windows_vault_streamed_edit;

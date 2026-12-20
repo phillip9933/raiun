@@ -16,3 +16,8 @@ mod root_manifest;
 #[allow(dead_code)]
 #[path = "../src/vault_edit_disposition.rs"]
 mod vault_edit_disposition;
+
+#[cfg(windows)]
+#[allow(dead_code)]
+#[path = "../src/windows_vault_streamed_edit.rs"]
+mod windows_vault_streamed_edit;

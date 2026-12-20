@@ -85,6 +85,8 @@ fn ordinary_folder_worker_download_upload_exclude_remove_and_reopen() {
     );
     manager
         .install_folders(windows_folder_sync::Setup {
+            profile: profile.into(),
+            vault_sessions: Arc::new(raiun_vault::session::VaultSessionCoordinator::new()),
             source_admissions: windows_folder_sync::SourceAdmissions::Broker {
                 profile: profile.into(),
                 registry: source_admissions.clone(),
@@ -262,6 +264,8 @@ fn ordinary_folder_worker_download_upload_exclude_remove_and_reopen() {
     let reopened = ProviderManager::new();
     reopened
         .install_folders(windows_folder_sync::Setup {
+            profile: profile.into(),
+            vault_sessions: Arc::new(raiun_vault::session::VaultSessionCoordinator::new()),
             source_admissions: windows_folder_sync::SourceAdmissions::Broker {
                 profile: profile.into(),
                 registry: source_admissions.clone(),

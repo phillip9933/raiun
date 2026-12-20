@@ -1268,6 +1268,7 @@ fn namespace_event_diagnostic(stage: &'static str, kind: &NamespaceEventKind, er
         NamespaceEventKind::RemoteVerified { .. } => "remote_verified",
         NamespaceEventKind::RemoteDeleted { .. } => "remote_deleted",
         NamespaceEventKind::LocalCompleted { .. } => "local_completed",
+        NamespaceEventKind::LocalContinued { .. } => "local_continued",
         NamespaceEventKind::LocalDeleted { .. } => "local_deleted",
         NamespaceEventKind::SourceRemovalSubmitted { .. } => "source_removal_submitted",
         NamespaceEventKind::SourceRemovalVerified { .. } => "source_removal_verified",
