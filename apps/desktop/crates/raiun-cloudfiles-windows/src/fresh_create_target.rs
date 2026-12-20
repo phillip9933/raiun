@@ -373,7 +373,8 @@ pub(crate) fn held_snapshot_paths_are_disjoint<'a>(
         return false;
     }
     let old = held.split('/');
-    let (Some(current_leaf), Some(held_leaf)) = (current.clone().last(), old.clone().last()) else {
+    let (Some(current_leaf), Some(held_leaf)) = (current.clone().last(), old.clone().next_back())
+    else {
         return false;
     };
     !current_leaf.eq_ignore_ascii_case(held_leaf)

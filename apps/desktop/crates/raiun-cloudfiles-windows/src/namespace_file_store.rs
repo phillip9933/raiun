@@ -3845,7 +3845,7 @@ pub(super) fn validated_catalog_scope_keys(
 /// lease and cumulative budget. No body open, directory creation, lock or
 /// writable capability escapes. Completed joins require their exact authenticated
 /// snapshot zero-attempt ACK under this same lock and cumulative budget.
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 pub(super) fn history_counts_existing(
     root: Arc<dyn Directory>,
     protector: Arc<dyn EditRecordProtector>,

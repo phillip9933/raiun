@@ -299,7 +299,7 @@ impl CompactionImportExemption {
             && marker.phase == RecoveryCompactionPhase::ObserveVerified
             && !marker.reverting
             && marker.validate().is_ok())
-        .then(|| Self {
+        .then_some(Self {
             roster: marker.staged_roster,
             slot: marker.staged_v2_root,
         })
@@ -314,7 +314,7 @@ impl CompactionImportExemption {
             )
             && !marker.reverting
             && marker.validate().is_ok())
-        .then(|| Self {
+        .then_some(Self {
             roster: marker.staged_roster,
             slot: marker.staged_v2_root,
         })

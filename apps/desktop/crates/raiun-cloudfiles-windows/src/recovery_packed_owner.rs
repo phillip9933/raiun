@@ -846,7 +846,8 @@ fn require_complete(
 ///   region's offset (or body_length when last) and offset <= end <=
 ///   offset + length. No Blob may reference it: its bytes stay charged and
 ///   are never read as data. (Its append was interrupted; length is unknown.)
-/// The ONLY other admitted state is an interrupted append still Pending:
+///
+/// The only other admitted state is an interrupted append still pending.
 /// exactly one Pending upload claim starting at the committed tail with
 /// body_length <= its offset + length. It is returned for resolution to
 /// Uncertain; every other gap, overlap or unreferenced tail still refuses.

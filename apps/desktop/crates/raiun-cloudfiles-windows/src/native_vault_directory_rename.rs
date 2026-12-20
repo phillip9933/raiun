@@ -1,5 +1,7 @@
 //! Exact owned clean vault subtree after an observed native directory MOVE.
 //! No file SHA, hydration, replay or IN_SYNC repair. Opaque IDs retain identity.
+type RenameChildFacts = (RemoteEntry, [u8; 16], u64, i64, Option<String>);
+
 use super::native_vault_file_rename::{SourceParentPins, SourceParentProof};
 use super::*;
 use crate::opencloud::vault_child_create::VaultChildCreateParent;
@@ -80,9 +82,7 @@ pub(super) struct VaultDirectoryRenameSendProof {
     nodes: Vec<NodeProof>,
 }
 impl VaultDirectoryRenamePins {
-    pub(super) fn pending_native_bodies(
-        &self,
-    ) -> Result<Vec<(RemoteEntry, [u8; 16], u64, i64, Option<String>)>, Error> {
+    pub(super) fn pending_native_bodies(&self) -> Result<Vec<RenameChildFacts>, Error> {
         self.check_native_pending()?;
         let mut total = 0u64;
         let mut result = Vec::with_capacity(self.nodes.len());

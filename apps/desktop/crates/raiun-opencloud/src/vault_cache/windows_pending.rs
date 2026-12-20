@@ -116,14 +116,6 @@ impl<'a> PendingBodyReadSeek<'a> {
         self.current().map_err(io_error)
     }
 
-    pub(crate) fn set_cancelled(
-        &mut self,
-        cancelled: std::sync::Arc<dyn Fn() -> bool + Send + Sync>,
-    ) {
-        let original = std::sync::Arc::clone(&self.cancelled);
-        self.cancelled = std::sync::Arc::new(move || original() || cancelled());
-    }
-
     fn check_cancelled(&mut self) -> io::Result<()> {
         if (self.cancelled)() {
             self.clear();

@@ -591,6 +591,7 @@ fn parse_pending_etag(etag: &str) -> Option<(&str, u64)> {
     (revision > 0).then_some((id, revision))
 }
 
+#[cfg(not(windows))]
 fn compare_reader_to_file<R: Read + Seek>(
     left: &mut R,
     right: &mut File,
@@ -6999,6 +7000,13 @@ impl VaultBackend {
     }
 
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     fn put_vault_pending_reader(
         &self,
         state: &RootState,
@@ -7450,6 +7458,7 @@ impl VaultBackend {
         Ok((entry, digest))
     }
 
+    #[cfg(not(windows))]
     fn download_vault_with_ciphertext_digest(
         &self,
         state: &RootState,

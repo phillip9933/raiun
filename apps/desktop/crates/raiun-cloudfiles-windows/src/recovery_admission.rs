@@ -159,6 +159,10 @@ impl FreshPackCapacity {
 }
 
 enum PackObservation<'a, 'journal> {
+    #[expect(
+        dead_code,
+        reason = "Retained for the legacy pack migration path outside normal SQLite admission"
+    )]
     Header {
         usage: &'a mut VerifiedPackUsage<'journal>,
         bodies: &'a mut OwnedExclusiveLedgerFile,
@@ -481,6 +485,10 @@ impl RecoveryAdmission {
 
     /// No directory or ledger file may be created before this complete fresh
     /// inventory has admitted the fixed bootstrap maximum under quota.lock.
+    #[expect(
+        dead_code,
+        reason = "Retained for the legacy pack migration path outside normal SQLite admission"
+    )]
     pub(super) fn try_reserve_journal_creation(&self) -> Result<CreationCapacityLease, StoreError> {
         let lease = self.reserve_locked(None, BOOTSTRAP_BYTES, BOOTSTRAP_ENTRIES)?;
         CreationCapacityLease::from_admission(BootstrapAdmission {
@@ -654,6 +662,10 @@ impl RecoveryAdmission {
 
     /// Header-only bridge until the typed authenticated escrow/liability fold
     /// exists. A physical head alone must never imply zero outstanding claims.
+    #[expect(
+        dead_code,
+        reason = "Retained for the legacy pack migration path outside normal SQLite admission"
+    )]
     pub(super) fn try_reserve_header_pack(
         &self,
         usage: &mut VerifiedPackUsage<'_>,
@@ -699,6 +711,10 @@ impl RecoveryAdmission {
     /// Stronger migration transfer: retain the actual bootstrap OS lock and
     /// rerun the COMPLETE original inventory before extending the reservation.
     /// This does not recursively acquire quota.lock or reuse old usage counts.
+    #[expect(
+        dead_code,
+        reason = "Retained for the legacy pack migration path outside normal SQLite admission"
+    )]
     pub(super) fn try_reserve_typed_pack_retained(
         &self,
         lease: RecoveryAdmissionLease,

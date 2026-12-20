@@ -1,5 +1,15 @@
 //! One original live vault namespace MOVE. SDK phases are scoped/joined;
 //! native pins never cross threads and publication uncertainty retains custody.
+type RenameFacts = (
+    u64,
+    i64,
+    u64,
+    i64,
+    Option<Vec<crate::VaultDirectoryRenameNode>>,
+    u64,
+    i64,
+);
+
 use super::native_vault_directory_rename::VaultDirectoryRenamePins;
 use super::native_vault_file_rename::VaultFileRenamePins;
 use super::*;
@@ -77,20 +87,7 @@ impl Pins {
             Self::Directory(p) => p.send_proof().map(Proof::Directory),
         }
     }
-    fn facts(
-        &self,
-    ) -> Result<
-        (
-            u64,
-            i64,
-            u64,
-            i64,
-            Option<Vec<crate::VaultDirectoryRenameNode>>,
-            u64,
-            i64,
-        ),
-        Error,
-    > {
+    fn facts(&self) -> Result<RenameFacts, Error> {
         match self {
             Self::File(p) => Ok((
                 p.file().file_index,
@@ -811,6 +808,13 @@ impl ConfiguredRootConnection {
         }
         result
     }
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     fn rebase_vault_native_file(
         &self,
         route: &crate::vault_placeholder::WindowsVaultPlaceholderBackend,

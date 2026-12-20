@@ -547,6 +547,13 @@ impl RecoveryNamespace {
     /// Called under an existing write transaction after either authenticating
     /// a new reserve or decoding an exact imported capture. A present body
     /// must be the same immutable object at the captured stage or final name.
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Each independent capture or reservation input must come from the caller"
+        )
+    )]
     pub(super) fn backfill_capture_obligation(
         &self,
         conn: &Connection,

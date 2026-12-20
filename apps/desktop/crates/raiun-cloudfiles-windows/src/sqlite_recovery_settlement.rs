@@ -16,6 +16,8 @@ use namespace_file_store::{PreparedRemoteVerified, RemoteVerifiedParent, RemoteV
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
+type SettlementTokens = (Vec<Token>, Option<Token>);
+
 // Each selected record has at most 128 events. The wider bound includes
 // reserved stage names and retained tombstones as well as its fixed files.
 const MAX_RECORD_MEMBERS: usize = 2 * MAX_STREAMED_HISTORY + 8;
@@ -493,7 +495,7 @@ impl RecoveryNamespace {
         record: Token,
         required: &[(&str, EntryKind)],
         snapshot: bool,
-    ) -> Result<Option<(Vec<Token>, Option<Token>)>, StoreError> {
+    ) -> Result<Option<SettlementTokens>, StoreError> {
         let mut statement = conn
             .prepare_cached(&format!(
                 "SELECT {ENTRY_COLUMNS} FROM recovery_entries INDEXED BY recovery_entries_children

@@ -365,6 +365,13 @@ pub(super) fn reopen_with_cancel(
     })
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 pub(super) enum RetainedBody {
     Legacy(legacy::RetainedEdit),
     Streamed(AuthenticatedStreamedCapture),

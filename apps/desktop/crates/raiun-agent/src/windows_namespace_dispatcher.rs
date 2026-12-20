@@ -1452,7 +1452,7 @@ mod connected {
                     }
                 }
                 for (i, hint) in inputs.iter().enumerate() {
-                    if retired_sources.iter().any(|old| *old == hint.components) {
+                    if retired_sources.contains(&hint.components) {
                         accounted[i] = true;
                     }
                 }
@@ -1737,7 +1737,7 @@ mod connected {
                             }
                             Selection::CreateFile => {
                                 let create = self.create.as_mut().ok_or(HOLD)?;
-                                let workers = workers.as_deref_mut().ok_or(HOLD)?;
+                                let workers = workers.ok_or(HOLD)?;
                                 if Self::create_result(
                                     create.step(
                                         connection,

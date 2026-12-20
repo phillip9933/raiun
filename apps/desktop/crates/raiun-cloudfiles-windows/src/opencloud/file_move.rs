@@ -561,10 +561,7 @@ impl FileRenameRemote for FileMoveSession<'_> {
                     && e.writable
                     && e.id == self.binding.source.remote_id
                     && e.etag == self.binding.source_remote.etag
-                    && strong(&e.etag) =>
-            {
-                ()
-            }
+                    && strong(&e.etag) => {}
             _ => return Err(refusal(ErrorKind::Conflict)),
         }
         self.body(

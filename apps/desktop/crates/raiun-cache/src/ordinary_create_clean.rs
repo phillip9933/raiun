@@ -240,7 +240,7 @@ impl Cache {
                     let candidate =
                         match self.inner.windows_content.prepare_verified_clean_eviction(
                             &lease,
-                            &name,
+                            name,
                             receipt.byte_len,
                             &receipt.sha256,
                         ) {
@@ -269,7 +269,7 @@ impl Cache {
                         None => {
                             self.inner
                                 .windows_content
-                                .verify_clean_absence(&lease, &name)?;
+                                .verify_clean_absence(&lease, name)?;
                             false
                         }
                     };

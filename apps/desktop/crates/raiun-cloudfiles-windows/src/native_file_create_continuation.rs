@@ -82,6 +82,13 @@ impl NativeFileCreateContinuation<'_> {
         self.body_sha256
     }
 
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Each independent capture or reservation input must come from the caller"
+        )
+    )]
     pub(super) fn seal<'a>(
         reference: &'a SourceReference<'a>,
         body: &ReplacementBody,
@@ -401,7 +408,7 @@ impl ConfiguredRootConnection {
                 return Err(unavailable());
             }
             verify_parent()?;
-            body.convert(&identity, job, &|| !current_root(), &current_root)?;
+            body.convert(&identity, job, &|| !current_root(), current_root)?;
             if !current_root() {
                 return Err(unavailable());
             }
@@ -782,7 +789,7 @@ impl ConfiguredRootConnection {
                         identity,
                         job,
                         &|| !current_root(),
-                        &current_root,
+                        current_root,
                         || {
                             phase.set(crate::FileCreateContinuationStage::NativeVerify);
                         },

@@ -1372,49 +1372,6 @@ pub(super) fn table() -> [CfCallbackRegistration; 8] {
     ]
 }
 
-#[cfg(test)]
-mod drain_tests {
-    use super::*;
-
-    #[test]
-    fn terminal_custody_is_checked_after_join_not_before_publication() {
-        let inner = Arc::new(Mutex::new(Inner {
-            slot: None,
-            last: None,
-            result: Some(FileDeleteOutcome::Completed),
-            replacements: Vec::new(),
-        }));
-        let gate = Arc::new(std::sync::Barrier::new(2));
-        let run = inner.clone();
-        let worker_gate = gate.clone();
-        let worker = thread::spawn(move || {
-            worker_gate.wait();
-            run.lock().unwrap().result = Some(FileDeleteOutcome::Uncertain);
-        });
-        assert!(inner.lock().unwrap().releasable(false)); // stale pre-join fact
-        gate.wait();
-        worker.join().unwrap();
-        assert!(!inner.lock().unwrap().releasable(false));
-    }
-
-    #[test]
-    fn idle_join_can_release_but_caught_panic_never_reuses_old_success() {
-        let mut inner = Inner {
-            slot: None,
-            last: None,
-            result: None,
-            replacements: Vec::new(),
-        };
-        assert!(inner.releasable(false));
-        inner.result = Some(FileDeleteOutcome::Completed);
-        assert!(!inner.releasable(true));
-        inner.result = Some(FileDeleteOutcome::Uncertain);
-        assert!(!inner.releasable(false));
-        inner.result = Some(FileDeleteOutcome::RemoteVerifiedLocalPending);
-        assert!(!inner.releasable(false));
-    }
-}
-
 impl ConfiguredRootConnection {
     /// Value-only scheduling reservation. A busy/unknown owner pauses observers;
     /// this does not admit a local or remote mutation or clear recovery state.
@@ -1580,5 +1537,48 @@ impl ConfiguredRootConnection {
             return Ok(false);
         }
         self.completed_file_replacement(new)
+    }
+}
+
+#[cfg(test)]
+mod drain_tests {
+    use super::*;
+
+    #[test]
+    fn terminal_custody_is_checked_after_join_not_before_publication() {
+        let inner = Arc::new(Mutex::new(Inner {
+            slot: None,
+            last: None,
+            result: Some(FileDeleteOutcome::Completed),
+            replacements: Vec::new(),
+        }));
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let run = inner.clone();
+        let worker_gate = gate.clone();
+        let worker = thread::spawn(move || {
+            worker_gate.wait();
+            run.lock().unwrap().result = Some(FileDeleteOutcome::Uncertain);
+        });
+        assert!(inner.lock().unwrap().releasable(false)); // stale pre-join fact
+        gate.wait();
+        worker.join().unwrap();
+        assert!(!inner.lock().unwrap().releasable(false));
+    }
+
+    #[test]
+    fn idle_join_can_release_but_caught_panic_never_reuses_old_success() {
+        let mut inner = Inner {
+            slot: None,
+            last: None,
+            result: None,
+            replacements: Vec::new(),
+        };
+        assert!(inner.releasable(false));
+        inner.result = Some(FileDeleteOutcome::Completed);
+        assert!(!inner.releasable(true));
+        inner.result = Some(FileDeleteOutcome::Uncertain);
+        assert!(!inner.releasable(false));
+        inner.result = Some(FileDeleteOutcome::RemoteVerifiedLocalPending);
+        assert!(!inner.releasable(false));
     }
 }

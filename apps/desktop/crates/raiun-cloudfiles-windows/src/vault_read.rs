@@ -477,6 +477,13 @@ impl WindowsVaultReadBinding {
         .map_err(|_| BackendError::Unavailable)
     }
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn prepare_directory_rename(
         &self,
         original: &RemoteEntry,
@@ -512,6 +519,13 @@ impl WindowsVaultReadBinding {
         Ok(target)
     }
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn send_directory_rename(
         &self,
         original: &RemoteEntry,
@@ -579,6 +593,13 @@ impl WindowsVaultReadBinding {
         Ok(target)
     }
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn send_file_rename(
         &self,
         original: &RemoteEntry,
@@ -656,6 +677,13 @@ impl WindowsVaultReadBinding {
         Ok(target)
     }
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn send_child_file_create<R: Read>(
         &self,
         path: &str,
@@ -1114,13 +1142,13 @@ impl WindowsVaultReadBinding {
         let id = original
             .id
             .strip_prefix("raiun-pending-directory:")
-            .ok_or_else(|| refused())?;
+            .ok_or_else(refused)?;
         let revision = original
             .etag
             .strip_prefix(&format!("raiun-pending-v1:{id}:"))
             .and_then(|text| text.parse::<u64>().ok())
             .filter(|revision| *revision != 0)
-            .ok_or_else(|| refused())?;
+            .ok_or_else(refused)?;
         let stop = || self.is_revoked() || cancelled();
         self.backend
             .cancel_never_attempted_directory_create_retained(

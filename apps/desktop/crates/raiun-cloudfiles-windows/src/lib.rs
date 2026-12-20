@@ -4139,6 +4139,13 @@ impl ConfiguredRootConnection {
         self.inner
             .try_vault_file_rename(backend, old, new, file, auth, generation, current, false)
     }
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub fn try_reconcile_fresh_vault_directory_rename(
         &self,
         backend: &std::sync::Arc<OpenCloudPlaceholderBackend>,
@@ -4154,6 +4161,13 @@ impl ConfiguredRootConnection {
         self.inner
             .try_vault_file_rename(backend, old, new, file, auth, generation, current, true)
     }
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub fn begin_fresh_vault_child_create(
         &self,
         backend: &std::sync::Arc<OpenCloudPlaceholderBackend>,

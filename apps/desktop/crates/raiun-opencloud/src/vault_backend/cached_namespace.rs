@@ -127,6 +127,13 @@ impl VaultBackend {
     }
 
     /// Change only the sealed target of a never-attempted local FILE create.
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub fn retarget_cached_file_create(
         &self,
         from: &str,
@@ -150,6 +157,13 @@ impl VaultBackend {
     }
 
     /// Atomically retarget at most 64 never-attempted rows / 64 MiB.
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub fn retarget_cached_directory_subtree(
         &self,
         from: &str,
@@ -208,7 +222,7 @@ impl VaultBackend {
             .integrity_token;
         self.cached_namespace_current(epoch, cancelled)?;
         Ok(VaultCachedChildTarget {
-            path: path.into(),
+            path,
             encoded,
             integrity,
             parent: parent.clone(),

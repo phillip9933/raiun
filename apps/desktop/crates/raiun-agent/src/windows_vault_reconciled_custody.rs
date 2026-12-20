@@ -174,7 +174,7 @@ fn directory(scope: &Scope) -> Result<PathBuf, BackendError> {
 fn load(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, Index), BackendError> {
+) -> Result<super::LoadedVaultIndex<Index>, BackendError> {
     let raw = store.load(&key(scope)?).map_err(|_| no())?;
     let index = if let Some(raw) = &raw {
         if raw.is_empty()

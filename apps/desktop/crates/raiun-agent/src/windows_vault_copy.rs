@@ -584,7 +584,7 @@ impl WindowsAgent {
             .map(|value| value.as_str().ok_or("Invalid saved-operation cursor"))
             .transpose()?;
         let copy_cursor = match after {
-            Some(value) if value == "copy:" => Some(None),
+            Some("copy:") => Some(None),
             Some(value) if value.starts_with("copy:") => {
                 let id = &value[5..];
                 if !windows_valid_copy_write_id(id) {

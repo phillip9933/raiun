@@ -261,6 +261,10 @@ impl InventoryFence {
         scan.verify_pins(root, &row_index, require_empty)?;
         Ok(scan)
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Carry depth, visited nodes and verification limits through each recursive step"
+    )]
     fn walk(
         &mut self,
         root: &OwnedConfiguredRoot,
@@ -372,13 +376,13 @@ impl InventoryFence {
                 return Err(Error::EditRecoveryUnavailable);
             }
         }
-        if !node.directory && require_empty {
-            if modified_ranges_for_handle(node.handle.0)
+        if !node.directory
+            && require_empty
+            && (modified_ranges_for_handle(node.handle.0)
                 .map_err(|_| Error::EditRecoveryUnavailable)?
-                || !placeholder_on_disk_empty(node.handle.0)?
-            {
-                return Err(Error::EditRecoveryUnavailable);
-            }
+                || !placeholder_on_disk_empty(node.handle.0)?)
+        {
+            return Err(Error::EditRecoveryUnavailable);
         }
         Ok(())
     }

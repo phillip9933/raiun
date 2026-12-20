@@ -109,7 +109,7 @@ struct Index {
 fn load(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, Index), BackendError> {
+) -> Result<super::LoadedVaultIndex<Index>, BackendError> {
     let raw = store.load(&key(scope)?).map_err(|_| no())?;
     let i = if let Some(raw) = &raw {
         if raw.is_empty() || raw.len() > 16 << 20 {
@@ -457,11 +457,4 @@ pub(super) fn pending_native_facts(
                 .pending_facts(r.descriptor.facts.components.clone())
         })
         .collect()
-}
-pub(super) fn has_local_queued(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<bool, BackendError> {
-    let (_, i) = load(store, scope)?;
-    Ok(i.rows.iter().any(|r| r.phase == Phase::LocalQueued))
 }

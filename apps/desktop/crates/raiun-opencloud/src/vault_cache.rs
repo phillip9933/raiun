@@ -506,6 +506,13 @@ impl VaultOfflineCache {
     /// cache sees it; only the random ID, revision, size, and lifecycle state
     /// are stored outside the ciphertext.
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn queue_create_reader<R: Read>(
         &self,
         sessions: &VaultSessionCoordinator,
@@ -529,6 +536,13 @@ impl VaultOfflineCache {
     }
 
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn queue_create_reader_existing<R: Read>(
         &self,
         sessions: &VaultSessionCoordinator,
@@ -633,6 +647,13 @@ impl VaultOfflineCache {
     }
 
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn queue_edit_reader_exact<R: Read>(
         &self,
         sessions: &VaultSessionCoordinator,
@@ -952,6 +973,7 @@ impl VaultOfflineCache {
         )
     }
 
+    #[cfg(not(windows))]
     pub(crate) fn queue_delete<R: Read + Seek>(
         &self,
         sessions: &VaultSessionCoordinator,
@@ -971,6 +993,7 @@ impl VaultOfflineCache {
         self.queue_delete_with_state(sessions, source, request, CiphertextWriteState::Conflict)
     }
 
+    #[cfg(not(windows))]
     fn queue_delete_with_state<R: Read + Seek>(
         &self,
         sessions: &VaultSessionCoordinator,
@@ -1116,6 +1139,7 @@ impl VaultOfflineCache {
         self.queue_operation_inner(sessions, source, request, None)
     }
 
+    #[cfg(not(windows))]
     pub(crate) fn queue_retargeted_create<R: Read + Seek>(
         &self,
         sessions: &VaultSessionCoordinator,
@@ -5488,6 +5512,7 @@ fn copy_exact_bounded<R: Read, W: Write>(
     Ok(())
 }
 
+#[cfg(not(windows))]
 fn copy_exact_hash<R: Read, W: Write>(
     input: &mut R,
     output: &mut W,
@@ -5518,6 +5543,7 @@ fn copy_exact_hash<R: Read, W: Write>(
         .collect())
 }
 
+#[cfg(not(windows))]
 fn set_private_file(file: &File) -> Result<(), CloudError> {
     #[cfg(unix)]
     {

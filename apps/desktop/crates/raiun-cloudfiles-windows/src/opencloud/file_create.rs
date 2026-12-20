@@ -12,6 +12,13 @@ use raiun_core::backend::CloudError;
 pub(crate) mod continuation;
 
 pub(crate) type Current = Arc<dyn Fn(CapturedAuthorization) -> bool + Send + Sync>;
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 pub(crate) enum FileDiscovery {
     Qualified(Admission),
     NeedsListing(PendingListing),

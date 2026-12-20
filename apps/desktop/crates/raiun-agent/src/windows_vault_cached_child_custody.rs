@@ -216,7 +216,7 @@ struct Index {
 fn load(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, Index), BackendError> {
+) -> Result<super::LoadedVaultIndex<Index>, BackendError> {
     let raw = store.load(&binding(scope)?).map_err(|_| no())?;
     let index = if let Some(raw) = &raw {
         if !std::fs::symlink_metadata(directory(scope)?)
@@ -601,11 +601,4 @@ pub(super) fn catalogue_updates(
         .into_iter()
         .map(Into::into)
         .collect())
-}
-pub(super) fn has_local_queued(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<bool, BackendError> {
-    let (_, index) = load(store, scope)?;
-    Ok(index.rows.iter().any(|r| r.phase == Phase::LocalQueued))
 }

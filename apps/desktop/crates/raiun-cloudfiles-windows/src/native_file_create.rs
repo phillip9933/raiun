@@ -392,6 +392,13 @@ impl ReplacementBody {
         )
     }
 
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Each independent capture or reservation input must come from the caller"
+        )
+    )]
     fn capture_with_file_policy<T>(
         path: &Path,
         volume: u32,
@@ -676,6 +683,13 @@ struct OwnerAttempt {
     dispatched: Arc<std::sync::atomic::AtomicBool>,
     local: Option<LocalCapture>,
 }
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 enum CorrelatedFileAttempt {
     Current(OwnerAttempt),
     Retired(FileCreateStep),
@@ -807,7 +821,7 @@ impl SnapshotWork {
                 .as_ref()
                 .is_none_or(|s| !Arc::ptr_eq(s, store.snapshot_store()))
         {
-            return Err(Error::EditRecoveryUnavailable.into());
+            return Err(Error::EditRecoveryUnavailable);
         }
         let root = pin_registered_configured_root(&root_path, task.key.root)?;
         let full_components = entry
@@ -2426,7 +2440,8 @@ impl ConfiguredRootConnection {
             let _timer = crate::recovery_checkpoint_timing::owner_timer(
                 crate::recovery_checkpoint_timing::OwnerCost::CapturePublish,
             );
-            let joined = store
+
+            store
                 .publish_fresh_retained(
                     NamespaceIntent {
                         schema_version: 1,
@@ -2445,8 +2460,7 @@ impl ConfiguredRootConnection {
                         .map_err(|_| Error::EditRecoveryUnavailable)?,
                     &mut || stopped(),
                 )
-                .map_err(|_| Error::EditRecoveryUnavailable)?;
-            joined
+                .map_err(|_| Error::EditRecoveryUnavailable)?
         };
         let (lease, original_join, streamed_key) = (|| -> Result<_, Error> {
             target.reverify()?;

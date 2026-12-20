@@ -1640,6 +1640,10 @@ impl EscrowBook {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep the caller’s ledger evidence and quota limits explicit"
+    )]
     pub(crate) fn prepare_claim(
         &self,
         grant_id: [u8; 32],
@@ -1689,6 +1693,10 @@ impl EscrowBook {
         })
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Keep the caller’s ledger evidence and quota limits explicit"
+    )]
     pub(super) fn prepare_body_claim(
         &self,
         grant_id: [u8; 32],
@@ -3175,6 +3183,13 @@ struct VerifiedAppendClaim {
 }
 
 impl DurablyCommittedGrant {
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Each independent capture or reservation input must come from the caller"
+        )
+    )]
     fn precharge_append(
         &mut self,
         _claim: VerifiedAppendClaim,

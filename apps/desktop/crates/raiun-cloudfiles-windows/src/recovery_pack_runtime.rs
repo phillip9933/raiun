@@ -1685,14 +1685,12 @@ impl PackedRuntimeOwner {
         if owner.round.as_ref().is_some_and(|grant| !grant.is_idle()) {
             return Err(StoreError::IncompleteEvidence);
         }
-        Self::drop_round_grant(&mut *owner);
+        Self::drop_round_grant(&mut owner);
         Ok(())
     }
 
     /// Live remaining (bytes, entries) of the open round and standing grants.
-    pub(super) fn grant_remaining(
-        &self,
-    ) -> Result<(Option<(u64, usize)>, Option<(u64, usize)>), StoreError> {
+    pub(super) fn grant_remaining(&self) -> Result<RemainingGrants, StoreError> {
         let owner = self.owner.lock().map_err(|_| StoreError::Io)?;
         if owner.held {
             return Err(StoreError::IncompleteEvidence);
@@ -2486,14 +2484,13 @@ impl PackedRuntimeOwner {
 // Stage-3 entry points: migration-or-open and installation (crate-public).
 // ---------------------------------------------------------------------------
 
-/// Last fixed open/migrate/reopen/resolve stage reached by this process
-/// (diagnostic label only: no path, id or content). A refusal reports it.
-/// Since start: successful delta refolds vs complete classify rebuilds. REFOLDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0); REBUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+type RemainingGrants = (Option<(u64, usize)>, Option<(u64, usize)>);
 
 /// Since start: successful delta refolds vs complete classify rebuilds.
 static REFOLDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static REBUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Latest open or migration stage. The label contains no paths or content.
 static OPEN_STAGE: std::sync::Mutex<&'static str> = std::sync::Mutex::new("not_started");
 
 /// Pack-absent guard exception: Registry2 holds exactly Pending(ObserveVerified)
@@ -2736,6 +2733,13 @@ pub fn packed_recovery_open_stage() -> &'static str {
     OPEN_STAGE.lock().map(|stage| *stage).unwrap_or("unknown")
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 enum RetainedCapsule {
     None,
     Migration(MigrationFailure),
@@ -2925,9 +2929,7 @@ impl PackedRecoveryHandle {
         self.owner.end_round()
     }
     /// (round, standing) live remaining (bytes, entries), informational only.
-    pub fn grant_remaining(
-        &self,
-    ) -> Result<(Option<(u64, usize)>, Option<(u64, usize)>), StoreError> {
+    pub fn grant_remaining(&self) -> Result<RemainingGrants, StoreError> {
         self.owner.grant_remaining()
     }
 }
@@ -2939,10 +2941,18 @@ impl PackedRecoveryHandle {
 ///   short unscoped quota lease, then migrate_once + activate_import with a
 ///   witness sink built for `Some(source_commitment)`;
 /// - an existing v3 entry: read_existing_live with a sink built for `None`.
+///
 /// The caller must already hold its lifetime broker exclusion.
 /// `gui_state` selects the SAME root admission the stores use: the existing
 /// GUI DPAPI compatibility root (RecoveryStateRoot::existing_gui), or the
 /// strict modern private root for headless (PrivateDirectory::open_under).
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::result_large_err,
+        reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+    )
+)]
 pub fn open_or_migrate_packed_recovery(
     state_directory: &std::path::Path,
     gui_state: bool,

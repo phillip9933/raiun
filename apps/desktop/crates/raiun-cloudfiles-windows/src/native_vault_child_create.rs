@@ -105,6 +105,13 @@ impl Target {
         }
     }
 }
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 enum Verified {
     Cached(crate::opencloud::VaultCachedNamespaceQueued),
     File(VaultVerifiedChildFile),
@@ -217,6 +224,13 @@ impl Record {
         }
     }
 }
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 enum Operation {
     // Volatile pre-capture polling only: retains the same original parent,
     // epoch, admission, candidate and job deadline. No discovery or mutation.
@@ -242,6 +256,13 @@ enum Operation {
         dispatch: Arc<dyn Fn() -> bool + Send + Sync>,
     },
 }
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 enum ReplyKind {
     Discovered(Result<Option<Arc<VaultChildCreateParent>>, BackendError>),
     Prepared(Result<Prepared, BackendError>),
@@ -611,6 +632,13 @@ impl Owner {
     }
 }
 impl ConfiguredRootConnection {
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub(crate) fn begin_vault_child_create(
         &self,
         backend: &Arc<crate::OpenCloudPlaceholderBackend>,

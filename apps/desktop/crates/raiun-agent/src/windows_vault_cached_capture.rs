@@ -131,7 +131,7 @@ fn capture_id(scope: &Scope, facts: &CachedVaultEditBaselineFacts) -> Result<Str
 fn load(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, Index), BackendError> {
+) -> Result<super::LoadedVaultIndex<Index>, BackendError> {
     let raw = store.load(&key(scope)?).map_err(|_| no())?;
     let index = match &raw {
         None => {

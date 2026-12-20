@@ -1,6 +1,8 @@
 //! Typed logical namespace for the format-3 journal. No host path is accepted.
 //! A logical key/revision is deliberately distinct from a native file ID.
 use crate::recovery_body_pack::BodyExtent;
+type RecordSelection = Result<Vec<(EntryPath, EntryExpectation)>, &'static str>;
+
 use crate::recovery_journal::{EntryExpectation, RecordKey, VerifiedBatchAdvance, VerifiedRecord};
 use crate::streamed_store::{StoreError, StorePolicy};
 use serde::{Deserialize, Serialize};
@@ -728,7 +730,7 @@ impl UnboundEntries {
         directory: &EntryPath,
         id: &str,
         limit: usize,
-    ) -> Result<Result<Vec<(EntryPath, EntryExpectation)>, &'static str>, StoreError> {
+    ) -> Result<RecordSelection, StoreError> {
         self.record_rows(directory, id, limit, false)
     }
 
@@ -741,7 +743,7 @@ impl UnboundEntries {
         directory: &EntryPath,
         id: &str,
         limit: usize,
-    ) -> Result<Result<Vec<(EntryPath, EntryExpectation)>, &'static str>, StoreError> {
+    ) -> Result<RecordSelection, StoreError> {
         self.record_rows(directory, id, limit, true)
     }
 
@@ -751,7 +753,7 @@ impl UnboundEntries {
         id: &str,
         limit: usize,
         allow_origin: bool,
-    ) -> Result<Result<Vec<(EntryPath, EntryExpectation)>, &'static str>, StoreError> {
+    ) -> Result<RecordSelection, StoreError> {
         let names = match self.selected_record_entries(directory, id, limit) {
             Ok(names) => names,
             Err(StoreError::ScanLimit) => return Ok(Err("shape_size")),

@@ -196,7 +196,7 @@ fn validate_remote(f: &VaultFileReplaceFacts, e: &RemoteEntry) -> Result<(), Bac
 fn load(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, Index), BackendError> {
+) -> Result<super::LoadedVaultIndex<Index>, BackendError> {
     let raw = store.load(&binding(scope)?).map_err(|_| unavailable())?;
     let index = if let Some(raw) = &raw {
         if raw.is_empty() || raw.len() > MAX_INDEX {

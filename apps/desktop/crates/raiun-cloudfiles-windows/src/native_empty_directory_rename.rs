@@ -85,15 +85,14 @@ impl Pins<'_> {
             return Err(Error::EditRecoveryUnavailable);
         }
         drop(activity);
-        if enumerate {
-            if !super::super::native_file_delete::physically_empty(self.protected.raw)?
+        if enumerate
+            && (!super::super::native_file_delete::physically_empty(self.protected.raw)?
                 || !same_snapshot(root_snapshot(self.protected.raw)?, self.snapshot)
                 || completion_usn(self.protected.raw, self.snapshot.identity.file_index)?
                     != self.usn
-                || completion_basic_info(self.protected.raw)? != self.basic
-            {
-                return Err(Error::ConfiguredRootChanged);
-            }
+                || completion_basic_info(self.protected.raw)? != self.basic)
+        {
+            return Err(Error::ConfiguredRootChanged);
         }
         Ok(())
     }

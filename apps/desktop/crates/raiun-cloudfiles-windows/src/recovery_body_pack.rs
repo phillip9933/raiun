@@ -134,6 +134,13 @@ impl BodyPack {
     /// Storage attachment only. The enclosing complete metadata fold must
     /// authenticate the expected bodies native identity AND exact tail before
     /// exposing this owner or any extent. This never proves a Live cutover.
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::result_large_err,
+            reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+        )
+    )]
     pub(super) fn attach_retained(
         mut file: OwnedExclusiveLedgerFile,
         context: JournalContext,

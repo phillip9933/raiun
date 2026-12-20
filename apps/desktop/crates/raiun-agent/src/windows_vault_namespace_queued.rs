@@ -292,7 +292,7 @@ fn validate_directory_cancel_row(row: &DirectoryCancelRow) -> Result<(), Backend
 fn load_directory_cancels(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, DirectoryCancelIndex), BackendError> {
+) -> Result<super::LoadedVaultIndex<DirectoryCancelIndex>, BackendError> {
     let raw = store
         .load(&directory_cancel_key(scope)?)
         .map_err(|_| no())?;
@@ -798,7 +798,7 @@ fn retarget_directory(scope: &Scope) -> Result<std::path::PathBuf, BackendError>
 fn load_retargets(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, RetargetIndex), BackendError> {
+) -> Result<super::LoadedVaultIndex<RetargetIndex>, BackendError> {
     let raw = store.load(&retarget_key(scope)?).map_err(|_| no())?;
     let i = if let Some(raw) = &raw {
         if !std::fs::symlink_metadata(retarget_directory(scope)?)
@@ -1316,37 +1316,6 @@ pub(super) fn record_retarget_native(
     current_pending(store, scope, &index)?;
     commit_retargets(store, scope, old.as_deref().map(Vec::as_slice), &index)
 }
-pub(super) fn pending_native_facts(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<Vec<PendingFacts>, BackendError> {
-    let (_, i) = load_retargets(store, scope)?;
-    let rows = current_pending(store, scope, &i)?;
-    let changed: std::collections::BTreeSet<_> = i
-        .rows
-        .iter()
-        .flat_map(|r| r.nodes.iter().map(|n| n.identity))
-        .collect();
-    Ok(rows
-        .into_iter()
-        .filter(|r| changed.contains(&r.identity))
-        .collect())
-}
-pub(super) fn verify_no_unresolved(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<(), BackendError> {
-    let (_, i) = load_retargets(store, scope)?;
-    current_pending(store, scope, &i)?;
-    Ok(())
-}
-pub(super) fn has_local_queued(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<bool, BackendError> {
-    let (_, i) = load_retargets(store, scope)?;
-    Ok(!i.rows.is_empty())
-}
 
 /// A protected local journal transition, used only to project the current
 /// catalogue. It grants no remote or native mutation authority.
@@ -1714,28 +1683,6 @@ fn unique_catalogue_paths(
         }
     }
     Ok(())
-}
-/// Includes tombstones so catalogue persistence can identify every protected
-/// pending identity without interpreting a missing entry as remote deletion.
-pub(super) fn pending_identities(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-    extra: &[CatalogueDelta],
-) -> Result<std::collections::BTreeSet<[u8; 16]>, BackendError> {
-    let mut identities = std::collections::BTreeSet::new();
-    for delta in all_catalogue_deltas(store, scope, extra)? {
-        if !super::windows_vault_reconciled_custody::is_reconciled(
-            store,
-            scope,
-            &delta.write_id,
-            delta.revision,
-            delta.identity,
-            delta.file,
-        )? {
-            identities.insert(delta.identity);
-        }
-    }
-    Ok(identities)
 }
 
 /// Native facts for the current protected result of each affected opaque.

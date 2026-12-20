@@ -774,6 +774,13 @@ impl Drop for SqliteGlobalQuota {
     }
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 enum ReadData {
     Lock,
     Metadata(Cursor<Vec<u8>>),

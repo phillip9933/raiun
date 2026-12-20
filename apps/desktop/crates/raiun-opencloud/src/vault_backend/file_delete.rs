@@ -52,6 +52,13 @@ impl VaultVerifiedFileDelete {
             && g.load(Ordering::Acquire) == expected
     }
 }
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 pub enum VaultFileDeleteOutcome {
     Verified(VaultVerifiedFileDelete),
     NeedsReconciliation,

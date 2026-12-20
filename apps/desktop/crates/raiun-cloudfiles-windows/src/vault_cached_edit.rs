@@ -99,10 +99,7 @@ impl CachedVaultEditBaselineFacts {
                     && base.path == self.current.path
                     && base.etag == self.current.etag
                     && base.size == self.current.size
-                    && strong(&base.etag) =>
-            {
-                ()
-            }
+                    && strong(&base.etag) => {}
             (Some(p), base) => {
                 if p.write_id.is_empty()
                     || p.write_id.len() > 512
@@ -117,15 +114,9 @@ impl CachedVaultEditBaselineFacts {
                         if !base.directory
                             && base.id == self.current.id
                             && base.path == self.current.path
-                            && strong(&base.etag) =>
-                    {
-                        ()
-                    }
+                            && strong(&base.etag) => {}
                     (CachedVaultEditOperation::CreateFile, None)
-                        if self.current.id == format!("raiun-pending-create:{}", p.write_id) =>
-                    {
-                        ()
-                    }
+                        if self.current.id == format!("raiun-pending-create:{}", p.write_id) => {}
                     _ => return Err(BackendError::Unavailable),
                 }
             }

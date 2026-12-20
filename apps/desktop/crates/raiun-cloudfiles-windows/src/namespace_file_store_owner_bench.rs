@@ -589,11 +589,8 @@ fn measure_serialized_owner_storage_per_create() {
         root,
         base,
         store,
-        scope,
-        policy,
         ..
     } = &fixture;
-    let policy = *policy;
     let health = || fixture.health();
     health();
     let mut content = vec![0u8; length];
@@ -631,7 +628,7 @@ fn measure_serialized_owner_storage_per_create() {
         });
         let key = base.record_key(published.record().snapshot_id()).unwrap();
         meter.run("6 submitted", || lease.mark_submitted().unwrap());
-        meter.run("7 health refold", &health);
+        meter.run("7 health refold", health);
         meter.run("8 remote verified", || {
             lease
                 .append(NamespaceEventKind::RemoteVerified {
@@ -682,7 +679,7 @@ fn measure_serialized_owner_storage_per_create() {
                 .unwrap()
         });
         drop(lease);
-        meter.run("B health refold", &health);
+        meter.run("B health refold", health);
         if (n + 1) % 20 == 0 || n + 1 == files {
             meter.report(reported, n + 1);
             println!("  {}", namespace.diagnostics().join(" "));

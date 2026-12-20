@@ -385,7 +385,7 @@ impl BodyStage {
     }
 
     fn finish(&self, state: &mut StageState) -> Result<(), StoreError> {
-        if !state.len.is_multiple_of(CHUNK_LEN) {
+        if state.len % CHUNK_LEN != 0 {
             // An explicit flush already committed part of this block.
             self.flush_pending(state)?;
         }

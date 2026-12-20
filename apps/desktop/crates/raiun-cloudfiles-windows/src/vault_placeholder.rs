@@ -993,6 +993,13 @@ mod runtime {
                 .prepare_cached_child_create(descriptor, source, &mut verify, cancelled)
         }
 
+        #[cfg_attr(
+            windows,
+            expect(
+                clippy::too_many_arguments,
+                reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+            )
+        )]
         pub(crate) fn send_child_file_create<R: std::io::Read>(
             &self,
             parent_identity: [u8; 16],

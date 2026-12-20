@@ -64,7 +64,7 @@ struct Index {
 fn load(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, Index), BackendError> {
+) -> Result<super::LoadedVaultIndex<Index>, BackendError> {
     let raw = store.load(&key(scope)?).map_err(|_| no())?;
     let index = if let Some(raw) = &raw {
         if raw.is_empty() || raw.len() > 16 << 20 {
@@ -125,10 +125,10 @@ fn load(
                 }
             }
             let children = row.facts.children.as_ref();
-            if row.phase == Phase::NativeCompleted && children.is_some() {
+            if let (Phase::NativeCompleted, Some(children)) = (&row.phase, children) {
                 let proof = row.native_children.as_ref().ok_or_else(no)?;
-                if proof.len() != children.unwrap().len()
-                    || children.unwrap().iter().any(|n| {
+                if proof.len() != children.len()
+                    || children.iter().any(|n| {
                         proof
                             .iter()
                             .filter(|(file, usn)| n.file == *file && n.usn == *usn)
@@ -681,11 +681,4 @@ pub(super) fn pending_native_facts(
                 .pending_facts(r.facts.new_components.clone())
         })
         .collect()
-}
-pub(super) fn has_local_queued(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<bool, BackendError> {
-    let (_, i) = load(store, scope)?;
-    Ok(i.rows.iter().any(|r| r.phase == Phase::LocalQueued))
 }

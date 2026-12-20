@@ -1,4 +1,5 @@
 impl WindowsVaultReadBinding {
+    #[cfg_attr(windows, expect(clippy::too_many_arguments, reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"))]
     pub(crate) fn directory_delete_descriptor(
         &self,
         root: crate::ConfiguredRootIdentity,

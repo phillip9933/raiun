@@ -108,6 +108,9 @@ include!("windows_saved_cloud_check.rs");
 include!("windows_session_renewal.rs");
 use windows_headless::{PreparedWindowsAuth, mount_only, runtime_mode};
 
+// Retain the exact sealed index bytes for the compare-and-swap on commit.
+type LoadedVaultIndex<T> = (Option<Zeroizing<Vec<u8>>>, T);
+
 type ProtectedCapturePage = (
     Vec<windows_vault_custody::RecoveryCaptureMetadata>,
     Option<String>,
@@ -397,6 +400,13 @@ impl windows_proxy::Store for ProxyStore<'_> {
     }
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::too_many_arguments,
+        reason = "Bind the client to the caller’s session, profile and transfer limits"
+    )
+)]
 fn budget_client(
     client: Arc<OpenCloudClient>,
     session: &auth::Session,
@@ -728,6 +738,13 @@ enum VerifiedCreateResult {
     Completed,
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::large_enum_variant,
+        reason = "Preserve the existing by-value ownership and allocation behavior for this bounded operation"
+    )
+)]
 enum ProviderCommand {
     DisconnectCachedForReconnect {
         binding: ActiveProviderBinding,

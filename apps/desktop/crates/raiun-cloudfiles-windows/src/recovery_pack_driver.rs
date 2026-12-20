@@ -250,6 +250,13 @@ impl UnactivatedPackedMigration {
     /// One trusted phase-only CAS with prepaid destination/temp highwater.
     /// All native checks are outside the sink's Registry mutex. No retry or
     /// runtime capabilities are returned on missing/default/uncertain promotion.
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::result_large_err,
+            reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+        )
+    )]
     pub(super) fn activate_import(
         mut self,
         persistence: &dyn WitnessPersistence,
@@ -392,6 +399,13 @@ impl UnactivatedPackedMigration {
 /// fresh typed reservation (no recursive acquire or stale usage counts). It
 /// stays inside the grant/SealedImportReady through copy and Registry cutover.
 /// No retry, resume, repair, cleanup or old-store fallback is performed here.
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::result_large_err,
+        reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+    )
+)]
 pub(super) fn migrate_once(
     admission: &RecoveryAdmission,
     plan: Arc<ObservedMigrationPlan>,
@@ -1101,6 +1115,13 @@ impl ExistingOpenOwner {
 /// Normal startup only: no migration plan, creation, registry write, restored
 /// old grant, repair, automatic retry or legacy fallback. Parent holds its
 /// lifetime broker exclusion before entry and through the returned actor.
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::result_large_err,
+        reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+    )
+)]
 pub(super) fn read_existing_live(
     admission: &RecoveryAdmission,
     state: Arc<RecoveryStateRoot>,
@@ -1114,6 +1135,13 @@ pub(super) fn read_existing_live(
 /// The one complete existing-store open. `verify_only` = strictly no-write
 /// (compaction verification and executor): a never-witnessed journal tail
 /// refuses instead of being discarded. Normal startup passes false.
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::result_large_err,
+        reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+    )
+)]
 pub(super) fn open_existing(
     admission: &RecoveryAdmission,
     state: Arc<RecoveryStateRoot>,

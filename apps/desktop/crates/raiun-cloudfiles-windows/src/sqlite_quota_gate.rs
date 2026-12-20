@@ -40,8 +40,10 @@ pub(super) struct QuotaTurn {
     gate: Arc<QuotaGate>,
 }
 
-fn registry() -> MutexGuard<'static, Vec<(Identity, Arc<QuotaGate>)>> {
-    static GATES: OnceLock<Mutex<Vec<(Identity, Arc<QuotaGate>)>>> = OnceLock::new();
+type GateRegistry = Vec<(Identity, Arc<QuotaGate>)>;
+
+fn registry() -> MutexGuard<'static, GateRegistry> {
+    static GATES: OnceLock<Mutex<GateRegistry>> = OnceLock::new();
     GATES
         .get_or_init(Default::default)
         .lock()

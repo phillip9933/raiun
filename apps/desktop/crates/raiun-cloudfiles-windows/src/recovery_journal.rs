@@ -989,6 +989,13 @@ impl RecoveryJournal {
             bootstrap,
         })
     }
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::result_large_err,
+            reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+        )
+    )]
     pub(super) fn create(
         mut file: OwnedExclusiveLedgerFile,
         prepared: PreparedCreate,
@@ -1104,6 +1111,13 @@ impl RecoveryJournal {
 
     /// Existing-only production bootstrap: the original caller's allowance
     /// spans this full frame pass and later typed/semantic reconstruction.
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::result_large_err,
+            reason = "Return ownership of retained recovery state on failure without requiring an allocation on the error path"
+        )
+    )]
     pub(super) fn open_existing_live(
         file: OwnedExclusiveLedgerFile,
         context: JournalContext,

@@ -37,6 +37,13 @@ impl VaultCachedQueuedEdit {
 impl OpenCloudPlaceholderBackend {
     /// The source must be the authenticated protected capture belonging to this
     /// fresh original dispatch. No source/path is read from ordinary FileCache.
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub fn queue_cached_vault_existing_capture<R: std::io::Read>(
         &self,
         target: &crate::ExistingVaultUploadTarget,

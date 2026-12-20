@@ -219,7 +219,7 @@ struct Index {
 fn load(
     store: &Arc<dyn Storage>,
     scope: &Scope,
-) -> Result<(Option<Zeroizing<Vec<u8>>>, Index), BackendError> {
+) -> Result<super::LoadedVaultIndex<Index>, BackendError> {
     let raw = store.load(&binding(scope)?).map_err(|_| unavailable())?;
     let index = if let Some(raw) = &raw {
         if raw.is_empty() || raw.len() > MAX_INDEX {
@@ -677,31 +677,6 @@ pub(super) fn pending_native_facts(
                 .pending_facts(r.descriptor.source.components.clone())
         })
         .collect()
-}
-pub(super) fn pending_catalogue(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<Vec<raiun_cloudfiles_windows::vault_custody::VaultCatalogueEntry>, BackendError> {
-    pending_native_facts(store, scope)?
-        .into_iter()
-        .map(|p| {
-            let mut entry = p.entry.ok_or_else(unavailable)?;
-            entry.writable = false;
-            Ok(
-                raiun_cloudfiles_windows::vault_custody::VaultCatalogueEntry {
-                    identity: p.identity,
-                    metadata: entry,
-                },
-            )
-        })
-        .collect()
-}
-pub(super) fn has_local_queued(
-    store: &Arc<dyn Storage>,
-    scope: &Scope,
-) -> Result<bool, BackendError> {
-    let (_, i) = load(store, scope)?;
-    Ok(i.rows.iter().any(|r| r.phase == Phase::LocalQueued))
 }
 
 fn settled(r: &Row) -> bool {

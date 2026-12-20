@@ -71,8 +71,10 @@ pub fn favor_owner_thread() -> bool {
 
 /// (group, logical number, efficiency class) per logical processor, and the
 /// highest class seen (the performance cores on a hybrid processor).
-fn processor_classes() -> &'static (Vec<(u16, u8, u8)>, u8) {
-    static CLASSES: OnceLock<(Vec<(u16, u8, u8)>, u8)> = OnceLock::new();
+type ProcessorClasses = (Vec<(u16, u8, u8)>, u8);
+
+fn processor_classes() -> &'static ProcessorClasses {
+    static CLASSES: OnceLock<ProcessorClasses> = OnceLock::new();
     CLASSES.get_or_init(|| {
         let mut length = 0u32;
         // SAFETY: a null buffer with zero length only queries the size.

@@ -2200,6 +2200,13 @@ impl OpenCloudPlaceholderBackend {
     /// Cancellation must use local pins/atomics only, never HTTP or backend reentry.
     /// The portable result is historical remote evidence, never native ack.
     #[cfg(windows)]
+    #[cfg_attr(
+        windows,
+        expect(
+            clippy::too_many_arguments,
+            reason = "Keep the operation identity, authorization and cancellation inputs explicit at this vault boundary"
+        )
+    )]
     pub fn upload_existing_vault_streamed_capture<R: std::io::Read>(
         &self,
         target: &crate::ExistingVaultUploadTarget,
