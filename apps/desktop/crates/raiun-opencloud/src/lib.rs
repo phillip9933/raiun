@@ -6509,10 +6509,11 @@ mod tests {
 
     #[test]
     fn app_token_basic_auth_covers_graph_dav_async_range_and_refuses_redirects() {
-        let dav = r#"<d:multistatus xmlns:d="DAV:"></d:multistatus>"#;
+        let dav =
+            crate::metadata_scope_tests::ROOT.replace("/dav/personal/", "/dav/spaces/synthetic/");
         let (server, worker) = fixture(vec![
             ("200 OK", r#"{"id":"synthetic-user"}"#.into()),
-            ("207 Multi-Status", dav.into()),
+            ("207 Multi-Status", dav),
             ("206 Partial Content", "part".into()),
             (
                 "302 Found\r\nLocation: http://127.0.0.1:1/never",
