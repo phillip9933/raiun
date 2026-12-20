@@ -35,45 +35,50 @@ impl Read for Generated {
 }
 #[test]
 fn generated_large_digest_eof_and_join_with_bounded_source_reads() {
-    let length = 17 * 1024 * 1024 + 7;
-    let calls = Arc::new(AtomicUsize::new(0));
-    let max = Arc::new(AtomicUsize::new(0));
-    let (mut guard, mut reader) = start(Generated {
-        forbidden: thread::current().id(),
-        remaining: length,
-        calls: calls.clone(),
-        max: max.clone(),
-    })
-    .unwrap();
-    assert_eq!(calls.load(Ordering::Relaxed), 0);
-    let mut total = 0;
-    let mut hash = Sha256::new();
-    runtime().block_on(async {
-        let mut bytes = [0; 8191];
-        loop {
-            let n = tokio::time::timeout(Duration::from_secs(3), reader.read(&mut bytes))
-                .await
-                .unwrap()
-                .unwrap();
-            if n == 0 {
-                break;
-            }
-            hash.update(&bytes[..n]);
-            total += n as u64;
+    for pipeline in [false, true] {
+        let length = 17 * 1024 * 1024 + 7;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let max = Arc::new(AtomicUsize::new(0));
+        let (mut guard, mut reader) = start(Generated {
+            forbidden: thread::current().id(),
+            remaining: length,
+            calls: calls.clone(),
+            max: max.clone(),
+        })
+        .unwrap();
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        if pipeline {
+            reader.pipeline_upload();
         }
-    });
-    assert_eq!(total, length);
-    let mut expected = Sha256::new();
-    let mut left = length;
-    while left > 0 {
-        let n = left.min(CHUNK_BYTES as u64) as usize;
-        expected.update(&[b'x'; CHUNK_BYTES][..n]);
-        left -= n as u64;
+        let mut total = 0;
+        let mut hash = Sha256::new();
+        runtime().block_on(async {
+            let mut bytes = [0; 8191];
+            loop {
+                let n = tokio::time::timeout(Duration::from_secs(3), reader.read(&mut bytes))
+                    .await
+                    .unwrap()
+                    .unwrap();
+                if n == 0 {
+                    break;
+                }
+                hash.update(&bytes[..n]);
+                total += n as u64;
+            }
+        });
+        assert_eq!(total, length);
+        let mut expected = Sha256::new();
+        let mut left = length;
+        while left > 0 {
+            let n = left.min(CHUNK_BYTES as u64) as usize;
+            expected.update(&[b'x'; CHUNK_BYTES][..n]);
+            left -= n as u64;
+        }
+        assert_eq!(hash.finalize(), expected.finalize());
+        assert!(max.load(Ordering::Relaxed) <= CHUNK_BYTES);
+        assert_eq!(guard.cancel_and_join(), WorkerCompletion::Eof);
+        assert_eq!(guard.cancel_and_join(), WorkerCompletion::Eof);
     }
-    assert_eq!(hash.finalize(), expected.finalize());
-    assert!(max.load(Ordering::Relaxed) <= CHUNK_BYTES);
-    assert_eq!(guard.cancel_and_join(), WorkerCompletion::Eof);
-    assert_eq!(guard.cancel_and_join(), WorkerCompletion::Eof);
 }
 #[test]
 fn tiny_buffers_do_not_read_ahead_and_empty_buffers_do_not_request() {

@@ -189,6 +189,9 @@ stages! {
     NativeDirectoryPublication => "directory native publication did not finish",
     LocalCompletionPersistence => "directory completion persistence did not finish",
     NativeCreateInspection => "original create native custody inspection failed",
+    DirectoryNotCreatedUnsent => "the folder was not created and nothing was sent; it can be created again",
+    UnfinishedCapturePending => "an unfinished saved-file capture could not be isolated from this destination",
+    UnjoinedCapturePending => "a saved-file capture without a matching upload intent could not be isolated from this destination",
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -197,6 +200,22 @@ pub(crate) struct Failure {
     category: Category,
 }
 impl Failure {
+    #[cfg(windows)]
+    pub(crate) fn directory_admission_message(self) -> Option<&'static str> {
+        matches!(
+            self.stage,
+            Stage::NativeParentPin | Stage::DirectoryIntentAdmission
+        )
+        .then(|| self.message("Folder"))
+    }
+
+    /// Read-only SDK qualification failed before native inspection or custody.
+    /// This classifies bounded preparation deferral only, never authorization.
+    #[cfg(windows)]
+    pub(crate) fn is_account_root_offline(self) -> bool {
+        self.stage == Stage::AccountRoot && self.category == Category::Offline
+    }
+
     #[cfg(windows)]
     pub(crate) fn is_recovery_quota_busy(self) -> bool {
         self.category == Category::Busy
@@ -219,6 +238,9 @@ pub(crate) fn wait_for_recovery_health<T>(
     wait_budget: &mut Option<crate::CancellationToken>,
     mut operation: impl FnMut() -> Result<T, BackendError>,
 ) -> Result<T, BackendError> {
+    // Only use a wakeup from this worker's own failed query. A signal
+    // shortens the old sleep, never substitutes for the next full query.
+    crate::streamed_store::clear_quota_wakeup();
     let original_error = match operation() {
         Ok(value) => return Ok(value),
         Err(error) if trace.failure().is_recovery_quota_busy() => error,
@@ -239,7 +261,13 @@ pub(crate) fn wait_for_recovery_health<T>(
         let Some(remaining) = budget.remaining() else {
             return Err(quota_error());
         };
-        std::thread::sleep(remaining.min(std::time::Duration::from_millis(10)));
+        if !crate::streamed_store::wait_for_quota_wakeup(
+            remaining.min(std::time::Duration::from_millis(10)),
+        ) {
+            // The short poll exists for cancellation. Avoid reopening and
+            // rechecking the store while the same writer still excludes us.
+            continue;
+        }
         if stopped() {
             return Err(quota_error());
         }
@@ -258,15 +286,126 @@ pub(crate) fn wait_for_recovery_health<T>(
 
 pub(crate) struct Trace {
     detail: AtomicU32,
+    /// Diagnostic only: the stage entered last and when.
+    timing: std::sync::Mutex<Option<(Stage, std::time::Instant)>>,
 }
+
+/// Process-wide per-stage wall time (fixed stage labels, ms, counts) across
+/// every create/folder preparation; no names, paths or ids.
+static STAGE_TIMES: std::sync::Mutex<std::collections::BTreeMap<String, (u64, u64)>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// `{stage: {avg_ms, count}}` for the slowest preparation stages.
+pub fn preparation_stage_times() -> Vec<(String, u64, u64)> {
+    let Ok(times) = STAGE_TIMES.lock() else {
+        return Vec::new();
+    };
+    let mut rows = times
+        .iter()
+        .map(|(stage, (total, count))| (stage.clone(), total / (*count).max(1), *count))
+        .collect::<Vec<_>>();
+    rows.sort_by_key(|row| std::cmp::Reverse(row.1 * row.2));
+    rows.truncate(12);
+    rows
+}
+
 impl Trace {
     pub(crate) fn new() -> Self {
         Self {
             detail: AtomicU32::new(0),
+            timing: std::sync::Mutex::new(None),
         }
     }
+    fn time(&self, next: Stage) {
+        let now = std::time::Instant::now();
+        if let Ok(mut last) = self.timing.lock() {
+            if let Some((stage, since)) = last.replace((next, now))
+                && let Ok(mut times) = STAGE_TIMES.lock()
+                && (times.len() < 256 || times.contains_key(&format!("{stage:?}")))
+            {
+                let entry = times.entry(format!("{stage:?}")).or_insert((0, 0));
+                entry.0 = entry.0.saturating_add(
+                    u64::try_from(now.duration_since(since).as_millis()).unwrap_or(0),
+                );
+                entry.1 = entry.1.saturating_add(1);
+            }
+        }
+    }
+    /// Replace the stage but keep the recorded category.
+    pub(crate) fn restage(&self, stage: Stage) {
+        self.time(stage);
+        let category = self.detail.load(Ordering::Acquire) & 0xffff;
+        self.detail
+            .store(((stage as u32) << 16) | category, Ordering::Release);
+    }
     pub(crate) fn enter(&self, stage: Stage) {
+        self.time(stage);
         self.detail.store((stage as u32) << 16, Ordering::Release);
+    }
+    /// Latest fixed boundary only, sampled by the existing activity publisher.
+    /// This records no timing and supplies no preparation or dispatch authority.
+    #[cfg(windows)]
+    pub(crate) fn directory_activity_phase(&self) -> &'static str {
+        match self.failure().stage {
+            Stage::Catalog
+            | Stage::AccountRoot
+            | Stage::ParentRoute
+            | Stage::ParentLookup
+            | Stage::ParentOrdinary
+            | Stage::ParentRootStat
+            | Stage::ParentStat
+            | Stage::RootIdentity
+            | Stage::RootKind
+            | Stage::RootEncryption
+            | Stage::RootWritable
+            | Stage::ParentIdentity
+            | Stage::ParentKind
+            | Stage::ParentEncryption
+            | Stage::ParentWritable
+            | Stage::RootParentEtag
+            | Stage::ParentEtag
+            | Stage::TargetQualification => "prepare_sdk",
+            Stage::NativeCreateInspection => "prepare_native",
+            Stage::RecoveryScope => "prepare_recovery_scope",
+            Stage::RecoveryContext => "prepare_recovery_context",
+            Stage::RecoveryQuotaOpen => "prepare_recovery_quota_open",
+            Stage::RecoveryQuotaLock => "prepare_recovery_quota_lock",
+            Stage::RecoveryBefore => "prepare_recovery_before",
+            Stage::RecoveryAfter => "prepare_recovery_after",
+            Stage::RecoveryStore => "prepare_recovery_store",
+            Stage::RecoveryFinal => "prepare_recovery_final",
+            Stage::NamespaceScan => "prepare_recovery_namespace_scan",
+            Stage::NamespaceValidation => "prepare_recovery_namespace_validation",
+            Stage::SnapshotScan => "prepare_recovery_snapshot_scan",
+            Stage::ExemptionMatch => "prepare_recovery_exemption",
+            Stage::LegacyScan => "prepare_recovery_legacy_scan",
+            Stage::NamespacePending => "prepare_recovery_namespace_pending",
+            Stage::SnapshotPending => "prepare_recovery_snapshot_pending",
+            Stage::UnfinishedCapturePending => "prepare_recovery_unfinished_capture",
+            Stage::UnjoinedCapturePending => "prepare_recovery_unjoined_capture",
+            Stage::LegacyPending => "prepare_recovery_legacy_pending",
+            Stage::Job | Stage::Current => "prepare_checks",
+            Stage::DirectoryIntentAdmission => "owner_intent",
+            Stage::NativeContext | Stage::NativeParentPin => "owner_native",
+            Stage::QueuedPrepare => "prepare",
+            Stage::QueuedSend
+            | Stage::DirectorySend
+            | Stage::DirectorySendUnderFiveSeconds
+            | Stage::DirectorySendUnderFifteenSeconds
+            | Stage::DirectorySendReplyReady => "send",
+            Stage::QueuedRefresh
+            | Stage::DirectoryRefresh
+            | Stage::DirectoryRefreshUnderFiveSeconds
+            | Stage::DirectoryRefreshUnderFifteenSeconds
+            | Stage::DirectoryRefreshReplyReady
+            | Stage::NativeDirectoryPublication
+            | Stage::LocalCompletionPersistence => "refresh",
+            Stage::DirectoryNotCreatedUnsent => "closed_unsent",
+            Stage::Unknown
+            | Stage::QueuedPreflight
+            | Stage::DirectoryPreflight
+            | Stage::DirectoryResultPersistence => "unknown",
+        }
     }
     /// Preserve a more specific SDK/store category when an outer layer maps
     /// its error to BackendError::Unavailable. Classification may defer fresh

@@ -2,7 +2,10 @@ use super::*;
 use crate::JournalError;
 use std::{
     io::Cursor,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 // Deterministic test-only corruption detector/XOR, not a production cipher or
@@ -191,6 +194,63 @@ fn generated_large_snapshot_uses_bounded_chunks_and_disk_without_body_sized_allo
 }
 
 #[test]
+fn recheck_reads_every_byte_without_decrypting_and_requires_the_earlier_decode() {
+    let length = SNAPSHOT_CHUNK_BYTES as u64 + 1;
+    let protector = TestProtector::default();
+    let (container, encoded) = encoded_small(length, &protector);
+    let manifest = encoded.manifest();
+    let checked = verify_container(
+        &mut Cursor::new(&container),
+        &protector,
+        manifest,
+        limits(),
+        &mut || false,
+    )
+    .unwrap();
+    let opens = protector.open_calls.load(Ordering::Relaxed);
+    let recheck = |bytes: &[u8], manifest: &SnapshotManifest| {
+        recheck_container(
+            &mut Cursor::new(bytes),
+            &checked,
+            manifest,
+            limits(),
+            &mut || false,
+        )
+    };
+    let again = recheck(&container, manifest).unwrap();
+    assert_eq!(again.content_sha256(), checked.content_sha256());
+    assert_eq!(again.container_sha256(), checked.container_sha256());
+    assert_eq!(protector.open_calls.load(Ordering::Relaxed), opens);
+    for index in [0, container.len() / 2, container.len() - 1] {
+        let mut changed = container.clone();
+        changed[index] ^= 1;
+        assert!(matches!(
+            recheck(&changed, manifest),
+            Err(SnapshotError::Malformed)
+        ));
+    }
+    let longer = [container.as_slice(), b"x"].concat();
+    assert!(recheck(&longer, manifest).is_err());
+    assert!(recheck(&container[..container.len() - 1], manifest).is_err());
+    // A check of one container never vouches for another manifest.
+    let (other, other_encoded) = encoded_small(length + 1, &protector);
+    assert!(matches!(
+        recheck(&other, other_encoded.manifest()),
+        Err(SnapshotError::BindingMismatch)
+    ));
+    assert!(matches!(
+        recheck_container(
+            &mut Cursor::new(&container),
+            &checked,
+            manifest,
+            limits(),
+            &mut || true,
+        ),
+        Err(SnapshotError::Cancelled)
+    ));
+}
+
+#[test]
 fn empty_exact_and_partial_chunks_have_exact_eof() {
     for length in [
         0,
@@ -249,7 +309,7 @@ fn corruption_truncation_append_reorder_duplicate_and_cross_binding_are_refused(
     let mut bad = container.clone();
     bad[HEADER_BYTES + FRAME_BYTES + 33] ^= 1;
     cases.push(bad);
-    let frame_size = FRAME_BYTES + SNAPSHOT_CHUNK_BYTES + 32;
+    let frame_size = FRAME_BYTES + SNAPSHOT_CHUNK_BYTES + GCM_TAG_BYTES;
     let mut reordered = container.clone();
     let (left, right) = reordered[HEADER_BYTES..].split_at_mut(frame_size);
     left.swap_with_slice(right);
@@ -455,7 +515,7 @@ fn chunks_cannot_be_transplanted_even_with_matching_frames_and_header() {
     // Leave the expected header and all frame lengths intact, replacing only
     // the first protected blob. Rejection must come from its binding AAD.
     let start = HEADER_BYTES + FRAME_BYTES;
-    let end = start + SNAPSHOT_CHUNK_BYTES + 32;
+    let end = start + SNAPSHOT_CHUNK_BYTES + GCM_TAG_BYTES;
     container[start..end].copy_from_slice(&foreign[start..end]);
     assert_eq!(
         verify_container(
@@ -534,6 +594,184 @@ fn metadata_open_has_no_dependency_on_body_existence_or_validity() {
         verify_container(
             &mut Cursor::new(body),
             &protector,
+            &manifest,
+            limits(),
+            &mut || false
+        )
+        .is_err()
+    );
+}
+
+/// The version 2 encoder exactly as shipped before envelope encryption:
+/// one protector seal per chunk and no content key in the manifest.
+fn encode_snapshot_v2(length: u64, protector: &TestProtector) -> (Vec<u8>, EncodedSnapshot) {
+    let binding = binding(length);
+    let digest = binding_digest(&binding).unwrap();
+    let count = validate_limits(&binding, limits()).unwrap();
+    let mut container = Vec::new();
+    let mut output = ContainerWriter {
+        output: &mut container,
+        digest: Sha256::new(),
+        bytes: 0,
+        maximum: u64::MAX,
+    };
+    output.emit(&header(&binding, digest, count, 2)).unwrap();
+    let mut source = Generated::new(length);
+    let mut content_digest = Sha256::new();
+    let mut offset = 0u64;
+    for index in 0..count {
+        let length = chunk_len(binding.content_len, offset).unwrap();
+        let mut plaintext = vec![0u8; length];
+        source.read_exact(&mut plaintext).unwrap();
+        content_digest.update(&plaintext);
+        let aad = chunk_aad(&binding, &digest, index, offset, length).unwrap();
+        let sealed = protector.seal(&aad, &plaintext).unwrap();
+        let mut frame = [0u8; FRAME_BYTES];
+        frame[..8].copy_from_slice(&index.to_le_bytes());
+        frame[8..16].copy_from_slice(&offset.to_le_bytes());
+        frame[16..20].copy_from_slice(&(length as u32).to_le_bytes());
+        frame[20..24].copy_from_slice(&(sealed.len() as u32).to_le_bytes());
+        output.emit(&frame).unwrap();
+        output.emit(&sealed).unwrap();
+        offset += length as u64;
+    }
+    let manifest = SnapshotManifest {
+        version: 2,
+        binding: binding.clone(),
+        binding_sha256: digest,
+        chunk_bytes: SNAPSHOT_CHUNK_BYTES as u32,
+        chunk_count: count,
+        content_sha256: content_digest.finalize().into(),
+        container_sha256: output.digest.finalize().into(),
+        container_len: output.bytes,
+        content_key: None,
+    };
+    let plain = serde_json::to_vec(&manifest).unwrap();
+    assert!(!String::from_utf8_lossy(&plain).contains("content_key"));
+    let aad = manifest_aad(&binding.scope, &binding.record_id).unwrap();
+    let sealed = protector.seal(&aad, &plain).unwrap();
+    let mut sealed_manifest = MANIFEST_MAGIC.to_vec();
+    sealed_manifest.extend_from_slice(&(sealed.len() as u32).to_le_bytes());
+    sealed_manifest.extend_from_slice(&sealed);
+    (
+        container,
+        EncodedSnapshot {
+            manifest,
+            sealed_manifest,
+        },
+    )
+}
+
+#[test]
+fn version_3_seals_once_per_snapshot_and_opens_chunks_without_the_protector() {
+    let length = 5 * SNAPSHOT_CHUNK_BYTES as u64 + 9;
+    let protector = TestProtector::default();
+    let (container, encoded) = encoded_small(length, &protector);
+    assert_eq!(protector.seal_calls.load(Ordering::Relaxed), 1);
+    assert_eq!(&container[..8], CONTAINER_MAGIC_V3);
+    let b = binding(length);
+    let manifest = open_manifest(
+        encoded.sealed_manifest(),
+        &protector,
+        &b.scope,
+        &b.record_id,
+        limits(),
+    )
+    .unwrap();
+    assert_eq!(protector.open_calls.load(Ordering::Relaxed), 1);
+    let checked = verify_container(
+        &mut Cursor::new(&container),
+        &protector,
+        &manifest,
+        limits(),
+        &mut || false,
+    )
+    .unwrap();
+    assert_eq!(checked.content_len(), length);
+    assert_eq!(protector.open_calls.load(Ordering::Relaxed), 1);
+    // A manifest without its key, or with another snapshot's key, opens nothing.
+    let mut keyless = manifest.clone();
+    keyless.content_key = None;
+    assert!(
+        verify_container(
+            &mut Cursor::new(&container),
+            &protector,
+            &keyless,
+            limits(),
+            &mut || false
+        )
+        .is_err()
+    );
+    let (_, other) = encoded_small(length, &protector);
+    let mut foreign = manifest.clone();
+    foreign.content_key = other.manifest().content_key.clone();
+    assert_eq!(
+        verify_container(
+            &mut Cursor::new(&container),
+            &protector,
+            &foreign,
+            limits(),
+            &mut || false
+        )
+        .err(),
+        Some(SnapshotError::ProtectionFailed)
+    );
+    // A version 2 manifest cannot carry a key, and a version 3 one must.
+    let mut relabelled = manifest.clone();
+    relabelled.version = 2;
+    assert_eq!(
+        validate_manifest(&relabelled, limits()).err(),
+        Some(SnapshotError::Malformed)
+    );
+}
+
+#[test]
+fn version_2_snapshots_written_before_envelope_encryption_still_verify_and_stream() {
+    let length = 3 * SNAPSHOT_CHUNK_BYTES as u64 + 4;
+    let protector = Arc::new(TestProtector::default());
+    let (container, encoded) = encode_snapshot_v2(length, &protector);
+    assert_eq!(&container[..8], CONTAINER_MAGIC);
+    let b = binding(length);
+    let manifest = open_manifest(
+        encoded.sealed_manifest(),
+        &*protector,
+        &b.scope,
+        &b.record_id,
+        limits(),
+    )
+    .unwrap();
+    let opens = protector.open_calls.load(Ordering::Relaxed);
+    let checked = verify_container(
+        &mut Cursor::new(&container),
+        &*protector,
+        &manifest,
+        limits(),
+        &mut || false,
+    )
+    .unwrap();
+    assert_eq!(protector.open_calls.load(Ordering::Relaxed), opens + 4);
+    assert_eq!(checked.content_sha256(), manifest.content_sha256());
+    let mut reader = AuthenticatedSnapshotReader::new(
+        Cursor::new(container.clone()),
+        manifest.clone(),
+        protector.clone(),
+        limits(),
+        Arc::new(|| false),
+    )
+    .unwrap();
+    let mut plain = Vec::new();
+    reader.read_to_end(&mut plain).unwrap();
+    assert_eq!(plain.len() as u64, length);
+    assert_eq!(
+        <[u8; 32]>::from(Sha256::digest(&plain)),
+        *manifest.content_sha256()
+    );
+    let mut changed = container;
+    changed[HEADER_BYTES + FRAME_BYTES + 40] ^= 1;
+    assert!(
+        verify_container(
+            &mut Cursor::new(&changed),
+            &*protector,
             &manifest,
             limits(),
             &mut || false

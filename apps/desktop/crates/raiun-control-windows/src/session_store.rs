@@ -25,13 +25,16 @@ use windows_sys::Win32::{
         ERROR_ALREADY_EXISTS, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
     },
     Security::{
+        ACE_HEADER,
         Authorization::{
-            ConvertStringSecurityDescriptorToSecurityDescriptorW, SE_FILE_OBJECT, SetSecurityInfo,
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SE_FILE_OBJECT,
+            SetSecurityInfo,
         },
         Cryptography::{
             CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
         },
-        DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, PROTECTED_DACL_SECURITY_INFORMATION,
+        DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorControl, GetSecurityDescriptorDacl,
+        PROTECTED_DACL_SECURITY_INFORMATION, SE_DACL_DEFAULTED, SE_DACL_PROTECTED,
         SECURITY_ATTRIBUTES,
     },
     Storage::FileSystem::{
@@ -44,6 +47,9 @@ use windows_sys::Win32::{
 };
 
 use zeroize::Zeroizing;
+
+mod sqlite_recovery_checkpoint;
+pub use sqlite_recovery_checkpoint::{DesktopRecoveryBrokerLease, SqliteRecoveryCheckpoint};
 
 const MAX_SESSION_BYTES: usize = 65_536;
 const MAX_CIPHERTEXT_BYTES: usize = 256 * 1024;
@@ -63,13 +69,40 @@ static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone)]
 pub struct DpapiSessionStore {
     root: PathBuf,
-    // Headless base admission is separate from terminal/profile restrictions.
-    // Retain their exact private ACLs and ancestor pins in every derived store.
-    base_directory: Option<Arc<crate::PrivateDirectory>>,
+    // Explicitly admitted bases keep their directory and ancestor pins.
+    base_directory: Option<BaseDirectory>,
     // Terminal explicit bindings and derived profiles cannot derive profiles
     // or access the base registry; retain their exact directory/ancestor pins.
     // Their OI/CI policy is verified, never rewritten by legacy root repair.
     profile_directory: Option<Arc<crate::PrivateDirectory>>,
+}
+
+#[derive(Clone)]
+enum BaseDirectory {
+    Private(Arc<crate::PrivateDirectory>),
+    DesktopRecovery(ExistingDesktopRecovery),
+}
+
+impl BaseDirectory {
+    fn verify_path(&self) -> io::Result<()> {
+        match self {
+            Self::Private(directory) => directory.verify_path(),
+            Self::DesktopRecovery(recovery) => recovery.verify_path(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct ExistingDesktopRecovery {
+    state: Arc<crate::LegacyRecoveryMetadataDirectory>,
+    profiles: Arc<crate::PrivateDirectory>,
+}
+
+impl ExistingDesktopRecovery {
+    fn verify_path(&self) -> io::Result<()> {
+        self.state.verify_path()?;
+        self.profiles.verify_path()
+    }
 }
 
 impl DpapiSessionStore {
@@ -96,50 +129,67 @@ impl DpapiSessionStore {
             let directory = context.session_directory()?;
             return Ok(Self {
                 root: directory.path().to_path_buf(),
-                base_directory: Some(directory),
+                base_directory: Some(BaseDirectory::Private(directory)),
                 profile_directory: None,
             });
         }
-        let local = env::var_os("LOCALAPPDATA")
-            .filter(|value| !value.is_empty())
-            .ok_or_else(|| {
-                io::Error::other("Current user's local application data is unavailable")
-            })?;
-        let local = PathBuf::from(local);
-        if !local.is_absolute() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Current user's local application data must be absolute",
-            ));
-        }
-        // Normalize only the existing trusted base. Keep a local disk path in
-        // the public representation: private cache APIs deliberately reject
-        // device/verbatim prefixes. Native calls encode extended paths below,
-        // without changing this policy or canonicalizing untrusted children.
-        let local = std::fs::canonicalize(local)?;
-        let local = match local.components().next() {
-            Some(std::path::Component::Prefix(prefix))
-                if matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)) =>
-            {
-                let units = local.as_os_str().encode_wide().collect::<Vec<_>>();
-                PathBuf::from(std::ffi::OsString::from_wide(&units[4..]))
-            }
-            _ => local,
-        };
-        if !local.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Current user's local application data must be a directory",
-            ));
-        }
-        let root = local.join("Raiun").join("sessions");
         let store = Self {
-            root,
+            root: desktop_session_root_path()?,
             base_directory: None,
             profile_directory: None,
         };
         store.ensure_private_root()?;
         Ok(store)
+    }
+
+    /// Pin the existing Desktop state and profiles for an offline recovery
+    /// precheck, accepting the original protected Desktop ACL as well as the
+    /// modern private ACL. This path never initializes or repairs either.
+    pub fn current_user_existing_desktop_recovery() -> io::Result<Self> {
+        if env::var_os("RAIUN_HEADLESS_CONTEXT").is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "The recovery precheck requires the desktop state directory",
+            ));
+        }
+        let root = desktop_session_root_path()?;
+        let parent = crate::PinnedDirectory::open(
+            root.parent()
+                .ok_or_else(|| io::Error::other("Missing Desktop state parent"))?,
+        )?;
+        let state = Arc::new(crate::LegacyRecoveryMetadataDirectory::open_under(
+            &parent,
+            std::ffi::OsStr::new("sessions"),
+        )?);
+        let pinned = crate::PinnedDirectory::open(state.path())?;
+        if pinned.identity() != state.identity() {
+            return Err(io::Error::other("Desktop recovery state directory changed"));
+        }
+        let profiles = Arc::new(crate::PrivateDirectory::open_under(
+            &pinned,
+            std::ffi::OsStr::new("profiles"),
+        )?);
+        let recovery = ExistingDesktopRecovery { state, profiles };
+        recovery.verify_path()?;
+        Ok(Self {
+            root,
+            base_directory: Some(BaseDirectory::DesktopRecovery(recovery)),
+            profile_directory: None,
+        })
+    }
+
+    pub fn verify_existing_desktop_recovery(&self) -> io::Result<()> {
+        self.desktop_recovery()?.verify_path()
+    }
+
+    fn desktop_recovery(&self) -> io::Result<&ExistingDesktopRecovery> {
+        match &self.base_directory {
+            Some(BaseDirectory::DesktopRecovery(recovery)) => Ok(recovery),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Existing Desktop recovery storage is required",
+            )),
+        }
     }
 
     /// Derive independent private storage for a trusted registry profile.
@@ -149,7 +199,12 @@ impl DpapiSessionStore {
     /// session/root APIs and validate restored account identity; directory
     /// separation does not replace those checks.
     pub fn for_profile(&self, profile: &str) -> io::Result<Self> {
-        if self.profile_directory.is_some() {
+        if self.profile_directory.is_some()
+            || matches!(
+                &self.base_directory,
+                Some(BaseDirectory::DesktopRecovery(_))
+            )
+        {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Derive profiles from the base store",
@@ -336,6 +391,15 @@ impl DpapiSessionStore {
     /// must validate the document and serialize mutations before this call, and
     /// publish its in-memory selection only after success. No session is moved.
     pub fn save_profile_registry(&self, bytes: &[u8]) -> io::Result<()> {
+        if matches!(
+            &self.base_directory,
+            Some(BaseDirectory::DesktopRecovery(_))
+        ) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "The recovery precheck cannot replace the profile registry",
+            ));
+        }
         if bytes.is_empty() || bytes.len() > MAX_PROFILE_REGISTRY_BYTES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -354,21 +418,7 @@ impl DpapiSessionStore {
         let temporary = self.write_temp(&destination, bytes)?;
         let result = (|| {
             directory.verify_path()?;
-            let from = wide_path(&temporary)?;
-            let to = wide_path(&destination)?;
-            // SAFETY: both fixed sibling paths are within the retained private
-            // directory. Same atomic write-through replacement as session data;
-            // this renames the entry rather than following a destination link.
-            let moved = unsafe {
-                MoveFileExW(
-                    from.as_ptr(),
-                    to.as_ptr(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-                )
-            };
-            if moved == 0 {
-                return Err(io::Error::last_os_error());
-            }
+            move_through(&temporary, &destination, true)?;
             directory.verify_path()
         })();
         if result.is_err() {
@@ -378,6 +428,10 @@ impl DpapiSessionStore {
     }
 
     fn profile_registry_directory(&self) -> io::Result<Arc<crate::PrivateDirectory>> {
+        if let Some(BaseDirectory::DesktopRecovery(recovery)) = &self.base_directory {
+            recovery.verify_path()?;
+            return Ok(Arc::clone(&recovery.profiles));
+        }
         if self.profile_directory.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -767,6 +821,15 @@ impl DpapiSessionStore {
     /// chain without delete sharing, so this path-based handle open cannot be
     /// redirected to a replacement while the ACL is applied.
     pub fn protect_local_edit_directory(&self, path: &Path) -> io::Result<()> {
+        if matches!(
+            &self.base_directory,
+            Some(BaseDirectory::DesktopRecovery(_))
+        ) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "The recovery precheck cannot change directory permissions",
+            ));
+        }
         if !path.starts_with(&self.root) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -780,19 +843,24 @@ impl DpapiSessionStore {
             if let Some(directory) = &self.base_directory {
                 directory.verify_path()?;
             }
-        }
-        if path == self.root
-            && let Some(directory) = self
-                .profile_directory
-                .as_ref()
-                .or(self.base_directory.as_ref())
-        {
-            return directory.verify_path();
+            if let Some(directory) = &self.profile_directory {
+                return directory.verify_path();
+            }
+            if self.base_directory.is_some() {
+                return Ok(());
+            }
         }
         let sid = super::win32::current_user_sid_for_storage()?;
         let descriptor = security_descriptor(&wide(&format!("D:P(A;;FA;;;{sid})")))?;
         let handle = open_directory(path)?;
-        secure_handle_dacl(handle.as_raw_handle() as HANDLE, descriptor.dacl)
+        let raw = handle.as_raw_handle() as HANDLE;
+        // SetSecurityInfo walks every existing child even when nothing would
+        // change, so its cost grows with the directory. Skip only an exact
+        // match read from this same handle; anything else is rewritten.
+        if handle_has_exact_dacl(raw, descriptor.dacl) {
+            return Ok(());
+        }
+        secure_handle_dacl(raw, descriptor.dacl)
     }
 
     /// Protect one bounded local recovery record for the current Windows
@@ -815,7 +883,11 @@ impl DpapiSessionStore {
             ));
         }
         let entropy: [u8; 32] = Sha256::digest(associated_data).into();
-        protect_bounded(plaintext, &entropy, MAX_EDIT_RECORD_CIPHERTEXT_BYTES)
+        let ciphertext = protect_bounded(plaintext, &entropy, MAX_EDIT_RECORD_CIPHERTEXT_BYTES)?;
+        if let Some(key) = record_memo_key(&entropy, &ciphertext) {
+            record_memo_put(key, plaintext);
+        }
+        Ok(ciphertext)
     }
 
     /// Unprotect a local edit record for the current Windows user and exact
@@ -832,12 +904,20 @@ impl DpapiSessionStore {
             ));
         }
         let entropy: [u8; 32] = Sha256::digest(associated_data).into();
-        unprotect_bounded(
+        let key = record_memo_key(&entropy, ciphertext);
+        if let Some(plaintext) = key.as_ref().and_then(record_memo_get) {
+            return Ok(plaintext);
+        }
+        let plaintext = unprotect_bounded(
             ciphertext,
             &entropy,
             MAX_EDIT_RECORD_CIPHERTEXT_BYTES,
             MAX_EDIT_RECORD_PLAINTEXT_BYTES,
-        )
+        )?;
+        if let Some(key) = key {
+            record_memo_put(key, &plaintext);
+        }
+        Ok(plaintext)
     }
 
     /// Encrypt and atomically replace a session scoped to one profile, server,
@@ -1218,12 +1298,11 @@ impl DpapiSessionStore {
         if let Some(directory) = &self.base_directory {
             directory.verify_path()?;
         }
-        if let Some(directory) = self
-            .profile_directory
-            .as_ref()
-            .or(self.base_directory.as_ref())
-        {
+        if let Some(directory) = &self.profile_directory {
             return directory.verify_path();
+        }
+        if self.base_directory.is_some() {
+            return Ok(());
         }
         let sid = super::win32::current_user_sid_for_storage()?;
         let sddl = wide(&format!("D:P(A;;FA;;;{sid})"));
@@ -1247,12 +1326,11 @@ impl DpapiSessionStore {
         if let Some(directory) = &self.base_directory {
             directory.verify_path()?;
         }
-        if let Some(directory) = self
-            .profile_directory
-            .as_ref()
-            .or(self.base_directory.as_ref())
-        {
+        if let Some(directory) = &self.profile_directory {
             directory.verify_path()?;
+            return Ok(true);
+        }
+        if self.base_directory.is_some() {
             return Ok(true);
         }
         let sid = super::win32::current_user_sid_for_storage()?;
@@ -1323,6 +1401,57 @@ impl DpapiSessionStore {
     }
 }
 
+fn desktop_session_root_path() -> io::Result<PathBuf> {
+    let local = env::var_os("LOCALAPPDATA")
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| io::Error::other("Current user's local application data is unavailable"))?;
+    let local = PathBuf::from(local);
+    if !local.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Current user's local application data must be absolute",
+        ));
+    }
+    // Normalize only the existing trusted base. Keep a local disk path in
+    // the public representation: private cache APIs deliberately reject
+    // device/verbatim prefixes. Native calls encode extended paths below,
+    // without changing this policy or canonicalizing untrusted children.
+    let local = std::fs::canonicalize(local)?;
+    let local = match local.components().next() {
+        Some(std::path::Component::Prefix(prefix))
+            if matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)) =>
+        {
+            let units = local.as_os_str().encode_wide().collect::<Vec<_>>();
+            PathBuf::from(std::ffi::OsString::from_wide(&units[4..]))
+        }
+        _ => local,
+    };
+    if !local.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Current user's local application data must be a directory",
+        ));
+    }
+    Ok(local.join("Raiun").join("sessions"))
+}
+
+fn move_through(from: &Path, to: &Path, replace: bool) -> io::Result<()> {
+    let from = wide_path(from)?;
+    let to = wide_path(to)?;
+    let flags = MOVEFILE_WRITE_THROUGH
+        | if replace {
+            MOVEFILE_REPLACE_EXISTING
+        } else {
+            0
+        };
+    // SAFETY: the path buffers are NUL-terminated and retained for the call.
+    // Callers hold the verified private parent and serialize sibling renames.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 struct SecurityDescriptor {
     raw: *mut c_void,
     dacl: *mut windows_sys::Win32::Security::ACL,
@@ -1389,6 +1518,64 @@ fn secure_handle_dacl(
         return Err(io::Error::from_raw_os_error(result as i32));
     }
     Ok(())
+}
+
+/// True only when the handle's DACL is protected, explicit and holds the same
+/// single entry, byte for byte, as `expected`. Every query failure is false.
+fn handle_has_exact_dacl(
+    handle: HANDLE,
+    expected: *const windows_sys::Win32::Security::ACL,
+) -> bool {
+    let mut dacl = std::ptr::null_mut();
+    let mut raw = std::ptr::null_mut();
+    // SAFETY: the caller owns the live handle; both outputs outlive the call.
+    let status = unsafe {
+        GetSecurityInfo(
+            handle,
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut dacl,
+            std::ptr::null_mut(),
+            &mut raw,
+        )
+    };
+    if status != 0 || raw.is_null() {
+        return false;
+    }
+    let actual = SecurityDescriptor { raw, dacl };
+    let (mut control, mut revision) = (0, 0);
+    // SAFETY: `actual` owns the returned descriptor until the end of scope.
+    if actual.dacl.is_null()
+        || unsafe { GetSecurityDescriptorControl(actual.raw, &mut control, &mut revision) } == 0
+        || control & SE_DACL_PROTECTED == 0
+        || control & SE_DACL_DEFAULTED != 0
+    {
+        return false;
+    }
+    match (single_ace(actual.dacl), single_ace(expected)) {
+        (Some(actual), Some(expected)) => actual == expected,
+        _ => false,
+    }
+}
+
+/// The complete bytes of an ACL's only entry.
+fn single_ace<'a>(acl: *const windows_sys::Win32::Security::ACL) -> Option<&'a [u8]> {
+    // SAFETY: callers pass a non-null ACL from a live system-built descriptor
+    // and drop the slice before it. GetAce returns an entry inside that ACL,
+    // whose header states its complete length.
+    unsafe {
+        if (*acl).AceCount != 1 {
+            return None;
+        }
+        let mut ace = std::ptr::null_mut();
+        if GetAce(acl, 0, &mut ace) == 0 || ace.is_null() {
+            return None;
+        }
+        let length = usize::from((*ace.cast::<ACE_HEADER>()).AceSize);
+        Some(std::slice::from_raw_parts(ace.cast::<u8>(), length))
+    }
 }
 
 fn secure_file_handle(handle: HANDLE) -> io::Result<()> {
@@ -1731,6 +1918,126 @@ fn read_preferences(
     Ok(Some(plaintext.to_vec()))
 }
 
+/// Diagnostic only: DPAPI call counts, input bytes and time, split by the
+/// Cloud Files owner thread and every other thread. Records no data or keys.
+static DPAPI_COSTS: [[std::sync::atomic::AtomicU64; 4]; 4] =
+    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 4] }; 4];
+
+fn record_dpapi(unprotect: bool, bytes: usize, started: std::time::Instant) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let owner = std::thread::current().name() == Some("raiun-windows-cloud-files");
+    let slot = &DPAPI_COSTS[usize::from(unprotect) * 2 + usize::from(!owner)];
+    let us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+    slot[0].fetch_add(1, Relaxed);
+    slot[1].fetch_add(u64::try_from(bytes).unwrap_or(u64::MAX), Relaxed);
+    slot[2].fetch_add(us, Relaxed);
+    slot[3].fetch_max(us, Relaxed);
+}
+
+/// Unprotects answered from the record memo (count and plaintext bytes).
+static RECORD_MEMO_HITS: [std::sync::atomic::AtomicU64; 2] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 2];
+
+/// Only small metadata records are memoized; body chunks are never kept.
+const RECORD_MEMO_MAX_CIPHERTEXT: usize = 32 * 1024;
+const RECORD_MEMO_MAX_BYTES: usize = 8 * 1024 * 1024;
+const RECORD_MEMO_MAX_ENTRIES: usize = 4096;
+
+/// Process-local memo of small local edit records this process protected or
+/// unprotected. DPAPI is deterministic for a given (ciphertext, entropy), so
+/// the key is a digest of exactly those inputs: a hit returns exactly what
+/// `CryptUnprotectData` would return for the same bytes, and any changed,
+/// moved or foreign ciphertext misses and goes to DPAPI. It changes no
+/// stored format, binding or failure rule. Plaintext is zeroized on eviction.
+struct RecordMemo {
+    entries: std::collections::HashMap<[u8; 32], Zeroizing<Vec<u8>>>,
+    order: std::collections::VecDeque<[u8; 32]>,
+    bytes: usize,
+}
+
+static RECORD_MEMO: std::sync::Mutex<Option<RecordMemo>> = std::sync::Mutex::new(None);
+
+fn record_memo_key(entropy: &[u8; 32], ciphertext: &[u8]) -> Option<[u8; 32]> {
+    if ciphertext.is_empty() || ciphertext.len() > RECORD_MEMO_MAX_CIPHERTEXT {
+        return None;
+    }
+    let mut digest = Sha256::new();
+    digest.update(b"raiun-local-edit-record-memo-v1");
+    digest.update(entropy);
+    digest.update((ciphertext.len() as u64).to_le_bytes());
+    digest.update(ciphertext);
+    Some(digest.finalize().into())
+}
+
+fn record_memo_get(key: &[u8; 32]) -> Option<Zeroizing<Vec<u8>>> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let memo = RECORD_MEMO.lock().ok()?;
+    let plaintext = memo.as_ref()?.entries.get(key)?;
+    RECORD_MEMO_HITS[0].fetch_add(1, Relaxed);
+    RECORD_MEMO_HITS[1].fetch_add(plaintext.len() as u64, Relaxed);
+    Some(Zeroizing::new(plaintext.to_vec()))
+}
+
+fn record_memo_put(key: [u8; 32], plaintext: &[u8]) {
+    if plaintext.is_empty() || plaintext.len() > RECORD_MEMO_MAX_CIPHERTEXT {
+        return;
+    }
+    let Ok(mut memo) = RECORD_MEMO.lock() else {
+        return;
+    };
+    let memo = memo.get_or_insert_with(|| RecordMemo {
+        entries: std::collections::HashMap::new(),
+        order: std::collections::VecDeque::new(),
+        bytes: 0,
+    });
+    if memo.entries.contains_key(&key) {
+        return;
+    }
+    memo.entries.insert(key, Zeroizing::new(plaintext.to_vec()));
+    memo.order.push_back(key);
+    memo.bytes += plaintext.len();
+    while memo.bytes > RECORD_MEMO_MAX_BYTES || memo.entries.len() > RECORD_MEMO_MAX_ENTRIES {
+        let Some(oldest) = memo.order.pop_front() else {
+            break;
+        };
+        if let Some(evicted) = memo.entries.remove(&oldest) {
+            memo.bytes -= evicted.len();
+        }
+    }
+}
+
+/// `(label, calls, input_bytes, total_us, max_us)` for DPAPI protect and
+/// unprotect on the owner thread and on other threads, then unprotects
+/// answered by the record memo. Diagnostic only.
+pub fn dpapi_costs() -> [(&'static str, u64, u64, u64, u64); 5] {
+    use std::sync::atomic::Ordering::Relaxed;
+    let labels = [
+        "dpapi_protect_owner",
+        "dpapi_protect_other",
+        "dpapi_unprotect_owner",
+        "dpapi_unprotect_other",
+    ];
+    std::array::from_fn(|index| {
+        if index == 4 {
+            return (
+                "dpapi_unprotect_memo_hit",
+                RECORD_MEMO_HITS[0].load(Relaxed),
+                RECORD_MEMO_HITS[1].load(Relaxed),
+                0,
+                0,
+            );
+        }
+        let slot = &DPAPI_COSTS[index];
+        (
+            labels[index],
+            slot[0].load(Relaxed),
+            slot[1].load(Relaxed),
+            slot[2].load(Relaxed),
+            slot[3].load(Relaxed),
+        )
+    })
+}
+
 fn protect(plaintext: &[u8], entropy: &[u8; 32]) -> io::Result<Vec<u8>> {
     protect_bounded(plaintext, entropy, MAX_CIPHERTEXT_BYTES)
 }
@@ -1755,6 +2062,7 @@ fn protect_bounded(
         pbData: entropy.as_ptr() as *mut u8,
     };
     let mut output = unsafe { std::mem::zeroed::<CRYPT_INTEGER_BLOB>() };
+    let started = std::time::Instant::now();
     let ok = unsafe {
         CryptProtectData(
             &input,
@@ -1766,6 +2074,7 @@ fn protect_bounded(
             &mut output,
         )
     };
+    record_dpapi(false, plaintext.len(), started);
     if ok == 0
         || output.pbData.is_null()
         || output.cbData == 0
@@ -1821,6 +2130,7 @@ fn unprotect_bounded(
         pbData: entropy.as_ptr() as *mut u8,
     };
     let mut output = unsafe { std::mem::zeroed::<CRYPT_INTEGER_BLOB>() };
+    let started = std::time::Instant::now();
     let ok = unsafe {
         CryptUnprotectData(
             &input,
@@ -1832,6 +2142,7 @@ fn unprotect_bounded(
             &mut output,
         )
     };
+    record_dpapi(true, ciphertext.len(), started);
     if ok == 0
         || output.pbData.is_null()
         || output.cbData == 0
@@ -1989,6 +2300,69 @@ mod tests {
     }
 
     #[test]
+    fn local_edit_protection_skips_only_an_exact_dacl_and_repairs_any_other() {
+        let root = std::env::temp_dir().join(format!(
+            "raiun-exact-local-edit-dacl-{}-{}",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let store = DpapiSessionStore {
+            root: root.clone(),
+            base_directory: None,
+            profile_directory: None,
+        };
+        let child = root.join("journal");
+        std::fs::create_dir_all(&child).unwrap();
+        let sid = super::super::win32::current_user_sid_for_storage().unwrap();
+        let required = security_descriptor(&wide(&format!("D:P(A;;FA;;;{sid})"))).unwrap();
+        let exact = || {
+            let handle = open_directory(&child).unwrap();
+            handle_has_exact_dacl(handle.as_raw_handle() as HANDLE, required.dacl)
+        };
+        // A new directory only has inherited entries.
+        assert!(!exact());
+        store.protect_local_edit_directory(&child).unwrap();
+        assert!(exact());
+        store.protect_local_edit_directory(&child).unwrap();
+        assert!(exact());
+        for other in [
+            format!("D:P(A;;FA;;;{sid})(A;;FR;;;WD)"),
+            format!("D:P(A;OICI;FA;;;{sid})"),
+            format!("D:P(A;;FRFWWDRC;;;{sid})"),
+            "D:P(A;;FA;;;WD)".into(),
+        ] {
+            let descriptor = security_descriptor(&wide(&other)).unwrap();
+            let handle = open_directory(&child).unwrap();
+            secure_handle_dacl(handle.as_raw_handle() as HANDLE, descriptor.dacl).unwrap();
+            drop(handle);
+            assert!(!exact(), "{other}");
+            store.protect_local_edit_directory(&child).unwrap();
+            assert!(exact(), "{other}");
+        }
+        // The same entry without protection can still inherit, so it is not exact.
+        let handle = open_directory(&child).unwrap();
+        let status = unsafe {
+            SetSecurityInfo(
+                handle.as_raw_handle() as HANDLE,
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION
+                    | windows_sys::Win32::Security::UNPROTECTED_DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                required.dacl,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(status, 0);
+        drop(handle);
+        assert!(!exact());
+        store.protect_local_edit_directory(&child).unwrap();
+        assert!(exact());
+        std::fs::remove_dir(&child).unwrap();
+        std::fs::remove_dir(&root).unwrap();
+    }
+
+    #[test]
     fn recovery_protection_preserves_admitted_base_and_profile_directory_policy() {
         let root = std::env::temp_dir().join(format!(
             "raiun-recovery-root-policy-{}-{}",
@@ -2004,7 +2378,7 @@ mod tests {
         .unwrap();
         let base = DpapiSessionStore {
             root: private.path().to_path_buf(),
-            base_directory: Some(Arc::new(private)),
+            base_directory: Some(BaseDirectory::Private(Arc::new(private))),
             profile_directory: None,
         };
         let profile = base
@@ -2968,6 +3342,48 @@ mod tests {
                 .unprotect_local_edit_record(b"different file identity", &encrypted)
                 .is_err()
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn memoized_small_records_still_refuse_changed_bytes_or_binding() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let store = DpapiSessionStore::current_user().expect("current-user DPAPI store");
+        let associated = format!("synthetic memo binding {}", std::process::id());
+        let plaintext = b"synthetic small recovery metadata";
+        let encrypted = store
+            .protect_local_edit_record(associated.as_bytes(), plaintext)
+            .unwrap();
+        assert!(encrypted.len() <= RECORD_MEMO_MAX_CIPHERTEXT);
+        let hits = RECORD_MEMO_HITS[0].load(Relaxed);
+        for _ in 0..2 {
+            assert_eq!(
+                &*store
+                    .unprotect_local_edit_record(associated.as_bytes(), &encrypted)
+                    .unwrap(),
+                plaintext
+            );
+        }
+        assert!(RECORD_MEMO_HITS[0].load(Relaxed) >= hits + 2);
+        assert!(
+            store
+                .unprotect_local_edit_record(b"different binding", &encrypted)
+                .is_err()
+        );
+        let mut changed = encrypted.clone();
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        assert!(
+            store
+                .unprotect_local_edit_record(associated.as_bytes(), &changed)
+                .is_err()
+        );
+        // Large records (body chunks) are never memoized.
+        let large = vec![0x33; RECORD_MEMO_MAX_CIPHERTEXT + 1];
+        let sealed = store
+            .protect_local_edit_record(associated.as_bytes(), &large)
+            .unwrap();
+        assert!(record_memo_key(&[0; 32], &sealed).is_none());
     }
 
     #[cfg(windows)]

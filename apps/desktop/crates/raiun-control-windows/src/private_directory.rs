@@ -12,10 +12,14 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
     os::windows::{
         ffi::OsStrExt,
+        fs::FileExt as WindowsFileExt,
         io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, RawHandle},
     },
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use sha2::{Digest, Sha256};
@@ -316,14 +320,27 @@ impl PinnedDirectory {
 
     /// Verify the pathname still resolves to this held directory identity.
     pub fn verify_path(&self) -> io::Result<()> {
+        self.verified_current_handle().map(|_| ())
+    }
+
+    // Retain this invocation's fresh checked handle so identity and directory
+    // policy can be verified together without opening the same path twice.
+    fn verified_current_handle(&self) -> io::Result<File> {
+        self.verified_current_handle_with_info()
+            .map(|(file, _)| file)
+    }
+
+    fn verified_current_handle_with_info(&self) -> io::Result<(File, BY_HANDLE_FILE_INFORMATION)> {
         let current = open_directory_handle(&self.path)?;
-        if identity(&current)? != self.identity {
+        // Keep checked-open admission separate from this fresh verification.
+        let info = file_info(&current)?;
+        if identity_from_info(&info) != self.identity {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "Pinned directory identity changed",
             ));
         }
-        Ok(())
+        Ok((current, info))
     }
 
     pub fn identity(&self) -> PinnedFileIdentity {
@@ -471,57 +488,10 @@ impl PinnedDirectory {
             // the name visible. WRITE_THROUGH also applies to its rename.
             staged_file.sync_all()?;
         }
-        let destination_path = wide_extended_path(&self.path.join(destination))?;
         trace_path_shape("rename_destination", &self.path.join(destination));
-        let filename_len = destination_path
-            .len()
-            .checked_sub(1)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is empty"))?
-            .checked_mul(std::mem::size_of::<u16>())
-            .and_then(|bytes| u32::try_from(bytes).ok())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?;
-        let header_len = std::mem::offset_of!(FileRenameInfo, file_name);
-        let buffer_len = header_len
-            .checked_add(filename_len as usize)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?;
-        // `SetFileInformationByHandle` validates a buffer at least as large
-        // as sizeof(FILE_RENAME_INFO) plus the variable name bytes. The
-        // flexible one-WCHAR tail and structure padding make that larger than
-        // offsetof(FileName) + FileNameLength on Windows.
-        let buffer_len = buffer_len.max(
-            std::mem::size_of::<FileRenameInfo>()
-                .checked_add(filename_len as usize)
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?,
-        );
-        let word_len = buffer_len.div_ceil(std::mem::size_of::<usize>());
-        let mut buffer = vec![0usize; word_len];
-        let info = buffer.as_mut_ptr().cast::<FileRenameInfo>();
-        unsafe {
-            (*info).replace_if_exists = 0;
-            (*info).root_directory = std::ptr::null_mut();
-            (*info).file_name_length = filename_len;
-            std::ptr::copy_nonoverlapping(
-                destination_path.as_ptr(),
-                (*info).file_name.as_mut_ptr(),
-                filename_len as usize / std::mem::size_of::<u16>(),
-            );
-        }
-        let renamed = unsafe {
-            SetFileInformationByHandle(
-                staged_file.as_raw_handle() as HANDLE,
-                FILE_RENAME_INFO_CLASS,
-                buffer.as_ptr().cast(),
-                u32::try_from(buffer_len)
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?,
-            )
-        };
         trace_publish_stage(
             "rename_by_handle",
-            if renamed == 0 {
-                Err(io::Error::last_os_error())
-            } else {
-                Ok(())
-            },
+            rename_by_handle(&staged_file, &self.path.join(destination), false),
         )?;
 
         if private {
@@ -624,12 +594,8 @@ impl LegacyRecoveryMetadataDirectory {
     }
 
     pub fn verify_path(&self) -> io::Result<()> {
-        self.directory.verify_path()?;
-        let file = directory_handle(&self.directory)?;
-        if identity(&file)? != self.directory.identity {
-            return Err(private_policy_error());
-        }
-        validate_legacy_metadata_directory(&file)
+        let (file, info) = self.directory.verified_current_handle_with_info()?;
+        validate_legacy_metadata_directory_with_info(&file, &info)
     }
     /// Count one exact regular entry with metadata access only. Default legacy
     /// file DACLs are not modern private-file authority and are never adopted as
@@ -723,6 +689,14 @@ fn legacy_metadata_directory_policy_valid(facts: PrivateAclFacts) -> bool {
 }
 fn validate_legacy_metadata_directory(file: &File) -> io::Result<()> {
     let info = file_info(file)?;
+    validate_legacy_metadata_directory_with_info(file, &info)
+}
+// The info must be freshly queried from this exact handle in this verification
+// pass; no earlier open/read/pass snapshot may be supplied.
+fn validate_legacy_metadata_directory_with_info(
+    file: &File,
+    info: &BY_HANDLE_FILE_INFORMATION,
+) -> io::Result<()> {
     if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
         || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
     {
@@ -734,7 +708,7 @@ fn validate_legacy_metadata_directory(file: &File) -> io::Result<()> {
     Ok(())
 }
 // Keep the legacy query separate so the existing modern validator is not
-// relaxed/refactored. All descriptor/ACL/SID bounds match the modern query.
+// relaxed. All descriptor/ACL/SID bounds match the modern query.
 fn legacy_metadata_directory_acl_facts(file: &File) -> io::Result<PrivateAclFacts> {
     let mut owner = std::ptr::null_mut();
     let mut dacl = std::ptr::null_mut();
@@ -868,6 +842,7 @@ pub enum PinnedPrivateFileAccess {
 enum PrivateChildAccess {
     Pinned(PinnedPrivateFileAccess),
     MetadataSizing,
+    ExclusiveLedger,
 }
 
 /// Bounded metadata-read failures, kept separate from caller budget refusal.
@@ -898,33 +873,103 @@ impl PrivateDirectory {
         metadata_limit: u64,
         remaining: &mut u64,
     ) -> Result<Vec<u8>, PrivateMetadataReadError> {
+        self.read_metadata_with_debit(name, metadata_limit, &mut |length| {
+            *remaining = (*remaining)
+                .checked_sub(length)
+                .ok_or(PrivateMetadataReadError::Budget)?;
+            Ok(())
+        })
+    }
+
+    /// Debit the exact freshly checked length before allocating or reading.
+    /// The callback may share one bounded allowance across read-only workers.
+    pub fn read_metadata_with_debit(
+        &self,
+        name: &OsStr,
+        metadata_limit: u64,
+        debit: &mut dyn FnMut(u64) -> Result<(), PrivateMetadataReadError>,
+    ) -> Result<Vec<u8>, PrivateMetadataReadError> {
+        let (bytes, _file, _identity, _ancestors) =
+            self.read_metadata_file_checked(name, metadata_limit, debit)?;
+        Ok(bytes)
+    }
+
+    /// Perform the same complete checked metadata read while retaining its
+    /// exact immutable file and directory pins. The reader is positioned at EOF;
+    /// it denies write/delete sharing until dropped and grants no mutation API.
+    /// Query-local reuse must still verify the reader and preserve each logical
+    /// read's original budget debit; this is not a cross-query health cache.
+    pub fn read_metadata_pinned_checked(
+        self: &Arc<Self>,
+        name: &OsStr,
+        metadata_limit: u64,
+        remaining: &mut u64,
+    ) -> Result<(Vec<u8>, OwnedPrivateReader), PrivateMetadataReadError> {
+        self.read_metadata_pinned_with_debit(name, metadata_limit, &mut |length| {
+            *remaining = (*remaining)
+                .checked_sub(length)
+                .ok_or(PrivateMetadataReadError::Budget)?;
+            Ok(())
+        })
+    }
+
+    /// The same complete pinned read with a shared exact pre-read debit.
+    pub fn read_metadata_pinned_with_debit(
+        self: &Arc<Self>,
+        name: &OsStr,
+        metadata_limit: u64,
+        debit: &mut dyn FnMut(u64) -> Result<(), PrivateMetadataReadError>,
+    ) -> Result<(Vec<u8>, OwnedPrivateReader), PrivateMetadataReadError> {
+        let (bytes, file, identity, ancestors) =
+            self.read_metadata_file_checked(name, metadata_limit, debit)?;
+        Ok((
+            bytes,
+            OwnedPrivateReader {
+                file,
+                directory: Arc::clone(self),
+                identity,
+                metadata_ancestors: Some(ancestors),
+            },
+        ))
+    }
+
+    // Keep one checked-read sequence for both public APIs. The raw file stays
+    // inside this adapter and is returned only after final parent verification.
+    fn read_metadata_file_checked(
+        &self,
+        name: &OsStr,
+        metadata_limit: u64,
+        debit: &mut dyn FnMut(u64) -> Result<(), PrivateMetadataReadError>,
+    ) -> Result<
+        (Vec<u8>, File, PinnedFileIdentity, Vec<PinnedFileIdentity>),
+        PrivateMetadataReadError,
+    > {
         if metadata_limit > Self::MAX_METADATA_READ_BYTES {
             return Err(PrivateMetadataReadError::InvalidLength);
         }
         let parent = PrivateMetadataSizeParent::new(self)?;
-        let (mut file, expected) = parent.open_read(name)?;
-        let length = file.metadata()?.len();
+        let (mut file, expected, length) = parent.open_read(name)?;
         if length == 0 || length > metadata_limit {
             return Err(PrivateMetadataReadError::InvalidLength);
         }
-        *remaining = (*remaining)
-            .checked_sub(length)
-            .ok_or(PrivateMetadataReadError::Budget)?;
+        debit(length)?;
         let mut bytes = vec![0; length as usize];
         file.read_exact(&mut bytes)?;
         let mut end = [0];
         if file.read(&mut end)? != 0 {
             return Err(PrivateMetadataReadError::InvalidLength);
         }
-        validate_private_handle(&file, PrivateEntryKind::File)?;
-        if identity(&file)? != expected {
+        // This is a new final proof after both the exact read and EOF check.
+        let info = file_info(&file)?;
+        validate_private_handle_with_info(&file, PrivateEntryKind::File, &info)?;
+        if identity_from_info(&info) != expected {
             return Err(private_policy_error().into());
         }
-        if file.metadata()?.len() != length {
+        if length_from_info(&info) != length {
             return Err(PrivateMetadataReadError::InvalidLength);
         }
         parent.verify()?;
-        Ok(bytes)
+        Ok((bytes, file, expected, parent.ancestors))
     }
 
     /// Measure exactly these direct children without reading their contents.
@@ -941,19 +986,57 @@ impl PrivateDirectory {
         let mut files = Vec::with_capacity(names.len());
         let mut sizes = Vec::with_capacity(names.len());
         for name in names {
-            let (file, expected) = parent.open(name)?;
-            let size = file.metadata()?.len();
+            let (file, expected, size) = parent.open(name)?;
             files.push((file, expected, size));
             sizes.push(size);
         }
         for (file, expected, size) in &files {
-            validate_private_handle(file, PrivateEntryKind::File)?;
-            if identity(file)? != *expected || file.metadata()?.len() != *size {
+            // Keep this final observation distinct from the checked open.
+            let info = file_info(file)?;
+            validate_private_handle_with_info(file, PrivateEntryKind::File, &info)?;
+            if identity_from_info(&info) != *expected || length_from_info(&info) != *size {
                 return Err(private_policy_error());
             }
         }
         parent.verify()?;
         Ok(sizes)
+    }
+
+    /// Preserve both complete fresh passes and every held file/ancestor pin,
+    /// while checking independent children with bounded verification workers.
+    pub fn metadata_sizes_checked_parallel(&self, names: &[&OsStr]) -> io::Result<Vec<u64>> {
+        if names.len() > Self::MAX_METADATA_SIZE_BATCH {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Private metadata batch exceeds its bound",
+            ));
+        }
+        let parent = PrivateMetadataSizeParent::new(self)?;
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let files = crate::bounded_verification::map(names.len(), &cancelled, |index| {
+            parent.open(names[index])
+        })
+        .map_err(|error| match error {
+            crate::bounded_verification::BatchError::Work(error)
+            | crate::bounded_verification::BatchError::Execution(error) => error,
+        })?;
+        // The first pass has fully joined. All opened immutable files remain
+        // held through this distinct final pass and final parent verification.
+        crate::bounded_verification::map(files.len(), &cancelled, |index| {
+            let (file, expected, size) = &files[index];
+            let info = file_info(file)?;
+            validate_private_handle_with_info(file, PrivateEntryKind::File, &info)?;
+            if identity_from_info(&info) != *expected || length_from_info(&info) != *size {
+                return Err(private_policy_error());
+            }
+            Ok(())
+        })
+        .map_err(|error| match error {
+            crate::bounded_verification::BatchError::Work(error)
+            | crate::bounded_verification::BatchError::Execution(error) => error,
+        })?;
+        parent.verify()?;
+        Ok(files.iter().map(|(_, _, size)| *size).collect())
     }
 
     /// Publish a private staged file without replacing an existing child.
@@ -973,11 +1056,116 @@ impl PrivateDirectory {
             .publish_staged_file_policy(source, destination, expected, true)
     }
 
+    /// Write `bytes` to a new private stage file, then rename it to
+    /// `destination` (replacing it only when `replace`), holding one handle
+    /// that admits no other writer or deleter from creation through the
+    /// rename. `check` receives the bytes read back through that handle and
+    /// runs any caller checks immediately before the rename. The published
+    /// name is confirmed by identity with an attribute-only open, so nothing
+    /// reopens the new file for data and a real-time scan of it cannot block
+    /// this call. Requires NTFS; the file is flushed before and after its
+    /// write-through rename. An error may follow the rename: treat any error
+    /// as an uncertain publication and preserve both names' recovery state.
+    pub fn publish_new_file(
+        &self,
+        stage: &OsStr,
+        destination: &OsStr,
+        replace: bool,
+        bytes: &[u8],
+        check: impl FnOnce(&[u8], PinnedFileIdentity) -> io::Result<()>,
+    ) -> io::Result<PinnedFileIdentity> {
+        const FILE_READ_ATTRIBUTES_ACCESS: u32 = 0x80;
+        self.verify_path()?;
+        validate_component(stage)?;
+        validate_component(destination)?;
+        if stage == destination || bytes.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid private publication",
+            ));
+        }
+        let descriptor = private_security_descriptor(false)?;
+        let attributes = security_attributes(&descriptor);
+        let wide = wide_extended_path(&self.directory.path.join(stage))?;
+        let raw = unsafe {
+            CreateFileW(
+                wide.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE | DELETE_ACCESS,
+                FILE_SHARE_READ,
+                &attributes,
+                CREATE_NEW,
+                FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH,
+                std::ptr::null_mut(),
+            )
+        };
+        let mut file = checked_handle(raw, false)?;
+        let id = identity(&file)?;
+        if let Err(error) = validate_private_handle(&file, PrivateEntryKind::File)
+            .and_then(|()| require_ntfs(&file))
+        {
+            drop(file);
+            let _ = self.directory.remove_file_if_identity(stage, id);
+            return Err(error);
+        }
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        let mut back = vec![0u8; bytes.len()];
+        let mut read = 0usize;
+        while read < back.len() {
+            let count = file.seek_read(&mut back[read..], read as u64)?;
+            if count == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Short private stage readback",
+                ));
+            }
+            read += count;
+        }
+        if back != bytes || length_from_info(&file_info(&file)?) != bytes.len() as u64 {
+            return Err(private_policy_error());
+        }
+        check(&back, id)?;
+        self.verify_path()?;
+        rename_by_handle(&file, &self.directory.path.join(destination), replace)?;
+        file.sync_all()?;
+        let published = open_file_handle_with_share(
+            &self.directory.path.join(destination),
+            FILE_READ_ATTRIBUTES_ACCESS,
+            OPEN_EXISTING,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        )?;
+        let info = file_info(&file)?;
+        if identity(&published)? != id
+            || identity_from_info(&info) != id
+            || length_from_info(&info) != bytes.len() as u64
+        {
+            return Err(private_policy_error());
+        }
+        self.verify_path()?;
+        drop(published);
+        drop(file);
+        Ok(id)
+    }
+
     /// Create a current-user-only child directory, or validate an existing
     /// child without changing its owner or ACL. The child DACL is protected
     /// from inheritance and contains one inheritable full-control ACE for the
     /// current user only.
     pub fn create_or_open_under(parent: &PinnedDirectory, name: &OsStr) -> io::Result<Self> {
+        Self::create_directory_under(parent, name, true)
+    }
+
+    /// Create a private child and refuse an occupied name, including a directory
+    /// with the correct ACL that may contain evidence from an earlier attempt.
+    pub fn create_new_under(parent: &PinnedDirectory, name: &OsStr) -> io::Result<Self> {
+        Self::create_directory_under(parent, name, false)
+    }
+
+    fn create_directory_under(
+        parent: &PinnedDirectory,
+        name: &OsStr,
+        permit_existing: bool,
+    ) -> io::Result<Self> {
         validate_local_drive_path(&parent.path)?;
         parent.verify_path()?;
         validate_component(name)?;
@@ -988,7 +1176,7 @@ impl PrivateDirectory {
         let created = unsafe { CreateDirectoryW(wide.as_ptr(), &attributes) };
         if created == 0 {
             let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::AlreadyExists {
+            if !permit_existing || error.kind() != io::ErrorKind::AlreadyExists {
                 return Err(error);
             }
         }
@@ -1011,6 +1199,17 @@ impl PrivateDirectory {
         Ok(Self { directory })
     }
 
+    /// Open an existing private child using this exact retained parent. The
+    /// original ancestor pins prevent parent replacement; open_under still
+    /// freshly walks the complete child chain and validates its private ACL.
+    /// Both parent checks retain current pathname, identity and private policy.
+    pub fn open_existing_child(&self, name: &OsStr) -> io::Result<Self> {
+        self.verify_path()?;
+        let child = Self::open_under(&self.directory, name)?;
+        self.verify_path()?;
+        Ok(child)
+    }
+
     pub fn path(&self) -> &Path {
         &self.directory.path
     }
@@ -1021,11 +1220,8 @@ impl PrivateDirectory {
 
     pub fn verify_path(&self) -> io::Result<()> {
         validate_local_drive_path(&self.directory.path)?;
-        self.directory.verify_path()?;
-        validate_private_handle(
-            &directory_handle(&self.directory)?,
-            PrivateEntryKind::Directory,
-        )
+        let (file, info) = self.directory.verified_current_handle_with_info()?;
+        validate_private_handle_with_info(&file, PrivateEntryKind::Directory, &info)
     }
 
     /// Create a new protected regular child file. Existing files are never
@@ -1078,6 +1274,15 @@ impl PrivateDirectory {
     /// replaced. The file is opened read/write to support a caller's atomic
     /// create/open handoff.
     pub fn create_new_pinned_file(&self, name: &OsStr) -> io::Result<PinnedPrivateFile<'_>> {
+        self.create_new_pinned_file_with_share(name, FILE_SHARE_READ | FILE_SHARE_WRITE, true)
+    }
+
+    fn create_new_pinned_file_with_share(
+        &self,
+        name: &OsStr,
+        share_mode: u32,
+        cleanup_on_policy_error: bool,
+    ) -> io::Result<PinnedPrivateFile<'_>> {
         self.verify_path()?;
         validate_component(name)?;
         let path = self.directory.path.join(name);
@@ -1088,7 +1293,7 @@ impl PrivateDirectory {
             CreateFileW(
                 wide.as_ptr(),
                 GENERIC_READ | GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                share_mode,
                 &attributes,
                 CREATE_NEW,
                 FILE_FLAG_OPEN_REPARSE_POINT,
@@ -1099,7 +1304,9 @@ impl PrivateDirectory {
         let identity = identity(&file)?;
         if let Err(error) = validate_private_handle(&file, PrivateEntryKind::File) {
             drop(file);
-            let _ = self.directory.remove_file_if_identity(name, identity);
+            if cleanup_on_policy_error {
+                let _ = self.directory.remove_file_if_identity(name, identity);
+            }
             return Err(error);
         }
         self.verify_path()?;
@@ -1214,6 +1421,17 @@ impl PrivateDirectory {
         name: &OsStr,
         access: PrivateChildAccess,
     ) -> io::Result<(File, PinnedFileIdentity)> {
+        self.open_private_child_with_length(name, access)
+            .map(|(file, identity, _length)| (file, identity))
+    }
+
+    // Size, type/link and identity come from this exact checked-open pass.
+    // A later read or sizing proof must obtain its own fresh final info.
+    fn open_private_child_with_length(
+        &self,
+        name: &OsStr,
+        access: PrivateChildAccess,
+    ) -> io::Result<(File, PinnedFileIdentity, u64)> {
         validate_component(name)?;
         let desired_access = match access {
             // Attribute-only access does not establish the sharing exclusion
@@ -1223,12 +1441,14 @@ impl PrivateDirectory {
             PrivateChildAccess::Pinned(
                 PinnedPrivateFileAccess::ReadOnly | PinnedPrivateFileAccess::ImmutableRead,
             ) => GENERIC_READ,
-            PrivateChildAccess::Pinned(PinnedPrivateFileAccess::ReadWrite) => {
+            PrivateChildAccess::ExclusiveLedger
+            | PrivateChildAccess::Pinned(PinnedPrivateFileAccess::ReadWrite) => {
                 GENERIC_READ | GENERIC_WRITE
             }
         };
         let share = match access {
             PrivateChildAccess::MetadataSizing
+            | PrivateChildAccess::ExclusiveLedger
             | PrivateChildAccess::Pinned(PinnedPrivateFileAccess::ImmutableRead) => FILE_SHARE_READ,
             _ => FILE_SHARE_READ | FILE_SHARE_WRITE,
         };
@@ -1238,9 +1458,10 @@ impl PrivateDirectory {
             OPEN_EXISTING,
             share,
         )?;
-        validate_private_handle(&file, PrivateEntryKind::File)?;
-        let identity = identity(&file)?;
-        Ok((file, identity))
+        let info = file_info(&file)?;
+        validate_private_handle_with_info(&file, PrivateEntryKind::File, &info)?;
+        let identity = identity_from_info(&info);
+        Ok((file, identity, length_from_info(&info)))
     }
 
     /// Open an immutable reader that owns its validated directory lifetime.
@@ -1255,7 +1476,73 @@ impl PrivateDirectory {
             file: pin.file,
             directory: Arc::clone(self),
             identity: pin.identity,
+            metadata_ancestors: None,
         })
+    }
+
+    /// Create an empty, exclusively writable private ledger. Existing names
+    /// are never followed or replaced. The caller supplies its unchanged
+    /// physical-storage allowance, separate from per-record logical debits.
+    pub fn create_owned_exclusive_ledger(
+        self: &Arc<Self>,
+        name: &OsStr,
+        maximum_bytes: u64,
+    ) -> io::Result<OwnedExclusiveLedgerFile> {
+        self.admit_owned_exclusive_ledger(name, maximum_bytes, true)
+    }
+
+    /// Open only an existing exact private ledger. The single write handle
+    /// denies other data writers and deletion for its entire owned lifetime.
+    pub fn open_owned_exclusive_ledger(
+        self: &Arc<Self>,
+        name: &OsStr,
+        maximum_bytes: u64,
+    ) -> io::Result<OwnedExclusiveLedgerFile> {
+        self.admit_owned_exclusive_ledger(name, maximum_bytes, false)
+    }
+
+    fn admit_owned_exclusive_ledger(
+        self: &Arc<Self>,
+        name: &OsStr,
+        maximum_bytes: u64,
+        create: bool,
+    ) -> io::Result<OwnedExclusiveLedgerFile> {
+        if maximum_bytes == 0 || maximum_bytes > i64::MAX as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid ledger capacity",
+            ));
+        }
+        let parent = PrivateMetadataSizeParent::new(self)?;
+        let (file, expected, length) = if create {
+            let pin = self.create_new_pinned_file_with_share(name, FILE_SHARE_READ, false)?;
+            let length = length_from_info(&file_info(&pin.file)?);
+            if length != 0 {
+                return Err(private_policy_error());
+            }
+            (pin.file, pin.identity, length)
+        } else {
+            self.open_private_child_with_length(name, PrivateChildAccess::ExclusiveLedger)?
+        };
+        if length > maximum_bytes {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Ledger exceeds its capacity",
+            ));
+        }
+        parent.verify()?;
+        let mut owner = OwnedExclusiveLedgerFile {
+            file,
+            directory: Arc::clone(self),
+            identity: expected,
+            ancestors: parent.ancestors,
+            expected_length: length,
+            maximum_bytes,
+            poisoned: false,
+            active_stage: None,
+        };
+        owner.verify()?;
+        Ok(owner)
     }
 
     /// Open a validated file for deletion by its exact handle. The expected
@@ -1459,6 +1746,491 @@ impl Seek for PinnedPrivateFile<'_> {
     }
 }
 
+/// Linear write key for one already-precharged bounded ciphertext append.
+/// Dropping an unfinished key only reduces authority: every later native
+/// operation on its owner fails, retaining all written or uncertain bytes.
+/// No Clone/Deserialize, public fields, raw handle or write capability escape.
+pub struct NativeStagedAppendKey {
+    abandoned: Arc<AtomicBool>,
+    finished: bool,
+}
+impl Drop for NativeStagedAppendKey {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.abandoned.store(true, Ordering::Release);
+        }
+    }
+}
+
+/// Receipt of one completely synced native ciphertext append, not a quota,
+/// record, crypto or publication permit. Only this module can construct it.
+pub struct NativeStagedAppendReceipt {
+    native_identity: PinnedFileIdentity,
+    start: u64,
+    length: u64,
+    ciphertext_sha256: [u8; 32],
+}
+impl NativeStagedAppendReceipt {
+    pub fn native_identity(&self) -> PinnedFileIdentity {
+        self.native_identity
+    }
+    pub fn start(&self) -> u64 {
+        self.start
+    }
+    pub fn length(&self) -> u64 {
+        self.length
+    }
+    pub fn ciphertext_sha256(&self) -> [u8; 32] {
+        self.ciphertext_sha256
+    }
+}
+
+/// Borrowed read-only pass over one exclusive ledger; see
+/// `OwnedExclusiveLedgerFile::begin_read_scan`. Any read error poisons the
+/// owner exactly like `read_at`; dropping without `finish` also poisons it.
+pub struct LedgerReadScan<'a> {
+    owner: &'a mut OwnedExclusiveLedgerFile,
+    finished: bool,
+}
+impl LedgerReadScan<'_> {
+    /// Cached identity only; the scan's proof pair is begin + finish.
+    pub fn identity(&self) -> PinnedFileIdentity {
+        self.owner.identity
+    }
+    /// Read this exact bounded range (same bounds as `read_at`). Callers must
+    /// debit before invoking and authenticate the complete selected frame.
+    pub fn read_at(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        if self.finished {
+            return Err(private_policy_error());
+        }
+        self.owner
+            .operation(|owner| owner.read_range(offset, length))
+    }
+    /// The closing complete native proof for every range read by this scan.
+    pub fn finish(mut self) -> io::Result<()> {
+        self.finished = true;
+        self.owner
+            .operation(|owner| owner.verify_length(owner.expected_length))
+    }
+}
+impl Drop for LedgerReadScan<'_> {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.owner.poisoned = true;
+        }
+    }
+}
+
+struct ActiveLedgerStage {
+    abandoned: Arc<AtomicBool>,
+    start: u64,
+    maximum_end: u64,
+    hash: Sha256,
+}
+
+/// Single native writer for a private append-only ciphertext ledger.
+///
+/// No File/handle, clone, seek, overwrite, truncate, delete or generic Write
+/// capability escapes. Every operation freshly checks the original complete
+/// parent/path/ancestor and file security/identity/length proof. Crypto, logical
+/// debits, frame parsing and record authority belong to the typed caller.
+/// Any operation error permanently poisons this owner; partial/uncertain bytes
+/// stay on disk and cannot be overwritten or appended past through this owner.
+/// The file drops before the Arc retaining every original directory pin.
+pub struct OwnedExclusiveLedgerFile {
+    file: File,
+    directory: Arc<PrivateDirectory>,
+    identity: PinnedFileIdentity,
+    ancestors: Vec<PinnedFileIdentity>,
+    expected_length: u64,
+    maximum_bytes: u64,
+    poisoned: bool,
+    active_stage: Option<ActiveLedgerStage>,
+}
+
+impl OwnedExclusiveLedgerFile {
+    /// Reuse the existing native metadata allocation bound, not a quota raise.
+    pub const MAX_IO_BYTES: usize = PrivateDirectory::MAX_METADATA_READ_BYTES as usize;
+
+    /// Cached identity only; obtaining it is not a fresh authority proof.
+    pub fn identity(&self) -> PinnedFileIdentity {
+        self.identity
+    }
+
+    pub fn is_poisoned(&self) -> bool {
+        self.poisoned || self.stage_abandoned()
+    }
+
+    fn stage_abandoned(&self) -> bool {
+        self.active_stage
+            .as_ref()
+            .is_some_and(|stage| stage.abandoned.load(Ordering::Acquire))
+    }
+
+    fn operation<T>(&mut self, run: impl FnOnce(&mut Self) -> io::Result<T>) -> io::Result<T> {
+        if self.is_poisoned() {
+            self.poisoned = true;
+            return Err(io::Error::other("Exclusive ledger owner is poisoned"));
+        }
+        let result = run(self);
+        if result.is_err() {
+            self.poisoned = true;
+        } else if self.stage_abandoned() {
+            self.poisoned = true;
+            return Err(io::Error::other("Exclusive ledger stage was abandoned"));
+        }
+        result
+    }
+
+    fn require_no_stage(&self) -> io::Result<()> {
+        if self.active_stage.is_some() {
+            return Err(io::Error::other("Exclusive ledger stage is active"));
+        }
+        Ok(())
+    }
+
+    fn require_stage(&self, key: &NativeStagedAppendKey) -> io::Result<()> {
+        let stage = self
+            .active_stage
+            .as_ref()
+            .ok_or_else(private_policy_error)?;
+        if key.finished || !Arc::ptr_eq(&stage.abandoned, &key.abandoned) {
+            return Err(private_policy_error());
+        }
+        Ok(())
+    }
+
+    fn verify_length(&self, expected_length: u64) -> io::Result<()> {
+        self.directory.verify_path()?;
+        verify_metadata_ancestors(&self.directory, &self.ancestors)?;
+        let info = file_info(&self.file)?;
+        validate_private_handle_with_info(&self.file, PrivateEntryKind::File, &info)?;
+        if identity_from_info(&info) != self.identity
+            || length_from_info(&info) != expected_length
+            || expected_length > self.maximum_bytes
+        {
+            return Err(private_policy_error());
+        }
+        Ok(())
+    }
+
+    pub fn verify(&mut self) -> io::Result<()> {
+        self.operation(|owner| owner.verify_length(owner.expected_length))
+    }
+
+    /// Freshly checked physical length, never a clean-history assertion.
+    pub fn checked_len(&mut self) -> io::Result<u64> {
+        self.operation(|owner| {
+            owner.verify_length(owner.expected_length)?;
+            Ok(owner.expected_length)
+        })
+    }
+
+    /// Read only this exact bounded range. Callers must debit before invoking
+    /// this allocation/read and authenticate the complete selected frame.
+    pub fn read_at(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        self.operation(|owner| {
+            owner.verify_length(owner.expected_length)?;
+            let bytes = owner.read_range(offset, length)?;
+            owner.verify_length(owner.expected_length)?;
+            Ok(bytes)
+        })
+    }
+
+    fn read_range(&mut self, offset: u64, length: usize) -> io::Result<Vec<u8>> {
+        let end = offset
+            .checked_add(length as u64)
+            .ok_or_else(private_policy_error)?;
+        // Old immutable extents remain readable during a live stage;
+        // the unfinished tail has no readable receipt yet.
+        let readable_end = self
+            .active_stage
+            .as_ref()
+            .map_or(self.expected_length, |stage| stage.start);
+        if length > Self::MAX_IO_BYTES || end > readable_end {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid ledger read range",
+            ));
+        }
+        let mut bytes = vec![0; length];
+        let mut read = 0usize;
+        while read < length {
+            let count = self
+                .file
+                .seek_read(&mut bytes[read..], offset + read as u64)?;
+            if count == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "Short ledger read",
+                ));
+            }
+            read += count;
+        }
+        Ok(bytes)
+    }
+
+    /// Crash recovery only: remove bytes past `committed_length` that no
+    /// durable head witness ever published (one interrupted append, complete
+    /// or torn, at most one I/O unit). The caller must first have
+    /// authenticated the complete chain `[0, committed_length)` against that
+    /// witness. Nothing at or below `committed_length` is touched; the length
+    /// change is synced before the new expected length is adopted.
+    pub fn discard_unwitnessed_tail(&mut self, committed_length: u64) -> io::Result<()> {
+        self.operation(|owner| {
+            owner.require_no_stage()?;
+            owner.verify_length(owner.expected_length)?;
+            let tail = owner
+                .expected_length
+                .checked_sub(committed_length)
+                .ok_or_else(private_policy_error)?;
+            if tail == 0 || tail > Self::MAX_IO_BYTES as u64 {
+                return Err(private_policy_error());
+            }
+            owner.file.set_len(committed_length)?;
+            owner.file.sync_all()?;
+            owner.expected_length = committed_length;
+            owner.verify_length(committed_length)
+        })
+    }
+
+    /// One contiguous read-only pass (e.g. a reopen frame scan) under ONE
+    /// complete native proof pair instead of two per range: the full
+    /// parent/path/ancestor/security/identity/length proof runs here and again
+    /// in `LedgerReadScan::finish`. This exclusive owner admits no other
+    /// writer, and no append/stage can run while the scan borrows it. A scan
+    /// dropped without a successful `finish` poisons this owner, so bytes read
+    /// by an unfinished scan never pair with a later authority.
+    pub fn begin_read_scan(&mut self) -> io::Result<LedgerReadScan<'_>> {
+        self.operation(|owner| owner.verify_length(owner.expected_length))?;
+        Ok(LedgerReadScan {
+            owner: self,
+            finished: false,
+        })
+    }
+
+    /// Append only at the exact observed head and synchronously flush it.
+    /// An error can follow a partial or complete durable write: this owner is
+    /// then poisoned and retains all bytes, granting no commit/retry authority.
+    pub fn append_and_sync(&mut self, expected_offset: u64, bytes: &[u8]) -> io::Result<()> {
+        self.operation(|owner| {
+            owner.require_no_stage()?;
+            owner.verify_length(owner.expected_length)?;
+            let end = expected_offset
+                .checked_add(bytes.len() as u64)
+                .ok_or_else(private_policy_error)?;
+            if expected_offset != owner.expected_length
+                || bytes.is_empty()
+                || bytes.len() > Self::MAX_IO_BYTES
+                || end > owner.maximum_bytes
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Invalid ledger append range",
+                ));
+            }
+            let mut written = 0usize;
+            while written < bytes.len() {
+                let count = owner
+                    .file
+                    .seek_write(&bytes[written..], expected_offset + written as u64)?;
+                if count == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "Short ledger append",
+                    ));
+                }
+                written += count;
+            }
+            owner.file.sync_all()?;
+            owner.verify_length(end)?;
+            owner.expected_length = end;
+            Ok(())
+        })
+    }
+
+    /// Append one precharged ciphertext extent with bounded memory. Each
+    /// bounded write retains the full fresh native checks; durability is one
+    /// sync after exact length/hash/EOF, rather than a sync for every chunk.
+    /// No success or mutable handle escapes before the final native proof.
+    pub fn append_stream_and_sync(
+        &mut self,
+        expected_offset: u64,
+        length: u64,
+        expected_sha256: [u8; 32],
+        source: &mut dyn Read,
+    ) -> io::Result<()> {
+        self.operation(|owner| {
+            owner.require_no_stage()?;
+            owner.verify_length(owner.expected_length)?;
+            let end = expected_offset
+                .checked_add(length)
+                .ok_or_else(private_policy_error)?;
+            if expected_offset != owner.expected_length
+                || length == 0
+                || expected_sha256 == [0; 32]
+                || end > owner.maximum_bytes
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Invalid ledger stream range",
+                ));
+            }
+            let mut buffer = Zeroizing::new(vec![0; Self::MAX_IO_BYTES]);
+            let mut hash = Sha256::new();
+            let mut offset = expected_offset;
+            while offset < end {
+                let count = (end - offset).min(Self::MAX_IO_BYTES as u64) as usize;
+                source.read_exact(&mut buffer[..count])?;
+                owner.verify_length(offset)?;
+                let mut written = 0;
+                while written < count {
+                    let next = owner
+                        .file
+                        .seek_write(&buffer[written..count], offset + written as u64)?;
+                    if next == 0 {
+                        return Err(io::Error::new(
+                            io::ErrorKind::WriteZero,
+                            "Short ledger stream append",
+                        ));
+                    }
+                    written += next;
+                }
+                hash.update(&buffer[..count]);
+                offset += count as u64;
+                owner.verify_length(offset)?;
+            }
+            let mut extra = [0];
+            if source.read(&mut extra)? != 0 || <[u8; 32]>::from(hash.finalize()) != expected_sha256
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Ledger stream commitment mismatch",
+                ));
+            }
+            owner.file.sync_all()?;
+            owner.verify_length(end)?;
+            owner.expected_length = end;
+            Ok(())
+        })
+    }
+    /// Begin ONLY after the typed owner consumed a separate precharged claim
+    /// covering maximum_length. This primitive cannot mint that quota claim.
+    pub fn begin_staged_append(
+        &mut self,
+        expected_offset: u64,
+        maximum_length: u64,
+    ) -> io::Result<NativeStagedAppendKey> {
+        self.operation(|owner| {
+            owner.require_no_stage()?;
+            owner.verify_length(owner.expected_length)?;
+            let maximum_end = expected_offset
+                .checked_add(maximum_length)
+                .ok_or_else(private_policy_error)?;
+            if expected_offset != owner.expected_length
+                || maximum_length == 0
+                || maximum_end > owner.maximum_bytes
+            {
+                return Err(private_policy_error());
+            }
+            owner.verify_length(owner.expected_length)?;
+            let abandoned = Arc::new(AtomicBool::new(false));
+            owner.active_stage = Some(ActiveLedgerStage {
+                abandoned: Arc::clone(&abandoned),
+                start: expected_offset,
+                maximum_end,
+                hash: Sha256::new(),
+            });
+            Ok(NativeStagedAppendKey {
+                abandoned,
+                finished: false,
+            })
+        })
+    }
+
+    /// One bounded ciphertext chunk at the exact stage tail. Full fresh native
+    /// pre/post checks remain per chunk; no sync/publication occurs here.
+    pub fn write_staged_append(
+        &mut self,
+        key: &NativeStagedAppendKey,
+        bytes: &[u8],
+    ) -> io::Result<()> {
+        self.operation(|owner| {
+            owner.require_stage(key)?;
+            owner.verify_length(owner.expected_length)?;
+            let end = owner
+                .expected_length
+                .checked_add(bytes.len() as u64)
+                .ok_or_else(private_policy_error)?;
+            let maximum_end = owner
+                .active_stage
+                .as_ref()
+                .ok_or_else(private_policy_error)?
+                .maximum_end;
+            if bytes.len() > Self::MAX_IO_BYTES || end > maximum_end {
+                return Err(private_policy_error());
+            }
+            let offset = owner.expected_length;
+            let mut written = 0;
+            while written < bytes.len() {
+                let count = owner
+                    .file
+                    .seek_write(&bytes[written..], offset + written as u64)?;
+                if count == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "Short staged ledger append",
+                    ));
+                }
+                written += count;
+            }
+            owner.verify_length(end)?;
+            owner
+                .active_stage
+                .as_mut()
+                .ok_or_else(private_policy_error)?
+                .hash
+                .update(bytes);
+            owner.expected_length = end;
+            Ok(())
+        })
+    }
+
+    /// Consume the unique key, sync once and return only the freshly verified
+    /// actual length/hash. Any failure keeps the owner and tail held forever.
+    pub fn finish_staged_append(
+        &mut self,
+        mut key: NativeStagedAppendKey,
+    ) -> io::Result<NativeStagedAppendReceipt> {
+        self.operation(|owner| {
+            owner.require_stage(&key)?;
+            owner.verify_length(owner.expected_length)?;
+            owner.file.sync_all()?;
+            owner.verify_length(owner.expected_length)?;
+            let stage = owner
+                .active_stage
+                .as_ref()
+                .ok_or_else(private_policy_error)?;
+            let receipt = NativeStagedAppendReceipt {
+                native_identity: owner.identity,
+                start: stage.start,
+                length: owner.expected_length - stage.start,
+                ciphertext_sha256: stage.hash.clone().finalize().into(),
+            };
+            // Retain abandonment custody until all receipt computation is done.
+            key.finished = true;
+            owner.active_stage = None;
+            Ok(receipt)
+        })
+    }
+
+    /// Explicit cancellation is reduce-only, with no cleanup, refund or retry.
+    pub fn abort_staged_append(&mut self, key: NativeStagedAppendKey) {
+        self.poisoned = true;
+        drop(key);
+    }
+}
+
 /// An immutable private reader owning both its file and directory pins.
 /// The file field drops first, before the directory's ancestor handle chain.
 /// There is deliberately no raw File extraction, cloning, Write or delete API.
@@ -1466,6 +2238,8 @@ pub struct OwnedPrivateReader {
     file: File,
     directory: Arc<PrivateDirectory>,
     identity: PinnedFileIdentity,
+    // Only checked metadata reads retain the original full ancestor proof.
+    metadata_ancestors: Option<Vec<PinnedFileIdentity>>,
 }
 
 /// Private, nonescaping proof for one bounded metadata observation. The
@@ -1488,7 +2262,7 @@ impl<'a> PrivateMetadataSizeParent<'a> {
                 {
                     return Err(private_policy_error());
                 }
-                identity(file)
+                Ok(identity_from_info(&info))
             })
             .collect::<io::Result<Vec<_>>>()?;
         if ancestors.last().copied() != Some(directory.identity()) {
@@ -1499,38 +2273,39 @@ impl<'a> PrivateMetadataSizeParent<'a> {
             ancestors,
         })
     }
-    fn open(&self, name: &OsStr) -> io::Result<(File, PinnedFileIdentity)> {
+    fn open(&self, name: &OsStr) -> io::Result<(File, PinnedFileIdentity, u64)> {
         self.directory
-            .open_private_child(name, PrivateChildAccess::MetadataSizing)
+            .open_private_child_with_length(name, PrivateChildAccess::MetadataSizing)
     }
-    fn open_read(&self, name: &OsStr) -> io::Result<(File, PinnedFileIdentity)> {
-        self.directory.open_private_child(
+    fn open_read(&self, name: &OsStr) -> io::Result<(File, PinnedFileIdentity, u64)> {
+        self.directory.open_private_child_with_length(
             name,
             PrivateChildAccess::Pinned(PinnedPrivateFileAccess::ImmutableRead),
         )
     }
     fn verify(&self) -> io::Result<()> {
         self.directory.verify_path()?;
-        if self.ancestors.len() != self.directory.directory._handles.len() {
+        verify_metadata_ancestors(self.directory, &self.ancestors)
+    }
+}
+
+fn verify_metadata_ancestors(
+    directory: &PrivateDirectory,
+    ancestors: &[PinnedFileIdentity],
+) -> io::Result<()> {
+    if ancestors.len() != directory.directory._handles.len() {
+        return Err(private_policy_error());
+    }
+    for (file, expected) in directory.directory._handles.iter().zip(ancestors) {
+        let info = file_info(file)?;
+        if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
+            || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            || identity_from_info(&info) != *expected
+        {
             return Err(private_policy_error());
         }
-        for (file, expected) in self
-            .directory
-            .directory
-            ._handles
-            .iter()
-            .zip(&self.ancestors)
-        {
-            let info = file_info(file)?;
-            if info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY == 0
-                || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-                || identity(file)? != *expected
-            {
-                return Err(private_policy_error());
-            }
-        }
-        Ok(())
     }
+    Ok(())
 }
 
 impl OwnedPrivateReader {
@@ -1547,14 +2322,29 @@ impl OwnedPrivateReader {
     }
 
     pub fn verify(&self) -> io::Result<()> {
+        self.verify_with_info().map(|_| ())
+    }
+
+    fn verify_with_info(&self) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
         self.directory.verify_path()?;
-        if identity(&self.file)? != self.identity {
+        if let Some(ancestors) = &self.metadata_ancestors {
+            verify_metadata_ancestors(&self.directory, ancestors)?;
+        }
+        let info = file_info(&self.file)?;
+        if identity_from_info(&info) != self.identity {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "Owned private reader identity changed",
             ));
         }
-        validate_private_handle(&self.file, PrivateEntryKind::File)
+        validate_private_handle_with_info(&self.file, PrivateEntryKind::File, &info)?;
+        Ok(info)
+    }
+
+    /// Return the length from this invocation's complete fresh verification.
+    /// No metadata or ancestor proof is reused from an earlier call.
+    pub fn checked_len(&self) -> io::Result<u64> {
+        self.verify_with_info().map(|info| length_from_info(&info))
     }
 
     pub fn metadata(&self) -> io::Result<std::fs::Metadata> {
@@ -1683,6 +2473,17 @@ fn private_security_descriptor(directory: bool) -> io::Result<SecurityDescriptor
 
 fn validate_private_handle(file: &File, kind: PrivateEntryKind) -> io::Result<()> {
     let info = file_info(file)?;
+    validate_private_handle_with_info(file, kind, &info)
+}
+
+// Caller must query this exact handle freshly in the same verification pass.
+// Only the type/link and identity predicates share info; ACL/SID queries remain
+// fresh here, and final proofs must query again after any intervening IO.
+fn validate_private_handle_with_info(
+    file: &File,
+    kind: PrivateEntryKind,
+    info: &BY_HANDLE_FILE_INFORMATION,
+) -> io::Result<()> {
     let is_directory = info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0;
     let is_reparse = info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT != 0;
     if is_reparse
@@ -1959,6 +2760,58 @@ fn open_file_handle_with_share_and_flags(
     checked_handle(raw, false)
 }
 
+/// Rename the file behind `file` (opened with DELETE access) to `destination`.
+/// The handle, not a re-resolved source path, names the renamed file.
+fn rename_by_handle(file: &File, destination: &Path, replace: bool) -> io::Result<()> {
+    let destination_path = wide_extended_path(destination)?;
+    let filename_len = destination_path
+        .len()
+        .checked_sub(1)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is empty"))?
+        .checked_mul(std::mem::size_of::<u16>())
+        .and_then(|bytes| u32::try_from(bytes).ok())
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?;
+    let header_len = std::mem::offset_of!(FileRenameInfo, file_name);
+    let buffer_len = header_len
+        .checked_add(filename_len as usize)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?;
+    // `SetFileInformationByHandle` validates a buffer at least as large
+    // as sizeof(FILE_RENAME_INFO) plus the variable name bytes. The
+    // flexible one-WCHAR tail and structure padding make that larger than
+    // offsetof(FileName) + FileNameLength on Windows.
+    let buffer_len = buffer_len.max(
+        std::mem::size_of::<FileRenameInfo>()
+            .checked_add(filename_len as usize)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?,
+    );
+    let word_len = buffer_len.div_ceil(std::mem::size_of::<usize>());
+    let mut buffer = vec![0usize; word_len];
+    let info = buffer.as_mut_ptr().cast::<FileRenameInfo>();
+    unsafe {
+        (*info).replace_if_exists = u8::from(replace);
+        (*info).root_directory = std::ptr::null_mut();
+        (*info).file_name_length = filename_len;
+        std::ptr::copy_nonoverlapping(
+            destination_path.as_ptr(),
+            (*info).file_name.as_mut_ptr(),
+            filename_len as usize / std::mem::size_of::<u16>(),
+        );
+    }
+    let renamed = unsafe {
+        SetFileInformationByHandle(
+            file.as_raw_handle() as HANDLE,
+            FILE_RENAME_INFO_CLASS,
+            buffer.as_ptr().cast(),
+            u32::try_from(buffer_len)
+                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "Path is too long"))?,
+        )
+    };
+    if renamed == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 // Query the pinned file's volume, never a path that could resolve elsewhere.
 fn require_ntfs(file: &File) -> io::Result<()> {
     let mut filesystem = [0u16; 32];
@@ -2009,10 +2862,18 @@ fn checked_handle(raw: HANDLE, directory: bool) -> io::Result<File> {
 
 fn identity(file: &File) -> io::Result<PinnedFileIdentity> {
     let info = file_info(file)?;
-    Ok(PinnedFileIdentity {
+    Ok(identity_from_info(&info))
+}
+
+fn identity_from_info(info: &BY_HANDLE_FILE_INFORMATION) -> PinnedFileIdentity {
+    PinnedFileIdentity {
         volume_serial: info.dwVolumeSerialNumber,
         file_index: (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
-    })
+    }
+}
+
+fn length_from_info(info: &BY_HANDLE_FILE_INFORMATION) -> u64 {
+    (u64::from(info.nFileSizeHigh) << 32) | u64::from(info.nFileSizeLow)
 }
 
 fn file_info(file: &File) -> io::Result<BY_HANDLE_FILE_INFORMATION> {

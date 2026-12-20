@@ -6,7 +6,7 @@
   },
   "gaps": [],
   "lock_sha256": {
-    "Cargo.lock": "b3bd8bdb8d6efdd497719fe95f901c4363654e99d08baab2970a3a1d574348b5"
+    "Cargo.lock": "73d45ec724a12bf8f43643c0ea25f1fc2b62c23660827409e9bfa7b6a18961c3"
   },
   "roots": [
     "raiun-agent",

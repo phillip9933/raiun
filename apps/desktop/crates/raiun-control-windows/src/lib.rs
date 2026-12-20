@@ -9,6 +9,9 @@ mod headless;
 pub use headless::{HeadlessContext, headless_context};
 pub mod startup;
 
+#[cfg(windows)]
+pub mod bounded_verification;
+
 #[cfg(any(windows, test))]
 pub mod autostart;
 
@@ -28,13 +31,16 @@ mod win32;
 /// A pinned Windows directory handle for safe private-journal operations.
 #[cfg(windows)]
 pub use private_directory::{
-    LegacyRecoveryMetadataDirectory, OwnedPrivateReader, OwnedPrivateStagedReader, PinnedDirectory,
-    PinnedFileIdentity, PinnedPrivateFile, PinnedPrivateFileAccess, PrivateDirectory,
-    PrivateMetadataReadError,
+    LedgerReadScan, LegacyRecoveryMetadataDirectory, NativeStagedAppendKey,
+    NativeStagedAppendReceipt, OwnedExclusiveLedgerFile, OwnedPrivateReader,
+    OwnedPrivateStagedReader, PinnedDirectory, PinnedFileIdentity, PinnedPrivateFile,
+    PinnedPrivateFileAccess, PrivateDirectory, PrivateMetadataReadError,
 };
 /// DPAPI-protected, current-user-only storage for bounded serialized sessions.
 #[cfg(windows)]
-pub use session_store::DpapiSessionStore;
+pub use session_store::{
+    DesktopRecoveryBrokerLease, DpapiSessionStore, SqliteRecoveryCheckpoint, dpapi_costs,
+};
 /// A one-shot listener bound to the current Windows user's private pipe.
 #[cfg(windows)]
 pub use win32::{NamedPipeListener, PipeStream, connect_current_user};

@@ -51,8 +51,10 @@ fn wait_for_full_completion_buffer<T: Send + 'static, R: Send + 'static>(
 fn workers_hold_and_completed_results_keep_capacity() {
     let mut pool = Executor::start(held).unwrap();
     let mut releases = Vec::new();
+    let mut completed = Vec::new();
     for id in 1..=WORKERS {
-        let (work, started, release, _) = job();
+        let (work, started, release, marker) = job();
+        completed.push(marker);
         assert_eq!(pool.submit(work).ok(), Some(id as u64));
         started.recv_timeout(Duration::from_secs(2)).unwrap();
         releases.push(release);
@@ -65,6 +67,11 @@ fn workers_hold_and_completed_results_keep_capacity() {
         release.send(()).unwrap();
     }
     wait_for_full_completion_buffer(&mut pool);
+    assert!(
+        completed
+            .iter()
+            .all(|marker| marker.load(Ordering::Acquire))
+    );
 
     let overflow = pool.submit(overflow).err().unwrap();
     drop(overflow);

@@ -4,6 +4,7 @@
 //! writer, lease and validator are directory-create-only. It shares the
 //! enclosing SnapshotStore's persistent quota lock, pinned directory handles,
 //! accounting and metadata budget. It grants no remote or native authority.
+use super::namespace_rename_store::HistorySelection;
 use super::*;
 use crate::namespace_intent::{
     ExistingNamespaceEntry, NamespaceEvent, NamespaceEventKind, NamespaceIntent,
@@ -18,7 +19,8 @@ use zeroize::Zeroizing;
 pub(super) const ROOT: &str = "namespace-delete-v1";
 const DOMAIN: &[u8] = b"raiun/namespace-delete-store/v1\0";
 const MAX_SCOPES: usize = 256;
-const MAX_RECORDS: usize = 2000;
+/// Bounded by the write path's row limit (each record holds rows).
+const MAX_RECORDS: usize = raiun_core::windows_recovery_policy::MAX_STATE_ENTRIES_LIMIT;
 const MAX_EVENTS: usize = 128;
 
 #[derive(Clone, Eq, PartialEq)]
@@ -175,9 +177,12 @@ impl FileDeleteStore {
     /// this result.
     pub fn discover_account_root(&self) -> Result<Vec<FileDeleteHistory>, StoreError> {
         let mut policy = self.base.policy;
-        policy.max_entries = policy.max_entries.min(20_000);
-        policy.max_metadata_bytes_per_scan =
-            policy.max_metadata_bytes_per_scan.min(64 * 1024 * 1024);
+        policy.max_entries = policy
+            .max_entries
+            .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+        policy.max_metadata_bytes_per_scan = policy
+            .max_metadata_bytes_per_scan
+            .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING);
         policy.validate()?;
         let root_names = self.base.root.entries(policy.max_entries)?;
         if !root_names.iter().any(|name| name == V2_QUOTA_LOCK) {
@@ -720,8 +725,12 @@ fn account_root_matches(a: &EditJournalScope, b: &EditJournalScope) -> bool {
 
 fn scan_budget(policy: StorePolicy) -> Result<Budget, StoreError> {
     let mut policy = policy;
-    policy.max_entries = policy.max_entries.min(20_000);
-    policy.max_metadata_bytes_per_scan = policy.max_metadata_bytes_per_scan.min(64 * 1024 * 1024);
+    policy.max_entries = policy
+        .max_entries
+        .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+    policy.max_metadata_bytes_per_scan = policy
+        .max_metadata_bytes_per_scan
+        .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING);
     policy.validate()?;
     Ok(Budget::new(policy))
 }
@@ -948,6 +957,43 @@ pub(super) fn history_counts_existing(
     budget: &mut Budget,
     remaining: usize,
 ) -> Result<(usize, usize), StoreError> {
+    history_counts_selected_existing(
+        root,
+        protector,
+        scopes,
+        HistorySelection::Current(provider, physical),
+        budget,
+        remaining,
+    )
+}
+
+#[cfg(windows)]
+pub(super) fn verify_imported_integrity_existing(
+    root: &dyn Directory,
+    protector: &dyn EditRecordProtector,
+    scopes: &[EditJournalScope],
+    budget: &mut Budget,
+    remaining: usize,
+) -> Result<usize, StoreError> {
+    history_counts_selected_existing(
+        root,
+        protector,
+        scopes,
+        HistorySelection::AllImported,
+        budget,
+        remaining,
+    )
+    .map(|(records, _)| records)
+}
+
+fn history_counts_selected_existing(
+    root: &dyn Directory,
+    protector: &dyn EditRecordProtector,
+    scopes: &[EditJournalScope],
+    selection: HistorySelection<'_>,
+    budget: &mut Budget,
+    remaining: usize,
+) -> Result<(usize, usize), StoreError> {
     let mut total = 0;
     let mut matching = 0;
     let mut unresolved = 0;
@@ -963,12 +1009,7 @@ pub(super) fn history_counts_existing(
             &mut total,
             MAX_RECORDS,
         )?;
-        if scope.profile_id == provider.profile_id()
-            && scope.server_origin == provider.server_origin()
-            && scope.account_subject == provider.account_id()
-            && scope.root_volume_serial == physical.volume_serial
-            && scope.root_file_index == physical.file_index
-        {
+        if selection.selects(scope) {
             matching += rows.len();
             if matching > remaining {
                 return Err(StoreError::ScanLimit);

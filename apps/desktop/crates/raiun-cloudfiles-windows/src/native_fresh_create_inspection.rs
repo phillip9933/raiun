@@ -171,6 +171,18 @@ impl FreshNativeInspection {
 /// Unlike open_root, this does not require a directory. Shape, no-reparse/CF0,
 /// path and identity checks still run before any facts can be used.
 fn open_plain_leaf_metadata(path: &Path) -> Result<RawOwnedHandle, Error> {
+    open_plain_leaf_metadata_with_flags(path, 0)
+}
+
+/// Metadata-only async variant for the existing completion_usn IO contract.
+/// OPEN_NO_RECALL narrows this resource observation; no file data is read.
+pub(super) fn open_storage_round_leaf(path: &Path) -> Result<RawOwnedHandle, Error> {
+    const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+    const FILE_FLAG_OPEN_NO_RECALL: u32 = 0x0010_0000;
+    open_plain_leaf_metadata_with_flags(path, FILE_FLAG_OVERLAPPED | FILE_FLAG_OPEN_NO_RECALL)
+}
+
+fn open_plain_leaf_metadata_with_flags(path: &Path, flags: u32) -> Result<RawOwnedHandle, Error> {
     let path = wide_path(path)?;
     // SAFETY: bounded no-follow path, metadata-only access, no inheritance and
     // no data/DELETE permission. RAII owns the successful handle on this worker.
@@ -181,7 +193,7 @@ fn open_plain_leaf_metadata(path: &Path) -> Result<RawOwnedHandle, Error> {
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             null(),
             OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT,
+            FILE_FLAG_OPEN_REPARSE_POINT | flags,
             null_mut(),
         )
     };

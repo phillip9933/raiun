@@ -118,7 +118,7 @@ impl StageWrite for File {
 }
 fn file_identity(f: &File) -> Result<Identity, StoreError> {
     let m = f.metadata().map_err(io_error)?;
-    Ok(Identity {
+    Ok(Identity::Native {
         volume: m.dev(),
         file: m.ino(),
     })
@@ -858,7 +858,8 @@ fn aggregate_discovery_read_bytes_are_debited_across_calls_and_policy_still_clam
 #[test]
 fn scope_free_accounting_matches_selected_usage_without_body_reads_or_scope_creation() {
     let (_temp, observe, store) = fixture_with(policy());
-    let blank = v2_inventory_state(&*store.root, &*store.protector, store.policy, None).unwrap();
+    let blank =
+        v2_inventory_state(&*store.root, &*store.protector, store.policy, None, false).unwrap();
     assert_eq!((blank.bytes, blank.entries), (0, 0));
     let r = store.try_begin_capture(binding(100)).unwrap();
     r.capture(&mut Cursor::new(vec![1; 100]), &mut || false)
@@ -879,7 +880,8 @@ fn scope_free_accounting_matches_selected_usage_without_body_reads_or_scope_crea
     drop(other.try_begin_capture(b).unwrap()); // retained protected reservation
     let lease = store.acquire_lock().unwrap();
     let before = observe.body_reads.load(Ordering::Relaxed);
-    let global = v2_inventory_state(&*store.root, &*store.protector, store.policy, None).unwrap();
+    let global =
+        v2_inventory_state(&*store.root, &*store.protector, store.policy, None, false).unwrap();
     assert_eq!(
         store.accounted_usage_while_locked().unwrap(),
         (global.bytes, global.entries)
@@ -908,6 +910,8 @@ fn scope_free_accounting_rejects_corrupt_reservation_and_unknown_root_evidence()
         } else {
             fs::write(temp.path().join("unknown.stage"), b"retained").unwrap();
         }
-        assert!(v2_inventory_state(&*store.root, &*store.protector, store.policy, None).is_err());
+        assert!(
+            v2_inventory_state(&*store.root, &*store.protector, store.policy, None, false).is_err()
+        );
     }
 }

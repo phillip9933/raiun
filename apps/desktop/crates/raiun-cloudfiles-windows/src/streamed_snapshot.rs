@@ -21,6 +21,10 @@ pub const MAX_SNAPSHOT_MANIFEST_BYTES: usize = 512 * 1024;
 const MAX_MANIFEST_PLAINTEXT_BYTES: usize = 256 * 1024;
 const MAX_BINDING_BYTES: usize = 128 * 1024;
 const CONTAINER_MAGIC: &[u8; 8] = b"RAIUNSC2";
+/// Envelope format: chunks sealed in-process with AES-256-GCM under a fresh
+/// per-snapshot key that is carried only inside the protector-sealed manifest.
+const CONTAINER_MAGIC_V3: &[u8; 8] = b"RAIUNSC3";
+const GCM_TAG_BYTES: usize = 16;
 const MANIFEST_MAGIC: &[u8; 8] = b"RAIUNSM2";
 const HEADER_BYTES: usize = 8 + 32 + 8 + 8 + 4;
 const FRAME_BYTES: usize = 8 + 8 + 4 + 4;
@@ -116,6 +120,69 @@ pub struct SnapshotManifest {
     content_sha256: [u8; 32],
     container_sha256: [u8; 32],
     container_len: u64,
+    /// Version 3 only: the chunk key. It exists only inside the sealed manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content_key: Option<ContentKey>,
+}
+
+/// A per-snapshot AES-256-GCM key, zeroized on drop and never printed.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(transparent)]
+struct ContentKey([u8; 32]);
+impl Drop for ContentKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+impl ContentKey {
+    fn fresh() -> Result<Self, SnapshotError> {
+        let mut key = Self([0; 32]);
+        getrandom::fill(&mut key.0).map_err(|_| SnapshotError::ProtectionFailed)?;
+        if key.0 == [0; 32] {
+            return Err(SnapshotError::ProtectionFailed);
+        }
+        Ok(key)
+    }
+    fn cipher(&self) -> Result<ring::aead::LessSafeKey, SnapshotError> {
+        ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &self.0)
+            .map(ring::aead::LessSafeKey::new)
+            .map_err(|_| SnapshotError::ProtectionFailed)
+    }
+}
+
+/// The chunk index is unique within one snapshot and every snapshot has its
+/// own fresh key, so each (key, nonce) pair is used once.
+fn chunk_nonce(index: u64) -> ring::aead::Nonce {
+    let mut nonce = [0u8; 12];
+    nonce[4..].copy_from_slice(&index.to_le_bytes());
+    ring::aead::Nonce::assume_unique_for_key(nonce)
+}
+
+/// Authenticate and decrypt one chunk: AES-256-GCM for version 3, the
+/// record protector for version 2. Any failure is a protection failure.
+fn open_chunk(
+    manifest: &SnapshotManifest,
+    protector: &dyn EditRecordProtector,
+    aad: &[u8],
+    index: u64,
+    ciphertext: &[u8],
+) -> Result<Zeroizing<Vec<u8>>, SnapshotError> {
+    match &manifest.content_key {
+        None => protector
+            .open(aad, ciphertext)
+            .map(Zeroizing::new)
+            .map_err(|_| SnapshotError::ProtectionFailed),
+        Some(key) => {
+            let mut buffer = Zeroizing::new(ciphertext.to_vec());
+            let length = key
+                .cipher()?
+                .open_in_place(chunk_nonce(index), ring::aead::Aad::from(aad), &mut buffer)
+                .map_err(|_| SnapshotError::ProtectionFailed)?
+                .len();
+            buffer.truncate(length);
+            Ok(buffer)
+        }
+    }
 }
 
 impl SnapshotManifest {
@@ -199,27 +266,39 @@ pub fn encode_snapshot<R: Read + ?Sized, W: Write + ?Sized>(
     let digest = binding_digest(binding)?;
     let count = validate_limits(binding, limits)?;
     check_cancel(cancelled)?;
+    // One protector seal per snapshot (the manifest, below) instead of one per
+    // chunk: chunks use AES-256-GCM under a fresh key carried in that manifest.
+    let key = ContentKey::fresh()?;
+    let cipher = key.cipher()?;
     let mut output = ContainerWriter {
         output: container,
         digest: Sha256::new(),
         bytes: 0,
         maximum: limits.max_container_bytes,
     };
-    output.emit(&header(binding, digest, count))?;
-    let mut plaintext = Zeroizing::new(vec![0u8; SNAPSHOT_CHUNK_BYTES]);
+    output.emit(&header(binding, digest, count, 3))?;
     let mut content_digest = Sha256::new();
     let mut offset = 0u64;
+    let mut sealed = Zeroizing::new(Vec::with_capacity(SNAPSHOT_CHUNK_BYTES + GCM_TAG_BYTES));
     for index in 0..count {
+        // Every chunk keeps its own index/offset AAD and its own cancellation
+        // check before its source read.
         check_cancel(cancelled)?;
         let length = chunk_len(binding.content_len, offset)?;
-        read_source_exact(source, &mut plaintext[..length])?;
-        content_digest.update(&plaintext[..length]);
+        sealed.clear();
+        sealed.resize(length, 0);
+        read_source_exact(source, &mut sealed)?;
+        content_digest.update(&sealed[..]);
         let aad = chunk_aad(binding, &digest, index, offset, length)?;
-        let sealed = protector
-            .seal(&aad, &plaintext[..length])
+        cipher
+            .seal_in_place_append_tag(
+                chunk_nonce(index),
+                ring::aead::Aad::from(&aad),
+                &mut *sealed,
+            )
             .map_err(|_| SnapshotError::ProtectionFailed)?;
-        plaintext.as_mut_slice().zeroize();
-        if sealed.is_empty() || sealed.len() > MAX_SNAPSHOT_SEALED_CHUNK_BYTES {
+        if sealed.len() != length + GCM_TAG_BYTES || sealed.len() > MAX_SNAPSHOT_SEALED_CHUNK_BYTES
+        {
             return Err(SnapshotError::LimitExceeded);
         }
         let mut frame = [0u8; FRAME_BYTES];
@@ -238,7 +317,7 @@ pub fn encode_snapshot<R: Read + ?Sized, W: Write + ?Sized>(
         return Err(SnapshotError::SourceLengthMismatch);
     }
     let manifest = SnapshotManifest {
-        version: 2,
+        version: 3,
         binding: binding.clone(),
         binding_sha256: digest,
         chunk_bytes: SNAPSHOT_CHUNK_BYTES as u32,
@@ -246,6 +325,7 @@ pub fn encode_snapshot<R: Read + ?Sized, W: Write + ?Sized>(
         content_sha256: content_digest.finalize().into(),
         container_sha256: output.digest.finalize().into(),
         container_len: output.bytes,
+        content_key: Some(key),
     };
     let plain =
         Zeroizing::new(serde_json::to_vec(&manifest).map_err(|_| SnapshotError::InvalidBinding)?);
@@ -336,6 +416,63 @@ pub fn verify_container<R: Read + Seek + ?Sized>(
     )
 }
 
+/// Read a container again after `verify_container` authenticated it in this
+/// process. The earlier check bound the exact header, frames and plaintext to
+/// this ciphertext digest, so equal bytes cannot decode differently. Every
+/// stored byte, the length and EOF are read again; only decryption is omitted.
+/// A container without that earlier check must use `verify_container`.
+#[cfg(any(windows, test))]
+pub(crate) fn recheck_container<R: Read + Seek + ?Sized>(
+    container: &mut R,
+    previous: &LocalSnapshotCheck,
+    manifest: &SnapshotManifest,
+    limits: SnapshotLimits,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Result<LocalSnapshotCheck, SnapshotError> {
+    validate_manifest(manifest, limits)?;
+    if previous.content_len != manifest.binding.content_len
+        || previous.content_sha256 != manifest.content_sha256
+        || previous.container_len != manifest.container_len
+        || previous.container_sha256 != manifest.container_sha256
+    {
+        return Err(SnapshotError::BindingMismatch);
+    }
+    check_cancel(cancelled)?;
+    container
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| SnapshotError::Io)?;
+    let mut input = ContainerReader {
+        input: container,
+        digest: Sha256::new(),
+        bytes: 0,
+        expected: manifest.container_len,
+    };
+    let mut buffer = Zeroizing::new(vec![0u8; MAX_SNAPSHOT_SEALED_CHUNK_BYTES]);
+    while input.bytes < manifest.container_len {
+        check_cancel(cancelled)?;
+        let length = (manifest.container_len - input.bytes).min(buffer.len() as u64) as usize;
+        input.exact(&mut buffer[..length])?;
+    }
+    if !at_eof(input.input)? {
+        return Err(SnapshotError::Malformed);
+    }
+    let container_sha256: [u8; 32] = input.digest.finalize().into();
+    if container_sha256 != manifest.container_sha256 {
+        return Err(SnapshotError::Malformed);
+    }
+    input
+        .input
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| SnapshotError::Io)?;
+    check_cancel(cancelled)?;
+    Ok(LocalSnapshotCheck {
+        content_len: previous.content_len,
+        content_sha256: previous.content_sha256,
+        container_len: input.bytes,
+        container_sha256,
+    })
+}
+
 /// Stream authenticated chunks to a sink and check the complete digests/EOF.
 /// A failed check may leave plaintext in the sink. Do not publish that sink or
 /// feed this directly to a remote mutation: first verify the SAME caller-owned
@@ -366,15 +503,121 @@ pub fn decode_container<R: Read + Seek + ?Sized, W: Write + ?Sized>(
             &manifest.binding,
             manifest.binding_sha256,
             manifest.chunk_count,
+            manifest.version,
         )
     {
         return Err(SnapshotError::BindingMismatch);
     }
-    let mut ciphertext = Zeroizing::new(vec![0u8; MAX_SNAPSHOT_SEALED_CHUNK_BYTES]);
     let mut content_digest = Sha256::new();
     let mut offset = 0u64;
-    for index in 0..manifest.chunk_count {
-        check_cancel(cancelled)?;
+    let mut index = 0u64;
+    while index < manifest.chunk_count {
+        // Read and check up to PARALLEL_CHUNKS frames in order, open them
+        // concurrently, then account for and write the plaintext in order.
+        // Each frame keeps its own cancellation check before it is read.
+        let group = (manifest.chunk_count - index).min(PARALLEL_CHUNKS as u64);
+        let mut chunks = Vec::with_capacity(group as usize);
+        for member in 0..group {
+            check_cancel(cancelled)?;
+            let (length, aad, ciphertext) =
+                read_chunk_frame(&mut input, manifest, index + member, offset)?;
+            chunks.push((length, aad, ciphertext));
+            offset = offset
+                .checked_add(length as u64)
+                .ok_or(SnapshotError::LimitExceeded)?;
+        }
+        let first = index;
+        let opened: Vec<_> = if manifest.content_key.is_some() {
+            // In-process AES-GCM is cheap; only protector calls run in parallel.
+            chunks
+                .iter()
+                .enumerate()
+                .map(|(member, (_, aad, ciphertext))| {
+                    open_chunk(manifest, protector, aad, first + member as u64, ciphertext)
+                })
+                .collect()
+        } else {
+            run_parallel(&chunks, |(_, aad, ciphertext)| {
+                open_chunk(manifest, protector, aad, 0, ciphertext)
+            })
+        };
+        for ((length, _, _), decoded) in chunks.iter().zip(opened) {
+            let decoded = decoded?;
+            if decoded.len() != *length {
+                return Err(SnapshotError::Malformed);
+            }
+            content_digest.update(&decoded[..]);
+            plaintext
+                .write_all(&decoded)
+                .map_err(|_| SnapshotError::Io)?;
+        }
+        index += group;
+    }
+    check_cancel(cancelled)?;
+    if offset != manifest.binding.content_len
+        || input.bytes != manifest.container_len
+        || !at_eof(input.input)?
+    {
+        return Err(SnapshotError::Malformed);
+    }
+    let content_sha256: [u8; 32] = content_digest.finalize().into();
+    let container_sha256: [u8; 32] = input.digest.finalize().into();
+    if content_sha256 != manifest.content_sha256 || container_sha256 != manifest.container_sha256 {
+        return Err(SnapshotError::Malformed);
+    }
+    input
+        .input
+        .seek(SeekFrom::Start(0))
+        .map_err(|_| SnapshotError::Io)?;
+    check_cancel(cancelled)?;
+    Ok(LocalSnapshotCheck {
+        content_len: offset,
+        content_sha256,
+        container_len: input.bytes,
+        container_sha256,
+    })
+}
+
+/// Concurrent protector calls per group of chunks. Protectors are Send + Sync.
+const PARALLEL_CHUNKS: usize = 4;
+
+/// Run `operation` on every item, concurrently when there is more than one,
+/// returning results in item order. A panicked call is a protection failure.
+fn run_parallel<T: Sync, U: Send>(
+    items: &[T],
+    operation: impl Fn(&T) -> Result<U, SnapshotError> + Sync,
+) -> Vec<Result<U, SnapshotError>> {
+    if items.len() <= 1 {
+        return items.iter().map(&operation).collect();
+    }
+    let operation = &operation;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .iter()
+            .map(|item| scope.spawn(move || operation(item)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or(Err(SnapshotError::ProtectionFailed))
+            })
+            .collect()
+    })
+}
+
+type ChunkFrame = (usize, Vec<u8>, Zeroizing<Vec<u8>>);
+
+/// Read and check one frame and its ciphertext exactly as the sequential
+/// decoder did: index, offset, plaintext length and sealed length.
+fn read_chunk_frame<R: Read + ?Sized>(
+    input: &mut ContainerReader<'_, R>,
+    manifest: &SnapshotManifest,
+    index: u64,
+    offset: u64,
+) -> Result<ChunkFrame, SnapshotError> {
+    {
         let length = chunk_len(manifest.binding.content_len, offset)?;
         let mut frame = [0u8; FRAME_BYTES];
         input.exact(&mut frame)?;
@@ -406,7 +649,8 @@ pub fn decode_container<R: Read + Seek + ?Sized, W: Write + ?Sized>(
         {
             return Err(SnapshotError::Malformed);
         }
-        input.exact(&mut ciphertext[..frame_sealed])?;
+        let mut ciphertext = Zeroizing::new(vec![0u8; frame_sealed]);
+        input.exact(&mut ciphertext)?;
         let aad = chunk_aad(
             &manifest.binding,
             &manifest.binding_sha256,
@@ -414,45 +658,8 @@ pub fn decode_container<R: Read + Seek + ?Sized, W: Write + ?Sized>(
             offset,
             length,
         )?;
-        let decoded = Zeroizing::new(
-            protector
-                .open(&aad, &ciphertext[..frame_sealed])
-                .map_err(|_| SnapshotError::ProtectionFailed)?,
-        );
-        if decoded.len() != length {
-            return Err(SnapshotError::Malformed);
-        }
-        content_digest.update(&decoded);
-        plaintext
-            .write_all(&decoded)
-            .map_err(|_| SnapshotError::Io)?;
-        offset = offset
-            .checked_add(length as u64)
-            .ok_or(SnapshotError::LimitExceeded)?;
+        Ok((length, aad, ciphertext))
     }
-    check_cancel(cancelled)?;
-    if offset != manifest.binding.content_len
-        || input.bytes != manifest.container_len
-        || !at_eof(input.input)?
-    {
-        return Err(SnapshotError::Malformed);
-    }
-    let content_sha256: [u8; 32] = content_digest.finalize().into();
-    let container_sha256: [u8; 32] = input.digest.finalize().into();
-    if content_sha256 != manifest.content_sha256 || container_sha256 != manifest.container_sha256 {
-        return Err(SnapshotError::Malformed);
-    }
-    input
-        .input
-        .seek(SeekFrom::Start(0))
-        .map_err(|_| SnapshotError::Io)?;
-    check_cancel(cancelled)?;
-    Ok(LocalSnapshotCheck {
-        content_len: offset,
-        content_sha256,
-        container_len: input.bytes,
-        container_sha256,
-    })
 }
 
 fn validate_manifest(
@@ -461,7 +668,11 @@ fn validate_manifest(
 ) -> Result<(), SnapshotError> {
     let digest = binding_digest(&manifest.binding)?;
     let count = validate_limits(&manifest.binding, limits)?;
-    if manifest.version != 2
+    let known = matches!(
+        (manifest.version, &manifest.content_key),
+        (2, None) | (3, Some(_))
+    );
+    if !known
         || manifest.chunk_bytes != SNAPSHOT_CHUNK_BYTES as u32
         || manifest.binding_sha256 != digest
         || manifest.chunk_count != count
@@ -617,9 +828,18 @@ fn chunk_aad(
     aad.extend_from_slice(&binding.content_len.to_le_bytes());
     Ok(aad)
 }
-fn header(binding: &SnapshotBinding, digest: [u8; 32], count: u64) -> [u8; HEADER_BYTES] {
+fn header(
+    binding: &SnapshotBinding,
+    digest: [u8; 32],
+    count: u64,
+    version: u32,
+) -> [u8; HEADER_BYTES] {
     let mut bytes = [0u8; HEADER_BYTES];
-    bytes[..8].copy_from_slice(CONTAINER_MAGIC);
+    bytes[..8].copy_from_slice(if version == 3 {
+        CONTAINER_MAGIC_V3
+    } else {
+        CONTAINER_MAGIC
+    });
     bytes[8..40].copy_from_slice(&digest);
     bytes[40..48].copy_from_slice(&binding.content_len.to_le_bytes());
     bytes[48..56].copy_from_slice(&count.to_le_bytes());

@@ -23,7 +23,7 @@ closure excludes dev-only edges and conservatively includes build/proc-macro
 dependencies. It is a source/notice inventory, **not a linked-binary SBOM**.
 
 The exact workspace `Cargo.lock` SHA-256 is
-`b3bd8bdb8d6efdd497719fe95f901c4363654e99d08baab2970a3a1d574348b5`. Generate/check the
+`73d45ec724a12bf8f43643c0ea25f1fc2b62c23660827409e9bfa7b6a18961c3`. Generate/check the
 inventory entirely offline with `python3 scripts/collect-headless-notices.py`.
 Each cached registry archive is verified against its locked checksum before
 license text is read. Existing notice files are verified and preserved; only

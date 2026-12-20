@@ -4,14 +4,21 @@ use super::*;
 use crate::streamed_store::{DiscoveryBudget, SnapshotStore, StreamedRecordKey};
 
 const MAX_STREAMED_RECOVERY_SCOPES: usize = 256;
-const MAX_STREAMED_RECOVERY_RECORDS: usize = 2000;
-const MAX_STREAMED_RECOVERY_SCAN_ENTRIES: usize = 20_000;
-const MAX_STREAMED_RECOVERY_SCAN_BYTES: u64 = 64 * 1024 * 1024;
+/// Every streamed record occupies retained rows; the write path's row limit
+/// bounds them (a fixed 2,000 refused lookups after ~2,000 files).
+const MAX_STREAMED_RECOVERY_RECORDS: usize =
+    raiun_core::windows_recovery_policy::MAX_STATE_ENTRIES_LIMIT;
+/// Directory names listed in one complete pass (several per record).
+const MAX_STREAMED_RECOVERY_SCAN_ENTRIES: usize =
+    crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING;
+const MAX_STREAMED_RECOVERY_SCAN_BYTES_CEILING: u64 =
+    crate::streamed_store::HISTORY_SCAN_BYTES_CEILING;
 
 struct SelectedStreamedRecord {
     store: Arc<SnapshotStore>,
     key: StreamedRecordKey,
     new_create: bool,
+    held: bool,
 }
 
 impl DurablePreparedEditRecovery {
@@ -99,6 +106,9 @@ impl DurablePreparedEditRecovery {
         {
             return Err(crate::JournalError::ScopeMismatch);
         }
+        if selected.held {
+            return Err(crate::JournalError::InvalidState);
+        }
         let adapter = remote
             .streamed_remote_for_job(&job)
             .ok_or(crate::JournalError::InvalidState)?;
@@ -136,9 +146,13 @@ impl DurablePreparedEditRecovery {
         scan_policy.max_entries = scan_policy
             .max_entries
             .min(MAX_STREAMED_RECOVERY_SCAN_ENTRIES);
-        scan_policy.max_metadata_bytes_per_scan = scan_policy
-            .max_metadata_bytes_per_scan
-            .min(MAX_STREAMED_RECOVERY_SCAN_BYTES);
+        // One complete pass over every retained record: bounded by the
+        // policy's own retained state, never below the per-scan bound.
+        scan_policy.max_metadata_bytes_per_scan = scan_policy.max_metadata_bytes_per_scan.max(
+            scan_policy
+                .max_state_bytes
+                .min(MAX_STREAMED_RECOVERY_SCAN_BYTES_CEILING),
+        );
         let mut budget = DiscoveryBudget::new(scan_policy);
         let scopes = SnapshotStore::discover_state_scopes_bounded(
             Arc::clone(&context.state),
@@ -152,6 +166,7 @@ impl DurablePreparedEditRecovery {
         }
         let mut found = None;
         let mut scanned = 0usize;
+        let mut partial_match = None;
         for scope in scopes
             .into_iter()
             .filter(|scope| scope_matches_provider(scope, &self.scope, self.root_identity))
@@ -160,13 +175,26 @@ impl DurablePreparedEditRecovery {
                 Arc::clone(&context.state),
                 scope,
                 Arc::clone(&self.catalog.protector),
-                context.policy,
+                scan_policy,
             )
             .map_err(crate::edit_journal::admission_error)?;
-            for record in store
-                .discover_records_bounded(&mut budget)
-                .map_err(crate::edit_journal::admission_error)?
-            {
+            let discovered = store
+                .discover_recovery_records_bounded(&mut budget)
+                .map_err(crate::edit_journal::admission_error)?;
+            for binding in discovered.held {
+                scanned = scanned
+                    .checked_add(1)
+                    .ok_or(crate::JournalError::ScanLimit)?;
+                if scanned > MAX_STREAMED_RECOVERY_RECORDS {
+                    return Err(crate::JournalError::ScanLimit);
+                }
+                if binding.record_id == record_id
+                    && partial_match.replace(binding.generation).is_some()
+                {
+                    return Err(crate::JournalError::ScopeMismatch);
+                }
+            }
+            for record in discovered.complete {
                 scanned = scanned
                     .checked_add(1)
                     .ok_or(crate::JournalError::ScanLimit)?;
@@ -185,11 +213,18 @@ impl DurablePreparedEditRecovery {
                     store: Arc::clone(&store),
                     key: record.key,
                     new_create: record.manifest.binding().remote.is_none(),
+                    held: store.sqlite_holds_recovered_state(record.state),
                 });
             }
         }
         // The reconciler revalidates this exact commitment and authenticates
         // the complete body under its record dispatch lease BEFORE any HTTP.
+        if let Some(partial_generation) = partial_match {
+            if partial_generation != generation || found.is_some() {
+                return Err(crate::JournalError::ScopeMismatch);
+            }
+            return Err(crate::JournalError::InvalidState);
+        }
         Ok(found)
     }
 }

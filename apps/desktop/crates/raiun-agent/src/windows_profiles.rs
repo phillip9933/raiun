@@ -4,6 +4,10 @@ use super::windows_profile_registry::{Registry, RootReservation, SourceKind, Sou
 use super::*;
 use std::collections::BTreeMap;
 
+#[allow(dead_code)] // Activated only by the verified recovery-store migration.
+#[path = "windows_recovery_witness.rs"]
+mod recovery_witness;
+
 #[cfg(all(test, debug_assertions))]
 #[path = "windows_headless_broker_test.rs"]
 mod windows_headless_broker_test;
@@ -51,11 +55,25 @@ pub(super) struct WindowsProfiles {
 }
 
 impl WindowsProfiles {
-    fn open(storage: DpapiSessionStore) -> Result<Self, String> {
+    fn open(storage: DpapiSessionStore) -> Result<Arc<Self>, String> {
         let bytes = storage
             .load_profile_registry()
             .map_err(|_| "Could not read the account registry")?;
         let mut registry = Registry::decode_or_default(bytes.as_deref())?;
+        let sqlite = if cfg!(test) {
+            None
+        } else {
+            selected_sqlite_recovery(&storage, &registry)?
+        };
+        if sqlite.is_some()
+            && !raiun_cloudfiles_windows::streamed_store::SQLITE_RECOVERY_RUNTIME_READY
+        {
+            return Err("The selected SQLite recovery backend is unavailable in this build".into());
+        }
+        // A version-1 registry (no recovery journal) is upgraded to Registry2
+        // by the first protected witness of the one-way packed migration
+        // below; an Importing/Live Registry2 reopens the existing pack. No
+        // legacy producer or store opens before that owner is installed.
         // Active-session pointers are deliberately insufficient here: logout
         // preserves registered roots while revoking startup credentials.
         let ids = registry.profiles().keys().cloned().collect::<Vec<_>>();
@@ -93,6 +111,25 @@ impl WindowsProfiles {
         // One application-wide owner enforces the global unlocked-session cap
         // and KDF permit across every account, including newly added profiles.
         let vault_sessions = Arc::new(raiun_vault::session::VaultSessionCoordinator::new());
+        // The broker exists (no runtimes yet) so the protected registry
+        // witness can bind its exact current registry image during migration.
+        let broker = Arc::new(Self {
+            source_admissions: source_admissions.clone(),
+            vault_sessions: vault_sessions.clone(),
+            storage: Some(storage),
+            #[cfg(test)]
+            synthetic_registry: None,
+            state: Mutex::new(BrokerState {
+                registry: registry.clone(),
+                runtimes: BTreeMap::new(),
+            }),
+            mutation_gate: Mutex::new(()),
+        });
+        if let Some(selection) = sqlite {
+            broker.attach_sqlite_recovery(&selection)?;
+        } else {
+            broker.attach_packed_recovery()?;
+        }
         let mut runtimes = BTreeMap::new();
         // Reservation inventory above includes retired profiles. Only active
         // profiles receive runtimes or restore credentials at startup.
@@ -112,15 +149,168 @@ impl WindowsProfiles {
             runtime.attach_existing_file_save_owner()?;
             runtimes.insert(id.clone(), runtime);
         }
-        Ok(Self {
+        broker
+            .state
+            .lock()
+            .map_err(|_| "Account broker state is unavailable")?
+            .runtimes = runtimes;
+        Ok(broker)
+    }
+
+    fn attach_sqlite_recovery(
+        self: &Arc<Self>,
+        selection: &raiun_cloudfiles_windows::streamed_store::SqliteRecoverySelection,
+    ) -> Result<(), String> {
+        let storage = DpapiSessionStore::current_user_existing_desktop_recovery()
+            .map_err(|_| "The selected SQLite recovery state needs attention")?;
+        if !self.storage.as_ref().is_some_and(|base| {
+            base.local_edit_state_directory() == storage.local_edit_state_directory()
+        }) {
+            return Err("The selected SQLite recovery state does not match the broker".into());
+        }
+        let protector = Arc::new(
+            raiun_cloudfiles_windows::DpapiEditRecordProtector::from_existing_desktop_recovery_store(&storage)
+                .map_err(|_| "The selected SQLite recovery protector needs attention")?,
+        );
+        let witness = self.recovery_witness_store(protector.clone(), None);
+        raiun_cloudfiles_windows::streamed_store::open_selected_sqlite_recovery(
+            &storage,
+            protector,
+            super::windows_recovery_policy::directory_storage_policy()?,
+            selection,
+            witness,
+        )
+        .map_err(|error| format!("The selected SQLite recovery state needs attention ({error:?})"))
+    }
+
+    /// One-way format-3 cutover for this user's protected recovery state root:
+    /// migrate the loose tree once (first start of this binary) or reopen the
+    /// Live pack, then install the single process-wide owner every store open
+    /// is routed to. Any failure keeps its retained native capsule for the
+    /// process lifetime (sticky hold) and refuses startup; there is no retry,
+    /// repair or loose fallback.
+    fn attach_packed_recovery(self: &Arc<Self>) -> Result<(), String> {
+        const ATTENTION: &str =
+            "Protected recovery storage needs attention; pending files have been kept";
+        // Broker unit tests (incl. the durable-reopen lifecycle test, which
+        // opens a second broker in one process) run against the current-user
+        // DPAPI store: they must never migrate or reopen a REAL recovery root,
+        // and a second install per process is refused (Busy) by design.
+        if cfg!(test) {
+            return Ok(());
+        }
+        let storage = self
+            .storage
+            .as_ref()
+            .ok_or_else(|| format!("{ATTENTION} (open: broker_storage)"))?;
+        let dpapi = raiun_cloudfiles_windows::DpapiEditRecordProtector::current_user()
+            .map_err(|_| format!("{ATTENTION} (open: protector)"))?;
+        // The witness binds storage.local_edit_state_directory(); the stores
+        // use the protector's state directory. They must be the same root.
+        if dpapi.local_state_directory() != storage.local_edit_state_directory() {
+            return Err(format!("{ATTENTION} (open: state_root_mismatch)"));
+        }
+        let state_directory = storage.local_edit_state_directory().to_path_buf();
+        let protector: Arc<dyn raiun_cloudfiles_windows::EditRecordProtector> = Arc::new(dpapi);
+        let policy = super::windows_recovery_policy::directory_storage_policy()?;
+        let gui_state = !super::mount_only();
+        let broker = Arc::clone(self);
+        let witness_protector = Arc::clone(&protector);
+        // Offline compaction (inert while disabled; never reached when off):
+        // resolve a pending marker strictly before the open and before any
+        // runtime, under this process's lifetime broker.lock. A fresh run
+        // needs the one-shot request file (S7).
+        // Fixed-label startup errors are also persisted (compaction builds
+        // only) because the GUI discards the agent's stderr.
+        let record = |detail: String| {
+            raiun_cloudfiles_windows::record_recovery_startup_error(&state_directory, &detail);
+            detail
+        };
+        if raiun_cloudfiles_windows::RECOVERY_COMPACTION_ENABLED {
+            raiun_cloudfiles_windows::run_recovery_compaction_before_attach(
+                &state_directory,
+                gui_state,
+                Arc::clone(&protector),
+                policy,
+                &|planned| broker.recovery_witness_store(Arc::clone(&witness_protector), planned),
+            )
+            .map_err(|stop| record(format!("{ATTENTION} (compaction: {})", stop.label)))?;
+        }
+        let result = raiun_cloudfiles_windows::open_or_migrate_packed_recovery(
+            &state_directory,
+            gui_state,
+            protector,
+            policy,
+            &|planned| broker.recovery_witness_store(Arc::clone(&witness_protector), planned),
+        );
+        match result {
+            // The installed owner (and this handle's owner) live for the
+            // process; stores and the dispatcher look it up process-wide.
+            // Compaction post-Live content check (inert while disabled):
+            // before attach returns, so no runtime or mount starts on a
+            // mismatched store. Nothing is rolled back or deleted.
+            Ok(handle) if raiun_cloudfiles_windows::RECOVERY_COMPACTION_ENABLED => {
+                raiun_cloudfiles_windows::finish_recovery_compaction_after_live(
+                    &handle,
+                    &state_directory,
+                    gui_state,
+                    &|planned| {
+                        broker.recovery_witness_store(Arc::clone(&witness_protector), planned)
+                    },
+                )
+                .map_err(|stop| record(format!("{ATTENTION} (compaction: {})", stop.label)))
+            }
+            Ok(_handle) => Ok(()),
+            Err(error) => {
+                // Fixed stage label + error variant only: no path/id/content.
+                let detail = format!(
+                    "{ATTENTION} (open: {} {:?})",
+                    raiun_cloudfiles_windows::packed_recovery_open_stage(),
+                    error.error()
+                );
+                // Keep the actual native owners retained (sticky RootHold).
+                std::mem::forget(error);
+                Err(record(detail))
+            }
+        }
+    }
+
+    /// Metadata-only broker for the preserving migration. The caller retains
+    /// the original process-wide broker lease. No profile runtime, credential
+    /// refresh, provider, file-save owner, registration or network work starts.
+    /// Existing registry bytes are not rewritten merely by opening this view.
+    pub(super) fn open_for_recovery_migration(
+        storage: DpapiSessionStore,
+    ) -> Result<Arc<Self>, String> {
+        storage
+            .verify_existing_desktop_recovery()
+            .map_err(|_| "Could not verify the existing Desktop account storage")?;
+        let bytes = storage
+            .load_profile_registry()
+            .map_err(|_| "Could not read the account registry")?
+            .ok_or("The Desktop account registry is missing")?;
+        let registry = Registry::decode_or_default(Some(&bytes))?;
+        Self::recovery_maintenance_broker(storage, registry)
+    }
+
+    fn recovery_maintenance_broker(
+        storage: DpapiSessionStore,
+        registry: Registry,
+    ) -> Result<Arc<Self>, String> {
+        validate_separation(&registry)?;
+        let source_admissions = Arc::new(Mutex::new(Arc::new(registry.clone())));
+        Ok(Arc::new(Self {
             source_admissions,
-            vault_sessions,
+            vault_sessions: Arc::new(raiun_vault::session::VaultSessionCoordinator::new()),
             storage: Some(storage),
             #[cfg(test)]
             synthetic_registry: None,
-            state: Mutex::new(BrokerState { registry, runtimes }),
+            state: Mutex::new(BrokerState {
+                registry,
+                runtimes: BTreeMap::new(),
+            }),
             mutation_gate: Mutex::new(()),
-        })
+        }))
     }
 
     #[cfg(test)]
@@ -1435,6 +1625,266 @@ fn validate_separation(registry: &Registry) -> Result<(), String> {
     Ok(())
 }
 
+/// A standalone process verifies a side store under the same exclusion as the
+/// broker. No account worker starts and no control pipe is claimed.
+pub(super) fn precheck_sqlite_recovery(verify_existing: bool) -> Result<(), String> {
+    let storage = DpapiSessionStore::current_user_existing_desktop_recovery()
+        .map_err(|error| format!("Could not open existing Desktop account storage ({error})"))?;
+    let _owner = storage
+        .lock_existing_broker_for_recovery()
+        .map_err(|_| "The Windows account broker is running or its lock is unavailable")?;
+    let broker = WindowsProfiles::open_for_recovery_migration(storage)?;
+    let storage = broker
+        .storage
+        .as_ref()
+        .ok_or("Account storage is unavailable")?;
+    {
+        let state = broker
+            .state
+            .lock()
+            .map_err(|_| "Account broker state is unavailable")?;
+        if selected_sqlite_recovery(storage, &state.registry)?.is_some() {
+            return Err("SQLite recovery is already selected".into());
+        }
+    }
+    let protector = Arc::new(
+        raiun_cloudfiles_windows::DpapiEditRecordProtector::from_existing_desktop_recovery_store(
+            storage,
+        )
+        .map_err(|_| "Could not open the existing Desktop recovery protector")?,
+    );
+    let witness = broker.recovery_witness_store(protector.clone(), None);
+    raiun_cloudfiles_windows::streamed_store::precheck_sqlite_recovery(
+        storage,
+        protector,
+        witness,
+        super::windows_recovery_policy::directory_storage_policy()?,
+        verify_existing,
+    )
+    .map_err(|error| format!("Recovery side database precheck stopped ({error:?})"))?;
+    println!("Recovery side database verified against the original packed store");
+    Ok(())
+}
+
+fn selected_sqlite_recovery(
+    storage: &DpapiSessionStore,
+    registry: &Registry,
+) -> Result<Option<raiun_cloudfiles_windows::streamed_store::SqliteRecoverySelection>, String> {
+    let independent = storage
+        .load_sqlite_recovery_selection()
+        .map_err(|_| "The recovery backend selection is incomplete")?;
+    match (registry.sqlite_recovery_selection(), independent) {
+        (None, None) => {
+            if registry.requires_packed_recovery() {
+                raiun_cloudfiles_windows::streamed_store::verify_unselected_sqlite_recovery(storage)
+                    .map_err(|_| "The SQLite recovery checkpoint requires attention before opening the packed store")?;
+            }
+            Ok(None)
+        }
+        (Some(expected), Some(bytes)) => {
+            let selection =
+                raiun_cloudfiles_windows::streamed_store::SqliteRecoverySelection::decode(&bytes)
+                    .map_err(|_| "The SQLite recovery selection is invalid")?;
+            if selection.commitment() != expected
+                || !registry
+                    .recovery_journal()
+                    .is_some_and(|original| original.head() == selection.original_head())
+            {
+                return Err(
+                    "The recovery backend selection does not match the original registry".into(),
+                );
+            }
+            Ok(Some(selection))
+        }
+        _ => Err("The recovery backend selection is incomplete".into()),
+    }
+}
+
+/// One-shot selection of a previously imported side database. This never
+/// opens workers, changes packed bytes, restores a profile or sends uploads.
+pub(super) fn activate_sqlite_recovery() -> Result<(), String> {
+    use raiun_cloudfiles_windows::streamed_store::{
+        SQLITE_RECOVERY_RUNTIME_READY, prepare_sqlite_recovery_activation,
+    };
+    if !SQLITE_RECOVERY_RUNTIME_READY {
+        return Err("SQLite recovery is not ready to replace the packed backend".into());
+    }
+    let storage = DpapiSessionStore::current_user_existing_desktop_recovery()
+        .map_err(|_| "Could not open existing Desktop account storage")?;
+    let owner = storage
+        .lock_existing_broker_for_recovery()
+        .map_err(|_| "The Windows account broker is running or its lock is unavailable")?;
+    let original = storage
+        .load_profile_registry()
+        .map_err(|_| "Could not read the account registry")?
+        .ok_or("The Desktop account registry is missing")?;
+    let broker = WindowsProfiles::open_for_recovery_migration(storage)?;
+    let storage = broker
+        .storage
+        .as_ref()
+        .ok_or("Account storage is unavailable")?;
+    let registry = broker
+        .state
+        .lock()
+        .map_err(|_| "Account broker state is unavailable")?
+        .registry
+        .clone();
+    if selected_sqlite_recovery(storage, &registry)?.is_some() {
+        return Err("SQLite recovery is already selected".into());
+    }
+    let protector = Arc::new(
+        raiun_cloudfiles_windows::DpapiEditRecordProtector::from_existing_desktop_recovery_store(
+            storage,
+        )
+        .map_err(|_| "Could not open the existing Desktop recovery protector")?,
+    );
+    let witness = broker.recovery_witness_store(protector.clone(), None);
+    let prepared = prepare_sqlite_recovery_activation(
+        storage,
+        protector,
+        super::windows_recovery_policy::directory_storage_policy()?,
+        witness,
+    )
+    .map_err(|error| format!("The SQLite recovery selection could not be verified ({error:?})"))?;
+    let selection = prepared
+        .selection()
+        .map_err(|error| format!("The SQLite recovery source changed ({error:?})"))?;
+    let candidate = registry
+        .with_sqlite_recovery_selection(selection.original_head(), selection.commitment())?
+        .encode()?;
+    owner.publish_sqlite_recovery_selection(&selection.bytes(), &original, &candidate)
+        .map_err(|_| "The SQLite recovery selection requires attention. Both recovery stores have been kept")?;
+    println!("SQLite recovery selected. The original packed store was preserved");
+    Ok(())
+}
+
+/// Offline maintenance after the operator removed the old recovery-only
+/// state. Seed the ordinary empty packed predecessor under the broker lease.
+/// A separate stopped process can then run the normal SQLite import/switch.
+pub(super) fn bootstrap_empty_sqlite_recovery() -> Result<(), String> {
+    use raiun_control_windows::PinnedDirectory;
+
+    let storage = DpapiSessionStore::current_user_existing_desktop_recovery()
+        .map_err(|_| "Could not open existing Desktop account storage")?;
+    let owner = storage
+        .lock_existing_broker_for_recovery()
+        .map_err(|_| "The Windows account broker is running or its lock is unavailable")?;
+    let original = storage
+        .load_profile_registry()
+        .map_err(|_| "Could not read the account registry")?
+        .ok_or("The Desktop account registry is missing")?;
+    let registry = Registry::decode_or_default(Some(&original))?;
+    validate_separation(&registry)?;
+    let reset = registry.without_removed_recovery()?;
+    let candidate = reset.encode()?;
+    let root = PinnedDirectory::open(storage.local_edit_state_directory())
+        .map_err(|_| "Could not pin existing Desktop account storage")?;
+    let identity = root.identity();
+    let parent = storage
+        .local_edit_state_directory()
+        .parent()
+        .ok_or("The Desktop recovery parent is missing")?;
+    let sqlite_side = parent.join(format!(
+        "raiun-recovery-sqlite-{:x}-{:x}",
+        identity.volume_serial, identity.file_index
+    ));
+    for name in [
+        "cloud-files-edit-journal-v1",
+        "cloud-files-edit-scopes-v1",
+        "cloud-files-edit-journal-v2",
+        "cloud-files-edit-journal-v3",
+        "cloud-files-edit-spool-v3",
+    ]
+    .into_iter()
+    .map(|name| storage.local_edit_state_directory().join(name))
+    .chain(std::iter::once(sqlite_side))
+    {
+        match std::fs::symlink_metadata(name) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("Could not prove the old recovery-only storage is absent".into()),
+        }
+    }
+    root.verify_path()
+        .map_err(|_| "Desktop account storage changed")?;
+    let protector = Arc::new(
+        raiun_cloudfiles_windows::DpapiEditRecordProtector::from_existing_desktop_recovery_store(
+            &storage,
+        )
+        .map_err(|_| "Could not open the existing Desktop recovery protector")?,
+    );
+    let writable = DpapiSessionStore::current_user()
+        .map_err(|_| "Could not open writable Desktop account storage")?;
+    if writable.local_edit_state_directory() != storage.local_edit_state_directory() {
+        return Err("Writable Desktop account storage changed".into());
+    }
+    root.verify_path()
+        .map_err(|_| "Desktop account storage changed")?;
+    let policy = super::windows_recovery_policy::directory_storage_policy()?;
+    owner
+        .publish_registry_after_recovery_removal(identity, &original, &candidate)
+        .map_err(|_| "The recovery registry reset requires attention")?;
+    let broker = WindowsProfiles::recovery_maintenance_broker(writable, reset)?;
+    let persistence = |planned| broker.recovery_witness_store(protector.clone(), planned);
+    let state_directory = storage.local_edit_state_directory();
+    raiun_cloudfiles_windows::prepare_empty_v2_predecessor(
+        state_directory,
+        true,
+        protector.clone(),
+        policy,
+        &persistence,
+    )
+    .map_err(|error| format!("Empty recovery predecessor preparation stopped ({error:?})"))?;
+    raiun_cloudfiles_windows::open_or_migrate_packed_recovery(
+        state_directory,
+        true,
+        protector.clone(),
+        policy,
+        &persistence,
+    )
+    .map_err(|error| {
+        format!(
+            "Empty recovery predecessor initialization stopped ({:?})",
+            error.error()
+        )
+    })?;
+    println!("Empty recovery predecessor initialized. Account settings were preserved");
+    Ok(())
+}
+
+type ProfileControlRequest = (
+    raiun_control_windows::PipeStream,
+    Result<windows_vault_requests::OwnedControlRequest, String>,
+);
+
+fn next_profile_listener(
+    first: &mut Option<NamedPipeListener>,
+) -> Result<NamedPipeListener, String> {
+    first.take().map_or_else(
+        || {
+            NamedPipeListener::bind(Duration::from_millis(500))
+                .map_err(|_| "Could not claim the current-user control pipe".into())
+        },
+        Ok,
+    )
+}
+
+fn read_profile_control_request(
+    listener: NamedPipeListener,
+) -> Result<Option<ProfileControlRequest>, String> {
+    let mut stream = match listener.accept() {
+        Ok(stream) => stream,
+        Err(error)
+            if error.kind() == std::io::ErrorKind::TimedOut || disconnected_pipe_client(&error) =>
+        {
+            return Ok(None);
+        }
+        Err(_) => return Err("Could not accept an account control request".into()),
+    };
+    let request =
+        read_json_value(&mut stream).map(windows_vault_requests::OwnedControlRequest::new);
+    Ok(Some((stream, request)))
+}
+
 /// Claim the pipe and a persistent exact-file ownership lease before registry
 /// access. The lease spans pipe gaps and outlives every account shutdown join.
 pub(super) fn serve_profiles() -> Result<(), String> {
@@ -1447,30 +1897,55 @@ pub(super) fn serve_profiles() -> Result<(), String> {
     // claim a pipe gap and disrupt the current owner's next listener bind.
     let first = NamedPipeListener::bind(Duration::from_millis(500))
         .map_err(|_| "Could not claim the current-user control pipe")?;
-    let broker = WindowsProfiles::open(storage)?;
-    let result = (|| {
+    let (broker, mut listener, mut pending, startup_pipe_result) = thread::scope(|scope| {
+        let startup = thread::Builder::new()
+            .name("raiun-profile-startup".into())
+            .spawn_scoped(scope, move || WindowsProfiles::open(storage))
+            .map_err(|_| "Could not start account broker initialization")?;
         let mut listener = Some(first);
-        loop {
-            let owned = match listener.take() {
-                Some(owned) => owned,
-                None => NamedPipeListener::bind(Duration::from_millis(500))
-                    .map_err(|_| "Could not claim the current-user control pipe")?,
-            };
-            broker.refresh_all()?;
-            let mut stream = match owned.accept() {
-                Ok(stream) => stream,
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::TimedOut
-                        || disconnected_pipe_client(&error) =>
-                {
+        let mut pending = None;
+        let pipe_result = (|| {
+            while !startup.is_finished() {
+                let owned = next_profile_listener(&mut listener)?;
+                let Some((mut stream, request)) = read_profile_control_request(owned)? else {
                     continue;
+                };
+                if startup.is_finished() {
+                    pending = Some((stream, request));
+                    break;
                 }
-                Err(_) => return Err("Could not accept an account control request".into()),
+                drop(request);
+                let _ = write_json_line(
+                    &mut stream,
+                    &json!({"ok":false,"error":"The account broker is initializing"}),
+                );
+            }
+            Ok(())
+        })();
+        // Even a fatal pipe error cannot release the owner lease while the
+        // existing protected startup work is still running.
+        let broker = startup
+            .join()
+            .map_err(|_| "Account broker initialization stopped unexpectedly")??;
+        Ok::<_, String>((broker, listener, pending, pipe_result))
+    })?;
+    let result = startup_pipe_result.and_then(|()| {
+        loop {
+            let incoming = match pending.take() {
+                Some(incoming) => {
+                    broker.refresh_all()?;
+                    Some(incoming)
+                }
+                None => {
+                    let owned = next_profile_listener(&mut listener)?;
+                    broker.refresh_all()?;
+                    read_profile_control_request(owned)?
+                }
             };
-            let response = read_json_value(&mut stream).and_then(|request| {
-                let request = windows_vault_requests::OwnedControlRequest::new(request);
-                broker.handle_owned(request)
-            });
+            let Some((mut stream, request)) = incoming else {
+                continue;
+            };
+            let response = request.and_then(|request| broker.handle_owned(request));
             let (body, stop) = match response {
                 Ok((body, stop)) => (json!({"ok":true,"data":body}), stop),
                 Err(error) => (json!({"ok":false,"error":error}), false),
@@ -1481,8 +1956,16 @@ pub(super) fn serve_profiles() -> Result<(), String> {
             }
         }
         Ok(())
-    })();
+    });
     let stopped = broker.stop_all();
+    // Shutdown barrier: wait for any in-flight packed commit (including an
+    // upload body append) to finish, then refuse further packed writes.
+    if let Some(packed) = raiun_cloudfiles_windows::installed_packed_recovery() {
+        packed.shutdown();
+    }
+    if let Some(sqlite) = raiun_cloudfiles_windows::streamed_store::installed_sqlite_recovery() {
+        sqlite.shutdown();
+    }
     if stopped.is_err() {
         // Fail closed until process exit if any runtime could remain alive.
         // Do not hand its registry to another broker after a failed drain.

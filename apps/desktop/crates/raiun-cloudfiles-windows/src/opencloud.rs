@@ -1477,6 +1477,21 @@ impl OpenCloudPlaceholderBackend {
         &self.scope
     }
 
+    /// Nonblocking liveness for private notification transport only.
+    ///
+    /// Hints grant no root-binding, dispatch or publication authority. The
+    /// owner must still check `owns_composite_root_identity` before and after
+    /// receiving them. Do not wait on state held by catalog/native publication
+    /// here: that would stall the worker before rearming its bounded read.
+    #[cfg(windows)]
+    pub(crate) fn namespace_notification_transport_is_live(&self) -> bool {
+        !self.state.is_poisoned()
+            && !self.revoked.load(Ordering::Acquire)
+            && self
+                .client
+                .provider_generation_is_current(self.token_generation)
+    }
+
     /// Confirm that this exact backend has a freshly registered composite
     /// root binding for the supplied opaque Cloud Files identity.
     pub fn owns_composite_root_identity(&self, identity: OpaqueIdentity) -> bool {
@@ -2994,8 +3009,10 @@ impl OpenCloudPlaceholderBackend {
                             (personal_space_id.clone(), personal_root_id.clone()),
                             "Personal".to_owned(),
                         );
-                        let personal_identity = if let Some(scope) = catalog_scope.as_ref() {
-                            let identity = binding_identity(
+                        let (personal_identity, spaces_identity) = if let Some(scope) =
+                            catalog_scope.as_ref()
+                        {
+                            let personal_identity = binding_identity(
                                 scope,
                                 "directory",
                                 &[
@@ -3005,16 +3022,43 @@ impl OpenCloudPlaceholderBackend {
                                     &personal_root_id,
                                 ],
                             );
-                            let binding = ProviderIdentityBinding::Directory {
-                                identity: *identity.as_bytes(),
-                                space_id: personal_space_id.clone(),
-                                root_resource_id: personal_root_id.clone(),
-                                path: "/".to_owned(),
-                                remote_id: personal_root_id.clone(),
-                            };
-                            self.upsert_identity_binding(scope, &binding)?;
+                            let spaces_identity = binding_identity(
+                                scope,
+                                "spaces_namespace",
+                                &[&personal_space_id, &personal_root_id],
+                            );
+                            let bindings = [
+                                ProviderIdentityBinding::Directory {
+                                    identity: *personal_identity.as_bytes(),
+                                    space_id: personal_space_id.clone(),
+                                    root_resource_id: personal_root_id.clone(),
+                                    path: "/".to_owned(),
+                                    remote_id: personal_root_id.clone(),
+                                },
+                                ProviderIdentityBinding::SpacesNamespace {
+                                    identity: *spaces_identity.as_bytes(),
+                                    personal_space_id: personal_space_id.clone(),
+                                    personal_root_resource_id: personal_root_id.clone(),
+                                },
+                            ];
+                            for binding in &bindings {
+                                if validate_catalog_binding(scope, binding)? != binding.identity() {
+                                    return Err(BackendError::Unavailable);
+                                }
+                            }
+                            let catalog = self
+                                .identity_catalog
+                                .as_ref()
+                                .ok_or(BackendError::Unavailable)?;
+                            catalog.upsert_many(scope, &bindings, &|| {
+                                check_cancel(cancellation)?;
+                                if self.revoked.load(Ordering::Acquire) {
+                                    return Err(BackendError::Unavailable);
+                                }
+                                Ok(())
+                            })?;
                             state.directories.insert(
-                                identity,
+                                personal_identity,
                                 DirectoryBinding {
                                     space_id: personal_space_id.clone(),
                                     root_resource_id: personal_root_id.clone(),
@@ -3022,9 +3066,17 @@ impl OpenCloudPlaceholderBackend {
                                     remote_id: personal_root_id.clone(),
                                 },
                             );
-                            identity
+                            state.namespace_directories.insert(
+                                spaces_identity,
+                                NamespaceDirectory::Spaces {
+                                    account_id,
+                                    personal_space_id,
+                                    personal_root_id,
+                                },
+                            );
+                            (personal_identity, spaces_identity)
                         } else {
-                            if let Some(identity) = find_directory_identity(
+                            let personal_identity = if let Some(identity) = find_directory_identity(
                                 &state,
                                 &personal_space_id,
                                 &personal_root_id,
@@ -3047,45 +3099,26 @@ impl OpenCloudPlaceholderBackend {
                                     },
                                 );
                                 identity
-                            }
-                        };
-                        let spaces_identity = if let Some(scope) = catalog_scope.as_ref() {
-                            let identity = binding_identity(
-                                scope,
-                                "spaces_namespace",
-                                &[&personal_space_id, &personal_root_id],
-                            );
-                            let binding = ProviderIdentityBinding::SpacesNamespace {
-                                identity: *identity.as_bytes(),
-                                personal_space_id: personal_space_id.clone(),
-                                personal_root_resource_id: personal_root_id.clone(),
                             };
-                            self.upsert_identity_binding(scope, &binding)?;
-                            state.namespace_directories.insert(
-                                identity,
-                                NamespaceDirectory::Spaces {
-                                    account_id,
-                                    personal_space_id,
-                                    personal_root_id,
-                                },
-                            );
-                            identity
-                        } else if let Some(identity) = find_spaces_identity(&state, &account_id) {
-                            identity
-                        } else {
-                            if binding_count(&state) >= MAX_IDENTITY_CATALOG_ENTRIES {
-                                return Err(BackendError::Unavailable);
-                            }
-                            let identity = next_identity(self.backend_id, &mut state)?;
-                            state.namespace_directories.insert(
-                                identity,
-                                NamespaceDirectory::Spaces {
-                                    account_id,
-                                    personal_space_id,
-                                    personal_root_id,
-                                },
-                            );
-                            identity
+                            let spaces_identity =
+                                if let Some(identity) = find_spaces_identity(&state, &account_id) {
+                                    identity
+                                } else {
+                                    if binding_count(&state) >= MAX_IDENTITY_CATALOG_ENTRIES {
+                                        return Err(BackendError::Unavailable);
+                                    }
+                                    let identity = next_identity(self.backend_id, &mut state)?;
+                                    state.namespace_directories.insert(
+                                        identity,
+                                        NamespaceDirectory::Spaces {
+                                            account_id,
+                                            personal_space_id,
+                                            personal_root_id,
+                                        },
+                                    );
+                                    identity
+                                };
+                            (personal_identity, spaces_identity)
                         };
                         Ok(vec![
                             PlaceholderChild {
@@ -3256,8 +3289,45 @@ impl OpenCloudPlaceholderBackend {
         use crate::creation_preparation::Stage;
         trace.enter(Stage::AccountRoot);
         let spaces = self.discover_spaces_traced(deadline, trace)?;
+        self.validate_personal_discovery(
+            &spaces,
+            account_id,
+            expected_personal_space_id,
+            expected_personal_root_id,
+            deadline,
+            Some(trace),
+        )?;
+        Ok(spaces)
+    }
+
+    #[cfg(any(windows, test))]
+    fn validate_personal_discovery(
+        &self,
+        spaces: &[raiun_core::backend::CloudSpace],
+        account_id: &str,
+        expected_personal_space_id: &str,
+        expected_personal_root_id: &str,
+        deadline: std::time::Instant,
+        trace: Option<&crate::creation_preparation::Trace>,
+    ) -> Result<(), BackendError> {
+        use crate::creation_preparation::Stage;
+        // Parent capture has a wider discovery cap. Reapply the provider's
+        // stricter bounds before using that response for account validation.
+        if spaces.len() > MAX_PROVIDER_SPACES {
+            // Match capped Graph discovery. An oversized response supplies
+            // no authority and is not evidence of an account mismatch.
+            if let Some(trace) = trace {
+                trace.cloud(ErrorKind::InvalidResponse);
+            }
+            return Err(BackendError::Unavailable);
+        }
+        if spaces.iter().any(|space| {
+            space.id.is_empty() || space.id.len() > 512 || space.id.chars().any(char::is_control)
+        }) {
+            return Err(self.reject_cached_namespace_mismatch());
+        }
         let personal =
-            verified_personal(&spaces).map_err(|_| self.reject_cached_namespace_mismatch())?;
+            verified_personal(spaces).map_err(|_| self.reject_cached_namespace_mismatch())?;
         if personal.id != expected_personal_space_id
             || derive_account_id(&self.client.configured_server_url(), &personal.id) != account_id
             || account_id != self.scope.account_id
@@ -3278,22 +3348,30 @@ impl OpenCloudPlaceholderBackend {
                 },
             )
             .map_err(|error| {
-                trace.cloud(error.kind);
+                if let Some(trace) = trace {
+                    trace.cloud(error.kind);
+                }
                 self.reject_cached_cloud_error(error)
             })?;
-        trace.enter(Stage::RootKind);
+        if let Some(trace) = trace {
+            trace.enter(Stage::RootKind);
+        }
         if !root.directory {
             return Err(self.reject_cached_namespace_mismatch());
         }
-        trace.enter(Stage::RootEncryption);
+        if let Some(trace) = trace {
+            trace.enter(Stage::RootEncryption);
+        }
         if root.encrypted {
             return Err(self.reject_cached_namespace_mismatch());
         }
-        trace.enter(Stage::RootIdentity);
+        if let Some(trace) = trace {
+            trace.enter(Stage::RootIdentity);
+        }
         if root.id != expected_personal_root_id {
             return Err(self.reject_cached_namespace_mismatch());
         }
-        Ok(spaces)
+        Ok(())
     }
 
     fn begin_scoped_publish<'a>(

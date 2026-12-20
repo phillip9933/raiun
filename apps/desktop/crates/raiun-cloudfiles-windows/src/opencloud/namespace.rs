@@ -10,7 +10,7 @@ use crate::namespace_reconcile::{
     DirectoryCompletionError, DirectoryCreateDispatch, DirectoryCreateReadback,
     DirectoryCreateRemote,
 };
-use raiun_core::backend::{CloudError, RemoteEntry};
+use raiun_core::backend::{CloudError, CloudSpace, RemoteEntry};
 use raiun_opencloud::DirectoryCreateResponse;
 use std::{
     cell::{Cell, RefCell},
@@ -46,13 +46,49 @@ pub(super) fn qualify_create_target_with_trace(
 
 /// Keep a freshly discovered route only within this metadata observation.
 /// Every subsequent observation rediscovers it; DAV ancestry remains fresh.
-fn qualify_create_target_route(
+pub(super) fn qualify_create_target_route(
     backend: &OpenCloudPlaceholderBackend,
     scope: &crate::EditJournalScope,
     components: &[String],
     context: RangeReadContext,
     trace: Option<&PreparationTrace>,
 ) -> Result<(raiun_core::backend::CloudSpace, RemoteEntry), CloudError> {
+    qualify_create_from_discovery(backend, scope, components, context, trace, None)
+}
+
+/// Consume only the successful parent capture's discovery in this Prepare.
+/// The Personal and target roots are still read independently after capture.
+pub(super) fn qualify_create_from_discovery(
+    backend: &OpenCloudPlaceholderBackend,
+    scope: &crate::EditJournalScope,
+    components: &[String],
+    context: RangeReadContext,
+    trace: Option<&PreparationTrace>,
+    discovery: Option<&[CloudSpace]>,
+) -> Result<(CloudSpace, RemoteEntry), CloudError> {
+    let target = discover_create_route(backend, scope, components, context, trace, discovery)?;
+    let root = backend
+        .client
+        .stat_discovered_space_root_with_context(&target, context)
+        .inspect_err(|error| {
+            if let Some(trace) = trace {
+                trace.cloud(error.kind);
+            }
+        })?;
+    validate_create_root(backend, scope, &root, trace)?;
+    Ok((target, root))
+}
+
+/// Discovery alone does not grant access. Before any descendant request,
+/// validate the freshly read root against the captured scope.
+pub(super) fn discover_create_route(
+    backend: &OpenCloudPlaceholderBackend,
+    scope: &crate::EditJournalScope,
+    components: &[String],
+    context: RangeReadContext,
+    trace: Option<&PreparationTrace>,
+    discovery: Option<&[CloudSpace]>,
+) -> Result<raiun_core::backend::CloudSpace, CloudError> {
     preparation_stage(trace, PreparationStage::TargetQualification);
     backend
         .ensure_active()
@@ -77,25 +113,41 @@ fn qualify_create_target_route(
         return Err(refusal(ErrorKind::Conflict));
     }
     preparation_stage(trace, PreparationStage::AccountRoot);
-    let spaces = match trace {
-        Some(trace) => backend.validate_namespace_scope_traced(
-            backend.scope.account_id(),
-            catalog.personal_space_id(),
-            catalog.personal_root_resource_id(),
-            context.deadline,
-            trace,
-        ),
-        None => backend.validate_namespace_scope(
-            backend.scope.account_id(),
-            catalog.personal_space_id(),
-            catalog.personal_root_resource_id(),
-            context.deadline,
-        ),
-    }
-    // Scope validation fences authoritative denials and identity mismatches at
-    // their source. Its remaining opaque failures may be transient; they are
-    // not evidence of a conflicting account/root and must not revoke it here.
-    .map_err(|_| refusal(ErrorKind::Io))?;
+    let owned;
+    let spaces = if let Some(spaces) = discovery {
+        backend
+            .validate_personal_discovery(
+                spaces,
+                backend.scope.account_id(),
+                catalog.personal_space_id(),
+                catalog.personal_root_resource_id(),
+                context.deadline,
+                trace,
+            )
+            .map_err(|_| refusal(ErrorKind::Io))?;
+        spaces
+    } else {
+        owned = match trace {
+            Some(trace) => backend.validate_namespace_scope_traced(
+                backend.scope.account_id(),
+                catalog.personal_space_id(),
+                catalog.personal_root_resource_id(),
+                context.deadline,
+                trace,
+            ),
+            None => backend.validate_namespace_scope(
+                backend.scope.account_id(),
+                catalog.personal_space_id(),
+                catalog.personal_root_resource_id(),
+                context.deadline,
+            ),
+        }
+        // Scope validation fences authoritative denials and identity mismatches at
+        // their source. Its remaining opaque failures may be transient; they are
+        // not evidence of a conflicting account/root and must not revoke it here.
+        .map_err(|_| refusal(ErrorKind::Io))?;
+        &owned
+    };
     preparation_stage(trace, PreparationStage::TargetQualification);
     let mut targets = spaces.iter().filter(|space| space.id == scope.space_id);
     let target = targets.next().ok_or_else(|| refusal(ErrorKind::Conflict))?;
@@ -118,14 +170,33 @@ fn qualify_create_target_route(
     } {
         return Err(refusal(ErrorKind::Conflict));
     }
-    let root = backend
-        .client
-        .stat_discovered_space_root_with_context(target, context)
-        .inspect_err(|error| {
-            if let Some(trace) = trace {
-                trace.cloud(error.kind);
-            }
-        })?;
+    Ok(target.clone())
+}
+
+/// Reuse a root response only when the Graph URL and the DAV walk address
+/// the same endpoint. If Graph omits the slash, inspect both spellings.
+pub(super) fn discover_create_walk_route(
+    backend: &OpenCloudPlaceholderBackend,
+    scope: &crate::EditJournalScope,
+    components: &[String],
+    context: RangeReadContext,
+) -> Result<raiun_core::backend::CloudSpace, CloudError> {
+    let target = discover_create_route(backend, scope, components, context, None, None)?;
+    if !target.dav_url.ends_with('/') {
+        let root = backend
+            .client
+            .stat_discovered_space_root_with_context(&target, context)?;
+        validate_create_root(backend, scope, &root, None)?;
+    }
+    Ok(target)
+}
+
+pub(super) fn validate_create_root(
+    backend: &OpenCloudPlaceholderBackend,
+    scope: &crate::EditJournalScope,
+    root: &RemoteEntry,
+    trace: Option<&PreparationTrace>,
+) -> Result<(), CloudError> {
     preparation_stage(trace, PreparationStage::RootKind);
     if !root.directory {
         return Err(refusal(ErrorKind::Conflict));
@@ -149,7 +220,7 @@ fn qualify_create_target_route(
     backend
         .ensure_active()
         .map_err(|_| refusal(ErrorKind::Unauthorized))?;
-    Ok((target.clone(), root))
+    Ok(())
 }
 
 impl OpenCloudPlaceholderBackend {
@@ -292,10 +363,9 @@ impl LiveDirectoryCreate<'_> {
             .ok_or_else(|| refusal(ErrorKind::Conflict))?;
         Ok(relative.trim_start_matches('/'))
     }
-    fn check_parent(
+    fn qualify_parent_route(
         &self,
-        captured_etag: bool,
-    ) -> Result<raiun_core::backend::CloudSpace, CloudError> {
+    ) -> Result<(raiun_core::backend::CloudSpace, RemoteEntry), CloudError> {
         let scope = &self.destination().parent.scope;
         let (selected, root) = qualify_create_target_route(
             self.backend,
@@ -307,41 +377,109 @@ impl LiveDirectoryCreate<'_> {
         if root.path.trim_end_matches('/') != self.root_path.trim_end_matches('/') {
             return Err(refusal(ErrorKind::Conflict));
         }
-        // The selected Space root was just freshly inspected above. When it
-        // is also the parent, apply the same parent checks to that observation.
-        // Nested parents still walk every ordinary ancestor with fresh DAV.
-        let parent = if self.parent.path == root.path {
-            root
-        } else {
-            self.backend.client.stat_discovered_ordinary_with_context(
+        Ok((selected, root))
+    }
+    fn check_parent(
+        &self,
+        captured_etag: bool,
+    ) -> Result<raiun_core::backend::CloudSpace, CloudError> {
+        // Qualify this fresh root before walking to the parent. The final
+        // parent read still follows both independent child observations.
+        let scope = &self.destination().parent.scope;
+        let selected = discover_create_walk_route(
+            self.backend,
+            scope,
+            &self.destination().parent.local_components,
+            self.context,
+        )?;
+        let parent = self
+            .backend
+            .client
+            .stat_qualified_ordinary_parent_with_context(
                 &selected,
                 &self.parent.path,
                 self.context,
-            )?
-        };
-        if !parent.directory
+                &|root| {
+                    validate_create_root(self.backend, scope, root, None)?;
+                    if root.path.trim_end_matches('/') != self.root_path.trim_end_matches('/') {
+                        return Err(refusal(ErrorKind::Conflict));
+                    }
+                    Ok(())
+                },
+            )?;
+        self.validate_parent(&parent, captured_etag)?;
+        Ok(selected)
+    }
+    /// The parent is matched by exact path, resource id, kind, encryption and
+    /// writability with a strong ETag. Its captured ETag is intentionally NOT
+    /// required to be unchanged: OpenCloud moves an ancestor's ETag on every
+    /// upload below it, so the exact match refused every new folder beside
+    /// uploads into a sibling folder. A replaced or moved parent still fails
+    /// the id/path match, an existing child still refuses before the single
+    /// MKCOL, and MKCOL itself refuses an existing target.
+    fn validate_parent(
+        &self,
+        parent: &RemoteEntry,
+        _captured_etag: bool,
+    ) -> Result<(), CloudError> {
+        if parent.path.trim_end_matches('/') != self.parent.path.trim_end_matches('/')
+            || !parent.directory
             || parent.encrypted
             || !parent.writable
             || parent.id != self.parent.remote_id
             || !strong(&parent.etag)
-            || (captured_etag && parent.etag != self.destination().parent.remote.etag)
         {
             return Err(refusal(ErrorKind::Conflict));
         }
-        Ok(selected)
+        Ok(())
     }
-    fn child(&self, selected: &raiun_core::backend::CloudSpace) -> Result<RemoteEntry, CloudError> {
+    fn observe_child(&self, captured_etag: bool) -> Result<Option<RemoteEntry>, CloudError> {
         let scope = &self.destination().parent.scope;
-        let entry = self
+        if self.root_path == "/" && self.parent.path != "/" {
+            // Keep fresh account/Space qualification. Within this one
+            // observation, the child's fresh DAV walk also proves the exact
+            // immediate parent before the child is requested.
+            let selected = discover_create_route(
+                self.backend,
+                scope,
+                &self.destination().parent.local_components,
+                self.context,
+                None,
+                None,
+            )?;
+            return self.backend.client.recovery_stat_nested_child_checked(
+                &selected,
+                &scope.root_resource_id,
+                self.relative_path()?,
+                self.context,
+                &|root| {
+                    validate_create_root(self.backend, scope, root, None)?;
+                    self.ensure_authorized(&self.intent)
+                },
+                &|parent| self.validate_parent(parent, captured_etag),
+            );
+        }
+        let selected = self.check_parent(captured_etag)?;
+        match self
             .backend
             .client
             .recovery_stat_discovered_space_with_context(
-                selected,
+                &selected,
                 &self.root_path,
                 &scope.root_resource_id,
                 self.relative_path()?,
                 self.context,
-            )?;
+            ) {
+            Ok(entry) => Ok(Some(entry)),
+            Err(error) if error.kind == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+    fn child(&self) -> Result<RemoteEntry, CloudError> {
+        let scope = &self.destination().parent.scope;
+        let entry = self
+            .observe_child(false)?
+            .ok_or_else(|| refusal(ErrorKind::NotFound))?;
         if entry.path.trim_end_matches('/') != self.path
             || !entry.directory
             || entry.encrypted
@@ -382,21 +520,8 @@ impl DirectoryCreateRemote for LiveDirectoryCreate<'_> {
     }
     fn preflight(&self, intent: &NamespaceIntent) -> Result<(), CloudError> {
         self.ensure_authorized(intent)?;
-        let selected = self.check_parent(true)?;
-        let scope = &self.destination().parent.scope;
-        match self
-            .backend
-            .client
-            .recovery_stat_discovered_space_with_context(
-                &selected,
-                &self.root_path,
-                &scope.root_resource_id,
-                self.relative_path()?,
-                self.context,
-            ) {
-            Err(error) if error.kind == ErrorKind::NotFound => (),
-            Err(error) => return Err(error),
-            Ok(_) => return Err(refusal(ErrorKind::Conflict)),
+        if self.observe_child(true)?.is_some() {
+            return Err(refusal(ErrorKind::Conflict));
         }
         self.ensure_authorized(intent)
     }
@@ -405,37 +530,54 @@ impl DirectoryCreateRemote for LiveDirectoryCreate<'_> {
         dispatch: &DirectoryCreateDispatch<'_>,
     ) -> Result<DirectoryCreateResponse, CloudError> {
         let intent = dispatch.intent();
-        // All checks here precede the helper's at-most-one send. Repeating the
-        // preflight narrows, but never claims to eliminate, the parent race.
         if self.attempted.get() {
             return Err(refusal(ErrorKind::Conflict));
         }
-        self.preflight(intent)?;
-        self.attempted.set(true);
         let scope = &self.destination().parent.scope;
-        let response = self.backend.client.mkdir_with_context_and_cancellation(
-            &scope.space_id,
-            &self.root_path,
-            &scope.root_resource_id,
-            self.relative_path()?,
-            self.context,
-            || {
-                // Final SDK admission after its own metadata work. Only the
-                // ORIGINAL atomic owner/job/backend/token observations; no
-                // HTTP, state/catalog/route lock, journal or new epoch here.
-                self.context.deadline <= Instant::now()
-                    || !(self.owner_current)(self.destination().parent.authorization)
-                    || (self.cancelled)()
-                    || self.backend.revoked.load(Ordering::Acquire)
-                    || self.backend.token_generation != self.context.token_generation
-                    || self.destination().parent.authorization.token_generation
-                        != self.context.token_generation
-                    || !self
-                        .backend
-                        .client
-                        .provider_generation_is_current(self.context.token_generation)
-            },
-        )?;
+        let cancelled = || {
+            // Final SDK admission after its own metadata work. Only the
+            // ORIGINAL atomic owner/job/backend/token observations; no
+            // HTTP, state/catalog/route lock, journal or new epoch here.
+            self.context.deadline <= Instant::now()
+                || !(self.owner_current)(self.destination().parent.authorization)
+                || (self.cancelled)()
+                || self.backend.revoked.load(Ordering::Acquire)
+                || self.backend.token_generation != self.context.token_generation
+                || self.destination().parent.authorization.token_generation
+                    != self.context.token_generation
+                || !self
+                    .backend
+                    .client
+                    .provider_generation_is_current(self.context.token_generation)
+        };
+        let response = if self.root_path == "/" && self.parent.path != "/" {
+            // The original durable preflight is separate. Repeat its parent
+            // and absence checks inside the SDK's final write walk so the
+            // checked route and parent are the ones actually used by MKCOL.
+            self.ensure_authorized(intent)?;
+            let (selected, _) = self.qualify_parent_route()?;
+            self.ensure_authorized(intent)?;
+            self.attempted.set(true);
+            self.backend.client.mkdir_fresh_nested_with_context(
+                &selected,
+                &scope.root_resource_id,
+                self.relative_path()?,
+                self.context,
+                &|parent| self.validate_parent(parent, true),
+                cancelled,
+            )?
+        } else {
+            self.preflight(intent)?;
+            self.attempted.set(true);
+            self.backend.client.mkdir_with_context_and_cancellation(
+                &scope.space_id,
+                &self.root_path,
+                &scope.root_resource_id,
+                self.relative_path()?,
+                self.context,
+                cancelled,
+            )?
+        };
         if let Err(error) = self.ensure_authorized(intent) {
             return Ok(DirectoryCreateResponse::Uncertain(error));
         }
@@ -445,10 +587,8 @@ impl DirectoryCreateRemote for LiveDirectoryCreate<'_> {
     }
     fn observe(&self, intent: &NamespaceIntent) -> Result<NamespaceDestinationReport, CloudError> {
         self.ensure_authorized(intent)?;
-        let selected = self.check_parent(false)?;
-        let before = self.child(&selected)?;
-        let selected = self.check_parent(false)?;
-        let after = self.child(&selected)?;
+        let before = self.child()?;
+        let after = self.child()?;
         if before.id != after.id || before.etag != after.etag {
             return Err(refusal(ErrorKind::Conflict));
         }
@@ -543,11 +683,10 @@ impl<'backend> DirectoryCreateSession<'backend> {
         if !current() {
             return Err(DirectoryCompletionError::Unavailable);
         }
-        let state = self
-            .backend()
-            .state
-            .try_lock()
-            .map_err(|_| DirectoryCompletionError::Unavailable)?;
+        let state = lock_state_bounded(&self.backend().state, &cancellation).ok_or_else(|| {
+            completion_note("dir_completion_catalog_lock");
+            DirectoryCompletionError::Unavailable
+        })?;
         let expected = self.remote.destination();
         let binding = state
             .directories
@@ -741,6 +880,12 @@ pub(crate) struct CapturedDirectoryParent {
     #[cfg(windows)]
     pub(crate) remote_ancestor_ids: Vec<String>,
 }
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum ParentLookup {
+    PreferHints,
+    HintsOnly,
+    ListingsOnly,
+}
 impl OpenCloudPlaceholderBackend {
     /// Resolve hints only through a freshly authenticated managed namespace.
     /// Each expected opaque directory identity is later checked on native pins.
@@ -773,33 +918,69 @@ impl OpenCloudPlaceholderBackend {
             cancellation,
             None,
         )
-    }
-    #[cfg(windows)]
-    pub(super) fn capture_namespace_parent_under_lease_traced(
-        &self,
-        components: &[&str],
-        root: crate::ConfiguredRootIdentity,
-        authorization: CapturedAuthorization,
-        cancellation: &CancellationToken,
-        trace: &PreparationTrace,
-    ) -> Result<CapturedDirectoryParent, BackendError> {
-        self.capture_namespace_parent_under_lease_with_trace(
-            components,
-            root,
-            authorization,
-            cancellation,
-            Some(trace),
-        )
+        .map(|(parent, _)| parent)
     }
     #[cfg(any(windows, test))]
-    fn capture_namespace_parent_under_lease_with_trace(
+    pub(super) fn capture_namespace_parent_under_lease_with_trace(
         &self,
         components: &[&str],
         root: crate::ConfiguredRootIdentity,
         authorization: CapturedAuthorization,
         cancellation: &CancellationToken,
         trace: Option<&PreparationTrace>,
-    ) -> Result<CapturedDirectoryParent, BackendError> {
+    ) -> Result<(CapturedDirectoryParent, Vec<CloudSpace>), BackendError> {
+        // Fast route from held bindings first; any refusal (including a stale
+        // binding the fresh stat chain rejects) repeats the ORIGINAL capture
+        // with server listings, which also refresh those bindings.
+        let mut used_local = false;
+        match self.capture_namespace_parent_inner(
+            components,
+            root,
+            authorization,
+            cancellation,
+            trace,
+            ParentLookup::PreferHints,
+            &mut used_local,
+        ) {
+            Ok(captured) => captured.ok_or(BackendError::Unavailable),
+            // Retry with listings ONLY when a local hint was used, and never
+            // after cancellation, expiry or an authorization change.
+            Err(_)
+                if used_local
+                    && !cancellation.is_cancelled()
+                    && !cancellation.is_expired()
+                    && authorization.token_generation == self.token_generation =>
+            {
+                self.capture_namespace_parent_inner(
+                    components,
+                    root,
+                    authorization,
+                    cancellation,
+                    trace,
+                    ParentLookup::ListingsOnly,
+                    &mut used_local,
+                )?
+                .ok_or(BackendError::Unavailable)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep authorization, cancellation and per-attempt lookup state explicit"
+    )]
+    pub(super) fn capture_namespace_parent_inner(
+        &self,
+        components: &[&str],
+        root: crate::ConfiguredRootIdentity,
+        authorization: CapturedAuthorization,
+        cancellation: &CancellationToken,
+        trace: Option<&PreparationTrace>,
+        lookup: ParentLookup,
+        used_local: &mut bool,
+    ) -> Result<Option<(CapturedDirectoryParent, Vec<CloudSpace>)>, BackendError> {
+        let allow_local = lookup != ParentLookup::ListingsOnly;
         preparation_stage(trace, PreparationStage::Current);
         // The cached vault delete callback has its own exact encrypted route.
         // An ordinary namespace parent must never be promoted from a cached
@@ -838,29 +1019,108 @@ impl OpenCloudPlaceholderBackend {
         };
         let mut route = Vec::with_capacity(components.len());
         let mut ancestor_bindings = Vec::with_capacity(components.len());
+        let mut steps = Vec::with_capacity(components.len());
+        // Space-name level resolved from a remembered hint (not a listing):
+        // re-proved below against the same fresh Graph set the listing uses.
+        let mut hinted_space_name: Option<String> = None;
         for component in components {
             preparation_stage(trace, PreparationStage::Job);
             if cancellation.is_cancelled() || cancellation.is_expired() {
                 return Err(BackendError::Unavailable);
             }
             preparation_stage(trace, PreparationStage::ParentRoute);
-            let namespace = self
-                .state
-                .lock()
-                .map_err(|_| BackendError::Unavailable)?
-                .namespace_directories
-                .get(&identity)
-                .cloned();
-            let children = match namespace {
-                Some(namespace @ NamespaceDirectory::Spaces { .. }) => {
-                    self.enumerate_namespace_for_parent(namespace, cancellation, Some(component))?
-                }
-                _ => self.enumerate_scoped(identity.as_bytes(), cancellation)?,
+            // Route hint only: under a REAL remote directory, resolve the child
+            // from the exact (space, root, parent-path/component) binding this
+            // process already holds, when exactly one exists. It authorizes
+            // nothing: every ancestor binding is re-qualified below against
+            // a fresh per-create stat chain by path (id, path, kind,
+            // encryption, writable, ETag), and the native pin then checks
+            // each route identity against the on-disk placeholders. A stale
+            // or renamed ancestor fails there exactly as a listing miss would.
+            // Virtual levels (account root, Spaces) and any miss/ambiguity use
+            // the original server listing.
+            let local = if !allow_local {
+                None
+            } else {
+                let state = self.state.lock().map_err(|_| BackendError::Unavailable)?;
+                state.directories.get(&identity).and_then(|parent| {
+                    let path = if parent.path == "/" {
+                        format!("/{component}")
+                    } else {
+                        format!("{}/{component}", parent.path)
+                    };
+                    let mut matches = state.directories.iter().filter(|(id, binding)| {
+                        binding.space_id == parent.space_id
+                            && binding.root_resource_id == parent.root_resource_id
+                            && binding.path == path
+                            && !binding.remote_id.is_empty()
+                            && !state.namespace_directories.contains_key(id)
+                    });
+                    let first = matches.next().map(|(id, _)| *id);
+                    if matches.next().is_some() {
+                        None
+                    } else {
+                        first
+                    }
+                })
             };
-            let child = children
-                .into_iter()
-                .find(|child| child.name == *component && child.metadata.is_directory)
-                .ok_or(BackendError::NotFound)?;
+            // Second hint source (covers the virtual account-root / Spaces
+            // levels): the exact child this process resolved under the same
+            // parent in an earlier fully QUALIFIED capture. Same hint-only
+            // rules: requalified below and by the native pin.
+            let remembered = if allow_local && local.is_none() {
+                route_hint_get(self.scope.account_id(), &identity, component)
+            } else {
+                None
+            };
+            let child = if let Some(child) = remembered {
+                *used_local = true;
+                if matches!(
+                    self.state
+                        .lock()
+                        .map_err(|_| BackendError::Unavailable)?
+                        .namespace_directories
+                        .get(&identity),
+                    Some(NamespaceDirectory::Spaces { .. })
+                ) {
+                    hinted_space_name = Some((*component).to_owned());
+                }
+                child
+            } else if let Some(local) = local {
+                *used_local = true;
+                crate::PlaceholderChild {
+                    name: (*component).to_owned(),
+                    identity: local.as_bytes().to_vec(),
+                    metadata: crate::PlaceholderMetadata {
+                        is_directory: true,
+                        length: 0,
+                    },
+                    last_write_time: 0,
+                }
+            } else {
+                // Enumerating a miss can publish durable identity bindings.
+                // The parallel lookup must return to its owner first.
+                if lookup == ParentLookup::HintsOnly {
+                    return Ok(None);
+                }
+                let namespace = self
+                    .state
+                    .lock()
+                    .map_err(|_| BackendError::Unavailable)?
+                    .namespace_directories
+                    .get(&identity)
+                    .cloned();
+                let children = match namespace {
+                    Some(namespace @ NamespaceDirectory::Spaces { .. }) => self
+                        .enumerate_namespace_for_parent(namespace, cancellation, Some(component))?,
+                    _ => self.enumerate_scoped(identity.as_bytes(), cancellation)?,
+                };
+                children
+                    .into_iter()
+                    .find(|child| child.name == *component && child.metadata.is_directory)
+                    .ok_or(BackendError::NotFound)?
+            };
+            let parent_identity = identity;
             identity = OpaqueIdentity(
                 child
                     .identity
@@ -881,6 +1141,7 @@ impl OpenCloudPlaceholderBackend {
             {
                 ancestor_bindings.push(binding);
             }
+            steps.push((parent_identity, (*component).to_owned(), child.clone()));
             route.push(child);
         }
         preparation_stage(trace, PreparationStage::ParentLookup);
@@ -917,19 +1178,31 @@ impl OpenCloudPlaceholderBackend {
                 }
                 BackendError::Unavailable
             })?;
-        let stat = |path: &str| {
-            self.client
-                .stat_discovered_ordinary_with_context(selected, path, context)
-                .map_err(|error| {
-                    if let Some(trace) = trace {
-                        trace.cloud(error.kind);
-                    }
-                    BackendError::Unavailable
-                })
-        };
-        let root_entry = stat("/")?;
+        // A hinted Space-name component must still be exactly how the
+        // namespace listing would name THIS Space in the fresh Graph set
+        // (unique sanitized base name; any collision is not reproducible and
+        // counts as a miss). Mismatch = hint miss: the caller's listing pass
+        // decides, exactly as without hints.
+        if let Some(name) = hinted_space_name.as_deref()
+            && super::unique_space_parent_target(&spaces, name).map(|space| &space.id)
+                != Some(&parent.space_id)
+        {
+            return Err(BackendError::Unavailable);
+        }
+        // Read every distinct path afresh once during this capture.
+        // The chain does not survive into preflight, send or refresh.
+        let ancestry = self
+            .client
+            .stat_discovered_ordinary_directory_chain_with_context(selected, &parent.path, context)
+            .map_err(|error| {
+                if let Some(trace) = trace {
+                    trace.cloud(error.kind);
+                }
+                BackendError::Unavailable
+            })?;
         preparation_stage(trace, PreparationStage::ParentStat);
-        let entry = stat(&parent.path)?;
+        let root_entry = ancestry.first().ok_or(BackendError::Unavailable)?;
+        let entry = ancestry.last().ok_or(BackendError::Unavailable)?;
         // Preserve the original root/parent validation order and conditions;
         // fixed diagnostic stages never record metadata values.
         preparation_stage(trace, PreparationStage::RootIdentity);
@@ -981,12 +1254,13 @@ impl OpenCloudPlaceholderBackend {
             _ => return Err(BackendError::Unavailable),
         };
         if ancestor_bindings.len() != components.len() - prefix + 1
+            || ancestry.len() != ancestor_bindings.len()
             || parent.path != format!("/{}", components[prefix..].join("/"))
         {
             return Err(BackendError::Unavailable);
         }
         let mut remote_ancestor_ids = Vec::with_capacity(ancestor_bindings.len());
-        for (depth, binding) in ancestor_bindings.iter().enumerate() {
+        for (depth, (binding, ancestor)) in ancestor_bindings.iter().zip(&ancestry).enumerate() {
             self.ensure_active()?;
             if cancellation.is_cancelled() || cancellation.is_expired() {
                 return Err(BackendError::Unavailable);
@@ -1010,7 +1284,6 @@ impl OpenCloudPlaceholderBackend {
                 }
             } else {
                 self.ensure_ordinary_location(&parent.space_id, &binding.path)?;
-                let ancestor = stat(&binding.path)?;
                 if ancestor.id != binding.remote_id
                     || ancestor.path != binding.path
                     || !ancestor.directory
@@ -1028,29 +1301,38 @@ impl OpenCloudPlaceholderBackend {
         {
             return Err(BackendError::Unavailable);
         }
+        // Fully qualified: remember each step as a future route HINT only.
+        if lookup != ParentLookup::HintsOnly {
+            for (parent, name, child) in steps {
+                route_hint_put(self.scope.account_id(), &parent, name, child);
+            }
+        }
         preparation_stage(trace, PreparationStage::Current);
         self.ensure_active()?;
-        Ok(CapturedDirectoryParent {
-            path: parent.path,
-            #[cfg(windows)]
-            remote_ancestor_ids,
-            route,
-            identity,
-            scope: crate::EditJournalScope {
-                profile_id: self.scope.profile_id().into(),
-                account_subject: self.scope.account_id().into(),
-                server_origin: self.scope.server_origin().into(),
-                space_id: parent.space_id,
-                root_resource_id: parent.root_resource_id,
-                root_volume_serial: root.volume_serial,
-                root_file_index: root.file_index,
+        Ok(Some((
+            CapturedDirectoryParent {
+                path: parent.path,
+                #[cfg(windows)]
+                remote_ancestor_ids,
+                route,
+                identity,
+                scope: crate::EditJournalScope {
+                    profile_id: self.scope.profile_id().into(),
+                    account_subject: self.scope.account_id().into(),
+                    server_origin: self.scope.server_origin().into(),
+                    space_id: parent.space_id,
+                    root_resource_id: parent.root_resource_id,
+                    root_volume_serial: root.volume_serial,
+                    root_file_index: root.file_index,
+                },
+                remote: RemoteEditBaseline {
+                    resource_id: entry.id.clone(),
+                    etag: entry.etag.clone(),
+                    byte_len: 0,
+                },
             },
-            remote: RemoteEditBaseline {
-                resource_id: entry.id,
-                etag: entry.etag,
-                byte_len: 0,
-            },
-        })
+            spaces,
+        )))
     }
 }
 
@@ -1202,21 +1484,13 @@ impl OwnedDirectorySession {
                 job.deadline(),
             ),
         }?;
-        let captured = match trace {
-            Some(trace) => backend.capture_namespace_parent_under_lease_traced(
-                components,
-                root,
-                auth,
-                job.cancellation(),
-                trace,
-            ),
-            None => backend.capture_namespace_parent_under_lease(
-                components,
-                root,
-                auth,
-                job.cancellation(),
-            ),
-        }?;
+        let (captured, discovery) = backend.capture_namespace_parent_under_lease_with_trace(
+            components,
+            root,
+            auth,
+            job.cancellation(),
+            trace,
+        )?;
         let result = Self {
             captured,
             backend,
@@ -1230,7 +1504,7 @@ impl OwnedDirectorySession {
         result.check()?;
         preparation_stage(trace, PreparationStage::TargetQualification);
         let metadata = result.job.cancellation().bounded_request();
-        qualify_create_target_with_trace(
+        qualify_create_from_discovery(
             &result.backend,
             &result.captured.scope,
             &components
@@ -1242,6 +1516,7 @@ impl OwnedDirectorySession {
                 token_generation: auth.token_generation,
             },
             trace,
+            Some(&discovery),
         )
         .map_err(|_| BackendError::Unavailable)?;
         preparation_stage(trace, PreparationStage::Current);
@@ -1365,12 +1640,17 @@ impl OwnedDirectorySession {
         run: impl FnOnce(&[u8; 16]) -> Result<T, crate::Error>,
     ) -> Result<T, crate::Error> {
         let unavailable = || crate::Error::EditRecoveryUnavailable;
-        self.check().map_err(|_| unavailable())?;
+        let refuse = |step: &'static str| {
+            completion_note(step);
+            crate::Error::EditRecoveryUnavailable
+        };
+        self.check()
+            .map_err(|_| refuse("dir_publish_not_current"))?;
         let report = &proof.report;
         if report.destination.parent.scope != self.captured.scope
             || report.destination.parent.remote != self.captured.remote
         {
-            return Err(unavailable());
+            return Err(refuse("dir_publish_report_parent"));
         }
         let scope = &self.captured.scope;
         let path = format!(
@@ -1391,57 +1671,181 @@ impl OwnedDirectorySession {
         let _permit = self
             .backend
             .begin_scoped_publish(self.job.cancellation())
-            .map_err(|_| unavailable())?;
-        self.check().map_err(|_| unavailable())?;
-        let mut state = self.backend.state.try_lock().map_err(|_| unavailable())?;
+            .map_err(|_| refuse("dir_publish_gate"))?;
+        self.check()
+            .map_err(|_| refuse("dir_publish_not_current"))?;
+        // Readiness, not a settle delay: a concurrent SDK worker or callback
+        // may hold the catalog mutex for a moment. Wait for it, bounded by
+        // this operation's own original cancellation/deadline, instead of
+        // failing the verified folder (nothing has been changed yet).
+        let mut state = lock_state_bounded(&self.backend.state, self.job.cancellation())
+            .ok_or_else(|| {
+                completion_note("dir_publish_catalog_lock");
+                unavailable()
+            })?;
         let composite = composite_root_identity(
             &self.backend.scope,
             self.catalog_scope.personal_space_id(),
             self.catalog_scope.personal_root_resource_id(),
         );
         if !matches!(state.namespace_directories.get(&composite), Some(NamespaceDirectory::Root { account_id, personal_space_id, personal_root_id }) if account_id == self.backend.scope.account_id() && personal_space_id == self.catalog_scope.personal_space_id() && personal_root_id == self.catalog_scope.personal_root_resource_id())
-            || state
-                .directories
-                .get(&self.captured.identity)
-                .is_none_or(|parent| {
-                    parent.space_id != scope.space_id
-                        || parent.root_resource_id != scope.root_resource_id
-                        || parent.path != self.captured.path
-                        || parent.remote_id != self.captured.remote.resource_id
-                })
-            || binding_count(&state) >= MAX_IDENTITY_CATALOG_ENTRIES
-            || state.files.contains_key(&identity)
-            || state.namespace_directories.contains_key(&identity)
-            || state.directories.iter().any(|(key, prior)| {
-                *key == identity || (prior.space_id == scope.space_id && prior.path == path)
+        {
+            return Err(refuse("dir_publish_account_root"));
+        }
+        if state
+            .directories
+            .get(&self.captured.identity)
+            .is_none_or(|parent| {
+                parent.space_id != scope.space_id
+                    || parent.root_resource_id != scope.root_resource_id
+                    || parent.path != self.captured.path
+                    || parent.remote_id != self.captured.remote.resource_id
             })
         {
-            return Err(unavailable());
+            return Err(refuse("dir_publish_parent_binding"));
         }
-        self.backend
-            .upsert_identity_binding(
-                &self.catalog_scope,
-                &ProviderIdentityBinding::Directory {
-                    identity: *identity.as_bytes(),
-                    space_id: scope.space_id.clone(),
-                    root_resource_id: scope.root_resource_id.clone(),
-                    path: path.clone(),
-                    remote_id: report.remote.resource_id.clone(),
-                },
-            )
-            .map_err(|_| unavailable())?;
-        state.directories.insert(
-            identity,
-            DirectoryBinding {
+        if state.files.contains_key(&identity)
+            || state.namespace_directories.contains_key(&identity)
+        {
+            return Err(refuse("dir_publish_identity_kind"));
+        }
+        // The identity is a pure function of (catalog, space, root, path,
+        // VERIFIED remote id). A concurrent listing of the parent may already
+        // have bound exactly this verified folder: that exact binding is what
+        // this publication would write, so it is accepted as already bound.
+        // Any OTHER binding at this path (or this identity bound differently)
+        // still refuses.
+        let already_bound = state.directories.get(&identity).is_some_and(|prior| {
+            prior.space_id == scope.space_id
+                && prior.root_resource_id == scope.root_resource_id
+                && prior.path == path
+                && prior.remote_id == report.remote.resource_id
+        });
+        if state.directories.iter().any(|(key, prior)| {
+            (*key == identity && !already_bound)
+                || (*key != identity && prior.space_id == scope.space_id && prior.path == path)
+        }) {
+            return Err(refuse("dir_publish_binding_conflict"));
+        }
+        if !already_bound {
+            if binding_count(&state) >= MAX_IDENTITY_CATALOG_ENTRIES {
+                return Err(refuse("dir_publish_catalog_full"));
+            }
+            // Bounded readiness for a transiently busy protected catalog
+            // (e.g. a concurrent commit holding the store), within this
+            // operation's own cancellation/deadline. The write is an exact
+            // idempotent upsert of the same binding.
+            let binding = ProviderIdentityBinding::Directory {
+                identity: *identity.as_bytes(),
                 space_id: scope.space_id.clone(),
                 root_resource_id: scope.root_resource_id.clone(),
-                path,
+                path: path.clone(),
                 remote_id: report.remote.resource_id.clone(),
-            },
-        );
-        self.check().map_err(|_| unavailable())?;
+            };
+            let cap = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                match self
+                    .backend
+                    .upsert_identity_binding(&self.catalog_scope, &binding)
+                {
+                    Ok(_) => break,
+                    Err(_)
+                        if std::time::Instant::now() < cap
+                            && !self.job.cancellation().is_cancelled()
+                            && !self.job.cancellation().is_expired() =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                    Err(_) => return Err(refuse("dir_publish_catalog_persist")),
+                }
+            }
+            state.directories.insert(
+                identity,
+                DirectoryBinding {
+                    space_id: scope.space_id.clone(),
+                    root_resource_id: scope.root_resource_id.clone(),
+                    path,
+                    remote_id: report.remote.resource_id.clone(),
+                },
+            );
+        }
+        self.check()
+            .map_err(|_| refuse("dir_publish_not_current"))?;
         let result = run(identity.as_bytes())?;
-        self.check().map_err(|_| unavailable())?;
+        self.check()
+            .map_err(|_| refuse("dir_publish_not_current_after"))?;
+        let _ = unavailable;
         Ok(result)
+    }
+}
+
+/// Fixed-label native completion diagnostic (packed_diagnostics).
+fn completion_note(label: &'static str) {
+    #[cfg(windows)]
+    crate::recovery_pack_runtime::native_note(label, None);
+    #[cfg(not(windows))]
+    let _ = label;
+}
+
+/// Acquire the backend catalog mutex, waiting while another thread holds it,
+/// bounded by the caller's own original cancellation/deadline. None means
+/// cancelled, expired or poisoned: the caller fails exactly as before.
+pub(super) fn lock_state_bounded<'a, T>(
+    mutex: &'a std::sync::Mutex<T>,
+    cancellation: &CancellationToken,
+) -> Option<std::sync::MutexGuard<'a, T>> {
+    // Momentary holders only: also capped well below any original deadline.
+    let cap = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match mutex.try_lock() {
+            Ok(guard) => return Some(guard),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if cancellation.is_cancelled()
+                    || cancellation.is_expired()
+                    || std::time::Instant::now() >= cap
+                {
+                    return None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => return None,
+        }
+    }
+}
+
+/// Process-wide route HINTS from fully qualified captures, keyed by account,
+/// parent identity and exact component. Never authority: every use is
+/// requalified by the fresh stat chain and the native pin, and a refusal
+/// after a hint retries with server listings. Bounded; cleared when full.
+type RouteHintKey = (String, [u8; 16], String);
+static ROUTE_HINTS: std::sync::Mutex<
+    Option<std::collections::HashMap<RouteHintKey, crate::PlaceholderChild>>,
+> = std::sync::Mutex::new(None);
+const MAX_ROUTE_HINTS: usize = 8192;
+
+fn route_hint_get(
+    account: &str,
+    parent: &OpaqueIdentity,
+    name: &str,
+) -> Option<crate::PlaceholderChild> {
+    let hints = ROUTE_HINTS.lock().ok()?;
+    hints
+        .as_ref()?
+        .get(&(account.to_owned(), *parent.as_bytes(), name.to_owned()))
+        .cloned()
+}
+
+fn route_hint_put(
+    account: &str,
+    parent: &OpaqueIdentity,
+    name: String,
+    child: crate::PlaceholderChild,
+) {
+    if let Ok(mut hints) = ROUTE_HINTS.lock() {
+        let map = hints.get_or_insert_with(std::collections::HashMap::new);
+        if map.len() >= MAX_ROUTE_HINTS {
+            map.clear();
+        }
+        map.insert((account.to_owned(), *parent.as_bytes(), name), child);
     }
 }

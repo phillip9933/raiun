@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 const TIB: u64 = 1024 * GIB;
+/// Hard upper bound for `max_state_entries`, shared by the validator and by
+/// every recovery-state row budget that must not be tighter than the policy.
+pub const MAX_STATE_ENTRIES_LIMIT: usize = 40_000;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct WindowsRecoveryPolicy {
@@ -21,7 +24,10 @@ impl Default for WindowsRecoveryPolicy {
             // do not impose an additional smaller per-file product limit.
             max_file_bytes: 8 * GIB,
             max_state_bytes: 8 * GIB,
-            max_state_entries: 20_000,
+            // Owner decision, 13 November 2026: raised from 20,000. Retained
+            // history is not yet compacted and the packed migration keeps the
+            // loose originals beside their packed copies.
+            max_state_entries: 40_000,
             max_scan_metadata_bytes: 64 * 1024 * 1024,
             total_timeout_seconds: 6 * 60 * 60,
         }
@@ -88,8 +94,8 @@ impl WindowsRecoveryPolicy {
                 "windows_recovery.max_state_bytes must be between 16777216 and 17592186044416 and at least max_file_bytes",
             );
         }
-        if !(64..=20_000).contains(&self.max_state_entries) {
-            return Err("windows_recovery.max_state_entries must be between 64 and 20000");
+        if !(64..=MAX_STATE_ENTRIES_LIMIT).contains(&self.max_state_entries) {
+            return Err("windows_recovery.max_state_entries must be between 64 and 40000");
         }
         if !(512 * 1024..=64 * 1024 * 1024).contains(&self.max_scan_metadata_bytes) {
             return Err(
@@ -138,7 +144,7 @@ mod tests {
             serde_json::json!({"max_file_bytes":TIB+1}),
             serde_json::json!({"max_state_bytes":16*1024*1024-1}),
             serde_json::json!({"max_state_bytes":16*TIB+1}),
-            serde_json::json!({"max_state_entries":20_001}),
+            serde_json::json!({"max_state_entries":40_001}),
             serde_json::json!({"max_scan_metadata_bytes":64*1024*1024+1}),
             serde_json::json!({"total_timeout_seconds":59}),
             serde_json::json!({"total_timeout_seconds":86_401}),

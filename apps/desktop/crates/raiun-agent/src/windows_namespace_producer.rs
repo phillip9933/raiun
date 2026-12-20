@@ -164,6 +164,8 @@ mod connected {
     fn native_presend_error_stage(error: &raiun_cloudfiles_windows::Error) -> &'static str {
         use raiun_cloudfiles_windows::Error;
         match error {
+            Error::CreateAdmission { .. } => "native_presend_create_admission",
+            Error::FileCreateContinuation { .. } => "native_presend_file_create_continuation",
             Error::UnsupportedPlatform => "native_presend_unsupported_platform",
             Error::Native { .. } => "native_presend_native",
             Error::Io { .. } => "native_presend_io",
@@ -171,8 +173,6 @@ mod connected {
             Error::InvalidSyntheticPath => "native_presend_invalid_synthetic_path",
             Error::SyntheticRootChanged => "native_presend_synthetic_root_changed",
             Error::SyntheticCallbackFailed => "native_presend_synthetic_callback_failed",
-            Error::CreateAdmission { .. } => "native_presend_create_admission",
-            Error::FileCreateContinuation { .. } => "native_presend_file_create_continuation",
             Error::EditRecoveryUnavailable => "native_presend_edit_recovery_unavailable",
             Error::InvalidConfiguredRoot => "native_presend_invalid_configured_root",
             Error::ConfiguredRootNotEmpty => "native_presend_configured_root_not_empty",
@@ -1087,8 +1087,8 @@ mod connected {
         #[test]
         fn presend_pristine_requires_every_progress_fence_and_broad_aliases() {
             let initial = NamespaceProgressSnapshot {
-                local_completed: false,
                 continued: false,
+                local_completed: false,
                 remote: NamespacePhase::Pending,
                 source_removal: None,
                 attention: None,

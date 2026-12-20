@@ -44,6 +44,35 @@ impl<R: Read + Seek> AuthenticatedSnapshotReader<R> {
             limits,
             &mut || cancelled(),
         )?;
+        Self::start(input, manifest, protector, limits, cancelled)
+    }
+
+    /// Same reader for a container that `verify_container` already
+    /// authenticated in this process (`previous`). Every stored byte, the
+    /// length and EOF are read and hashed again against that authenticated
+    /// ciphertext digest before any plaintext is exposed; only the redundant
+    /// whole-container decryption is omitted. Frames are still opened and the
+    /// final chunk withheld until the complete digests are checked again.
+    #[cfg(any(windows, test))]
+    pub(crate) fn after_check(
+        mut input: R,
+        manifest: SnapshotManifest,
+        previous: &LocalSnapshotCheck,
+        protector: Arc<dyn EditRecordProtector>,
+        limits: SnapshotLimits,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Self, SnapshotError> {
+        recheck_container(&mut input, previous, &manifest, limits, &mut || cancelled())?;
+        Self::start(input, manifest, protector, limits, cancelled)
+    }
+
+    fn start(
+        input: R,
+        manifest: SnapshotManifest,
+        protector: Arc<dyn EditRecordProtector>,
+        limits: SnapshotLimits,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Self, SnapshotError> {
         let mut reader = Self {
             input,
             manifest,
@@ -68,6 +97,7 @@ impl<R: Read + Seek> AuthenticatedSnapshotReader<R> {
                 &reader.manifest.binding,
                 reader.manifest.binding_sha256,
                 reader.manifest.chunk_count,
+                reader.manifest.version,
             )
         {
             return Err(SnapshotError::BindingMismatch);
@@ -185,11 +215,13 @@ impl<R: Read + Seek> AuthenticatedSnapshotReader<R> {
             offset,
             length,
         )?;
-        let decoded = Zeroizing::new(
-            self.protector
-                .open(&aad, &self.ciphertext[..sealed])
-                .map_err(|_| SnapshotError::ProtectionFailed)?,
-        );
+        let decoded = open_chunk(
+            &self.manifest,
+            self.protector.as_ref(),
+            &aad,
+            index,
+            &self.ciphertext[..sealed],
+        )?;
         self.ciphertext.as_mut_slice().zeroize();
         if decoded.len() != length {
             return Err(SnapshotError::Malformed);

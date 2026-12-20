@@ -646,7 +646,52 @@ impl ConfiguredRootConnection {
         let (tracker, recovery) = self.file_create_guard_context(backend)?;
         let ticket = match tracker.try_begin_create() {
             Some(ticket) => ticket,
-            None if tracker.known_busy_for_create() => return Ok(VaultChildCreateStep::Busy),
+            None if tracker.known_busy_for_create() => {
+                // A nested directory in a new branch may lack an ordinary
+                // sibling while another branch still has independent files.
+                // Only classify it locally, under its own disjoint claim.
+                // The ordinary owner must acquire a NEW admission and prove
+                // all parent, encryption and recovery checks before MKCOL.
+                if kind != NamespaceObjectKind::Directory {
+                    return Ok(VaultChildCreateStep::Busy);
+                }
+                let Ok(probe) = tracker.try_begin_independent_create(
+                    components
+                        .iter()
+                        .copied()
+                        .chain(std::iter::once(name))
+                        .map(str::to_owned)
+                        .collect(),
+                ) else {
+                    return if tracker.known_busy_for_create() {
+                        Ok(VaultChildCreateStep::Busy)
+                    } else {
+                        Err(refused(S::CloseAdmission))
+                    };
+                };
+                let ordinary = backend
+                    .directory_without_active_vault(
+                        components,
+                        recovery.root_identity(),
+                        auth,
+                        job,
+                        &current,
+                    )
+                    .map_err(|_| refused(S::NativeContext))?;
+                if !probe.is_current()
+                    || !(current)(auth)
+                    || owner_generation.load(Ordering::Acquire) != auth.agent_generation
+                    || backend.is_revoked()
+                    || job.is_stopped()
+                {
+                    return Err(refused(S::Authorization));
+                }
+                return Ok(if ordinary {
+                    VaultChildCreateStep::Ordinary
+                } else {
+                    VaultChildCreateStep::Busy
+                });
+            }
             None => return Err(refused(S::CloseAdmission)),
         };
         let observation = ticket.observation_probe();

@@ -262,6 +262,38 @@ fn refresh_refusal_runs_off_control_thread_and_before_auth_network() {
 }
 
 #[test]
+fn refresh_keeps_worker_while_provider_reconnect_is_in_progress() {
+    let fixture = InterceptedAgent::new();
+    let agent = fixture.agent();
+    seed_retained_session(
+        &agent,
+        &fixture.store,
+        session_for_refresh("http://127.0.0.1:1/token", unix_time_now() + 10),
+    );
+    {
+        let mut state = agent.state.lock().unwrap();
+        state.online_authenticated = true;
+        state.refreshing = false;
+    }
+    let generation = agent.generation.load(Ordering::Acquire);
+    let (release, finish) = mpsc::channel::<()>();
+    let reconnect = thread::spawn(move || {
+        let _ = finish.recv();
+    });
+    let reconnect_id = reconnect.thread().id();
+    *agent.refresh_thread.lock().unwrap() = Some(reconnect);
+
+    agent.maybe_start_refresh().unwrap();
+
+    let retained = agent.refresh_thread.lock().unwrap().take().unwrap();
+    release.send(()).unwrap();
+    assert_eq!(retained.thread().id(), reconnect_id);
+    retained.join().unwrap();
+    assert_eq!(agent.generation.load(Ordering::Acquire), generation);
+    fixture.finish(agent);
+}
+
+#[test]
 fn stale_refresh_drain_acknowledgement_cannot_start_auth_network() {
     let fixture = InterceptedAgent::new();
     let agent = fixture.agent();

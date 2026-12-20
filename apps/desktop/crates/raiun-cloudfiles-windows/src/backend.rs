@@ -31,6 +31,10 @@ pub const MAX_DIRECTORY_CHILDREN: usize = 10_000;
 /// Bound simultaneous directory listings, each of which may stage a capped
 /// DAV response plus its validated direct-child identities.
 pub const MAX_CONCURRENT_DIRECTORY_ENUMERATIONS: usize = 2;
+/// Independent ordinary file creates (and their SDK lanes) live at once.
+/// Each still owns its own capture, write-ahead record and conditional
+/// send; exclusive namespace operations still fence the whole set.
+pub const MAX_INDEPENDENT_FILE_CREATES: usize = 8;
 /// Total time budget for one Cloud Files callback, including metadata checks.
 pub const DEFAULT_FETCH_TIMEOUT: Duration = Duration::from_secs(30);
 const TRANSFER_ALIGNMENT: u64 = 4096;
@@ -328,6 +332,40 @@ pub trait PreparedEditRecovery: Send + Sync + 'static {
         BackendError,
     > {
         Ok(None)
+    }
+
+    /// Read FileJoin metadata from an existing protected Space only.
+    #[cfg(windows)]
+    fn list_verified_original_creates(
+        &self,
+        _scope: &crate::EditJournalScope,
+        _authorization: crate::namespace_intent::CapturedAuthorization,
+        _case_folder: &str,
+        _stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<
+        Vec<crate::streamed_store::namespace_file_store::VerifiedOriginalCreate>,
+        BackendError,
+    > {
+        Err(BackendError::Unavailable)
+    }
+
+    /// Verify an exact original's protected metadata before acquiring custody.
+    #[cfg(windows)]
+    fn select_verified_original_create(
+        &self,
+        _scope: &crate::EditJournalScope,
+        _authorization: crate::namespace_intent::CapturedAuthorization,
+        _record_id: &str,
+        _generation: u64,
+        _stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<
+        (
+            Arc<crate::streamed_store::namespace_file_store::FileCreateStore>,
+            crate::streamed_store::namespace_file_store::StoredFileJoin,
+        ),
+        BackendError,
+    > {
+        Err(BackendError::Unavailable)
     }
 
     /// Optional directory journal from this SAME prepared account/root context.
@@ -793,6 +831,26 @@ impl StreamedRecoveryJob {
     }
     pub fn deadline(&self) -> Instant {
         self.cancellation.deadline()
+    }
+    #[cfg(windows)]
+    pub(crate) fn capped_at(mut self, deadline: Instant) -> Self {
+        self.cancellation.deadline = self.cancellation.deadline.min(deadline);
+        self
+    }
+    /// Correlate an original Windows preparation job without invoking or
+    /// replacing its cancellation/revocation checks. This grants no authority.
+    #[cfg(windows)]
+    pub(crate) fn is_same_original_job(&self, other: &Self) -> bool {
+        self.cancellation.deadline == other.cancellation.deadline
+            && Arc::ptr_eq(&self.cancellation.cancelled, &other.cancellation.cancelled)
+            && match (
+                &self.cancellation.owner_cancelled,
+                &other.cancellation.owner_cancelled,
+            ) {
+                (None, None) => true,
+                (Some(original), Some(other)) => Arc::ptr_eq(original, other),
+                _ => false,
+            }
     }
     pub fn cancel(&self) {
         self.cancellation.cancel();

@@ -260,6 +260,19 @@ impl DpapiEditRecordProtector {
         Ok(Self { store })
     }
 
+    /// Reuse the broker precheck's exact existing Desktop state admission.
+    /// This path opens no environment-selected replacement and repairs no ACL.
+    pub fn from_existing_desktop_recovery_store(
+        storage: &raiun_control_windows::DpapiSessionStore,
+    ) -> Result<Self, JournalError> {
+        storage
+            .verify_existing_desktop_recovery()
+            .map_err(|_| JournalError::ProtectionFailed)?;
+        Ok(Self {
+            store: storage.clone(),
+        })
+    }
+
     /// Inherit the session store's validated runtime state root, including an
     /// explicitly selected headless root. Never reconstruct a Desktop path here.
     pub fn current_user() -> Result<Self, JournalError> {

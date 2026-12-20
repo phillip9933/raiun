@@ -43,14 +43,27 @@ pub struct RetainedRecordsInspection {
 }
 
 impl SnapshotStore {
-    /// Inspect this store's selected scope through `discover_records`, preserving
+    /// Inspect this store's selected scope, preserving
     /// its discovery budgets and every scan/authentication failure. Reads only
     /// metadata/history and body entry metadata; does not verify current body
     /// content, take new locks, create files or initiate any remote/native work.
     /// Logical plaintext totals are not filesystem usage or reclaimable capacity.
     pub fn inspect_retained_records(&self) -> Result<RetainedRecordsInspection, StoreError> {
         let mut inspection = RetainedRecordsInspection::default();
-        for record in self.discover_records()? {
+        #[cfg(windows)]
+        let records = {
+            let discovery = self
+                .discover_recovery_records_bounded(&mut super::DiscoveryBudget::new(self.policy))?;
+            for _ in discovery.held {
+                // A held reservation records an intended size, not a usable
+                // manifest's plaintext length.
+                inspection.unresolved.add(0)?;
+            }
+            discovery.complete
+        };
+        #[cfg(not(windows))]
+        let records = self.discover_records()?;
+        for record in records {
             let class = match record.state {
                 StreamedAttemptState::NotAttempted => &mut inspection.never_attempted,
                 StreamedAttemptState::Uncertain { .. }

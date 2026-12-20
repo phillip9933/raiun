@@ -272,13 +272,7 @@ impl ConfiguredRootConnection {
         if unverifiable.load(Ordering::Acquire) != 0 {
             return Err(refused(S::UnverifiedClose, Error::EditRecoveryUnavailable));
         }
-        if self
-            .state
-            .vault_dirty
-            .try_lock()
-            .map(|dirty| dirty.has_pending())
-            .unwrap_or(true)
-        {
+        if self.state.vault_dirty.try_has_pending().unwrap_or(true) {
             return Err(refused(S::VaultDirty, Error::EditRecoveryUnavailable));
         }
         let root = self

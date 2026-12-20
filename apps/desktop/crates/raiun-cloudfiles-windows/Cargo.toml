@@ -16,6 +16,7 @@ raiun-core = { path = "../raiun-core" }
 raiun-cache = { path = "../raiun-cache" }
 raiun-opencloud = { path = "../raiun-opencloud" }
 getrandom = "0.4"
+ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
@@ -26,6 +27,9 @@ fs2 = "0.4"
 tempfile.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+hmac = "0.12"
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+raiun-sqlite-windows = { path = "../raiun-sqlite-windows", features = ["trusted-recovery-integration"] }
 raiun-vault = { path = "../raiun-vault" }
 raiun-control-windows = { path = "../raiun-control-windows" }
 

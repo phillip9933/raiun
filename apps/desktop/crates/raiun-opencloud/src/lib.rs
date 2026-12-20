@@ -16,7 +16,12 @@ mod operation_cancellation_tests;
 mod provider_credentials;
 mod recovery_stream;
 use provider_credentials::ProviderCredentialBinding;
-pub use recovery_stream::{RecoveryCreateParent, RecoveryCreateReadback, RecoveryStreamReadback};
+#[cfg(windows)]
+pub use recovery_stream::take_fresh_create_durations;
+pub use recovery_stream::{
+    FreshCreateChecks, RecoveryCreateParent, RecoveryCreateReadback, RecoveryStreamReadback,
+    cloud_error_http_status, last_recovery_create_phase, post_put_stat_retries,
+};
 pub mod avatar;
 pub mod guest_permissions;
 pub mod sharing_inventory;
@@ -83,6 +88,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 const MAX_GRAPH_BODY: usize = 8 * 1024 * 1024;
 const MAX_DAV_RESPONSE: u64 = 32 * 1024 * 1024;
+type EntryCheck<'a> = dyn Fn(&RemoteEntry) -> Result<(), CloudError> + 'a;
 type RootObserver<'a> = dyn Fn(&CloudSpace, &RemoteEntry) -> Result<(), CloudError> + 'a;
 const MAX_DAV_ENTRY: usize = 256 * 1024;
 const MAX_ERROR_BODY: usize = 16 * 1024;
@@ -1303,6 +1309,15 @@ impl OpenCloudClient {
         context: Option<RangeReadContext>,
     ) -> Result<(CloudSpace, Url), CloudError> {
         let spaces = self.discover_spaces(context, MAX_ENTRIES)?;
+        self.resolve_from_discovery(space, path, spaces)
+    }
+
+    fn resolve_from_discovery(
+        &self,
+        space: &str,
+        path: &str,
+        spaces: Vec<CloudSpace>,
+    ) -> Result<(CloudSpace, Url), CloudError> {
         let selected = spaces
             .into_iter()
             .find(|candidate| candidate.id == space)
@@ -1414,6 +1429,7 @@ impl OpenCloudClient {
             false,
             context,
             root_observer,
+            None,
         )?;
         let mut entry = None;
         let target_result = self.propfind(target_url, "0", logical_path, &mut |value| {
@@ -1520,6 +1536,7 @@ impl OpenCloudClient {
             include_self,
             context,
             None,
+            None,
         )
     }
 
@@ -1530,6 +1547,32 @@ impl OpenCloudClient {
         include_self: bool,
         context: Option<RangeReadContext>,
         root_observer: Option<&RootObserver<'_>>,
+        directory_chain: Option<&mut Vec<RemoteEntry>>,
+    ) -> Result<(RemoteEntry, RemoteEntry), CloudError> {
+        self.walk_ordinary_ancestors(
+            space,
+            logical_path,
+            include_self,
+            context,
+            root_observer,
+            directory_chain,
+            None,
+        )
+    }
+
+    // A provider may need to inspect the Space root (including an encryption
+    // marker) before the usual ordinary-directory checks. Always read it here,
+    // under this request context. Never accept a caller-supplied root entry.
+    #[allow(clippy::too_many_arguments)]
+    fn walk_ordinary_ancestors(
+        &self,
+        space: &CloudSpace,
+        logical_path: &str,
+        include_self: bool,
+        context: Option<RangeReadContext>,
+        root_observer: Option<&RootObserver<'_>>,
+        mut directory_chain: Option<&mut Vec<RemoteEntry>>,
+        qualify_root: Option<&EntryCheck<'_>>,
     ) -> Result<(RemoteEntry, RemoteEntry), CloudError> {
         validate_logical_path(logical_path)?;
         let parts: Vec<_> = logical_path
@@ -1562,30 +1605,44 @@ impl OpenCloudClient {
         let mut last_entry = None;
         for path in paths {
             let url = append_logical_path(&root_url, &path)?;
-            let mut found = None;
-            self.propfind_with_context(
-                &url,
-                "0",
-                &path,
-                &mut |entry| {
-                    if found.is_some() {
-                        return Err(invalid("vault ancestor check returned multiple entries"));
-                    }
-                    found = Some(entry);
-                    Ok(())
-                },
-                context,
-            )?;
-            let entry = found.ok_or_else(|| {
-                CloudError::new(
-                    ErrorKind::Unsupported,
-                    "could not confirm that the remote parent is ordinary content",
-                )
-            })?;
+            let entry = if path == "/" && qualify_root.is_some() && url == root_url {
+                let context =
+                    context.ok_or_else(|| invalid("missing root qualification context"))?;
+                self.stat_discovered_space_root_with_context(space, context)?
+            } else {
+                let mut found = None;
+                self.propfind_with_context(
+                    &url,
+                    "0",
+                    &path,
+                    &mut |entry| {
+                        if found.is_some() {
+                            return Err(invalid("vault ancestor check returned multiple entries"));
+                        }
+                        found = Some(entry);
+                        Ok(())
+                    },
+                    context,
+                )?;
+                found.ok_or_else(|| {
+                    CloudError::new(
+                        ErrorKind::Unsupported,
+                        "could not confirm that the remote parent is ordinary content",
+                    )
+                })?
+            };
             if entry.path.trim_end_matches('/') != path.trim_end_matches('/') {
                 return Err(invalid(
                     "vault ancestor check returned an item other than the requested path",
                 ));
+            }
+            if path == "/"
+                && let Some(qualify) = qualify_root
+            {
+                self.ensure_context_current(
+                    context.ok_or_else(|| invalid("missing root qualification context"))?,
+                )?;
+                qualify(&entry)?;
             }
             if entry.encrypted {
                 return Err(CloudError::new(
@@ -1614,6 +1671,9 @@ impl OpenCloudClient {
                 // Report the validated fresh root before a descendant request
                 // can fail Offline; callers must not fall back to an old root.
                 observer(space, &entry)?;
+            }
+            if let Some(chain) = directory_chain.as_deref_mut() {
+                chain.push(entry.clone());
             }
             last_entry = Some(entry);
         }
@@ -2478,6 +2538,56 @@ impl OpenCloudClient {
         self.stat_discovered_ordinary_observed_with_context(space, path, context, None)
     }
 
+    /// Return the fresh root from this same ordinary-ancestry lookup alongside
+    /// its entry. Both observations pass the original final context/security
+    /// checks; neither may be reused across calls, phases or mutations.
+    pub fn stat_discovered_ordinary_with_root_with_context(
+        &self,
+        space: &CloudSpace,
+        path: &str,
+        context: RangeReadContext,
+    ) -> Result<(RemoteEntry, RemoteEntry), CloudError> {
+        self.stat_discovered_ordinary_and_root_observed_with_context(space, path, context, None)
+    }
+
+    /// Read the ordinary directories from the discovered Space root through
+    /// `path`, in order, with one fresh DAV observation per directory.
+    /// The caller must still match every returned entry to its expected
+    /// identity and permissions within this capture.
+    pub fn stat_discovered_ordinary_directory_chain_with_context(
+        &self,
+        space: &CloudSpace,
+        path: &str,
+        context: RangeReadContext,
+    ) -> Result<Vec<RemoteEntry>, CloudError> {
+        let _guard = RangeContextGuard::enter(context);
+        let security = self.security_generation.load(Ordering::Acquire);
+        self.ensure_context_current(context)?;
+        self.ensure_security_current(security)?;
+        let result = (|| {
+            self.discovered_space_root_url(space, context)?;
+            if space.encrypted || is_vault_path(path) {
+                return Err(CloudError::new(
+                    ErrorKind::Unsupported,
+                    "encrypted directories are unavailable to ordinary DAV operations",
+                ));
+            }
+            let mut chain = Vec::new();
+            self.ordinary_ancestor_root_and_last_observed_with_context(
+                space,
+                path,
+                true,
+                Some(context),
+                None,
+                Some(&mut chain),
+            )?;
+            Ok(chain)
+        })();
+        self.ensure_context_current(context)?;
+        self.ensure_security_current(security)?;
+        result
+    }
+
     fn stat_discovered_ordinary_observed_with_context(
         &self,
         space: &CloudSpace,
@@ -2485,6 +2595,65 @@ impl OpenCloudClient {
         context: RangeReadContext,
         root_observer: Option<&RootObserver<'_>>,
     ) -> Result<RemoteEntry, CloudError> {
+        self.stat_discovered_ordinary_and_root_observed_with_context(
+            space,
+            path,
+            context,
+            root_observer,
+        )
+        .map(|(_, entry)| entry)
+    }
+
+    fn stat_discovered_ordinary_and_root_observed_with_context(
+        &self,
+        space: &CloudSpace,
+        path: &str,
+        context: RangeReadContext,
+        root_observer: Option<&RootObserver<'_>>,
+    ) -> Result<(RemoteEntry, RemoteEntry), CloudError> {
+        let (root, entry) = self.stat_discovered_ordinary_target_observed_with_context(
+            space,
+            path,
+            context,
+            root_observer,
+            None,
+            None,
+        )?;
+        Ok((
+            root,
+            entry.ok_or_else(|| invalid("expected a remote entry"))?,
+        ))
+    }
+
+    /// Inspect a freshly discovered route's root before any descendant.
+    /// The callback must accept the root before this call can return a parent.
+    pub fn stat_qualified_ordinary_parent_with_context(
+        &self,
+        space: &CloudSpace,
+        path: &str,
+        context: RangeReadContext,
+        qualify_root: &dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+    ) -> Result<RemoteEntry, CloudError> {
+        let (_, entry) = self.stat_discovered_ordinary_target_observed_with_context(
+            space,
+            path,
+            context,
+            None,
+            Some(qualify_root),
+            None,
+        )?;
+        entry.ok_or_else(|| invalid("expected an ordinary parent"))
+    }
+
+    fn stat_discovered_ordinary_target_observed_with_context(
+        &self,
+        space: &CloudSpace,
+        path: &str,
+        context: RangeReadContext,
+        root_observer: Option<&RootObserver<'_>>,
+        qualify_root: Option<&EntryCheck<'_>>,
+        check_parent: Option<&EntryCheck<'_>>,
+    ) -> Result<(RemoteEntry, Option<RemoteEntry>), CloudError> {
         let _guard = RangeContextGuard::enter(context);
         let security = self.security_generation.load(Ordering::Acquire);
         self.ensure_context_current(context)?;
@@ -2504,23 +2673,35 @@ impl OpenCloudClient {
                 ));
             }
             let url = append_logical_path(&root_url, path)?;
-            let (root, _) = self.ordinary_ancestor_root_and_last_observed_with_context(
+            let (root, parent) = self.walk_ordinary_ancestors(
                 space,
                 path,
                 false,
                 Some(context),
                 root_observer,
+                None,
+                qualify_root,
             )?;
             self.ensure_context_current(context)?;
             self.ensure_security_current(security)?;
+            if let Some(check_parent) = check_parent {
+                check_parent(&parent)?;
+            }
             // Exact root metadata was just read and fully validated by the
             // ordinary ancestor guard. Reuse it only inside this call; another
             // root-before/root-after invocation still performs its own DAV.
-            if path == "/" {
-                Ok(root)
+            let entry = if path == "/" {
+                Some(root.clone())
             } else {
-                self.stat_at_dav(&url, path)
-            }
+                match self.stat_at_dav(&url, path) {
+                    Ok(entry) => Some(entry),
+                    Err(error) if check_parent.is_some() && error.kind == ErrorKind::NotFound => {
+                        None
+                    }
+                    Err(error) => return Err(error),
+                }
+            };
+            Ok((root, entry))
         })();
         self.ensure_context_current(context)?;
         self.ensure_security_current(security)?;
@@ -2593,9 +2774,74 @@ impl OpenCloudClient {
             self.ensure_writable_target(&selected, &url, &path)?;
             url
         };
+        self.send_checked_mkcol(&url, context, is_cancelled)
+    }
+
+    /// A live nested folder gets one fresh write-admission walk. Validate
+    /// the exact route, root and caller-bound parent before asking for the
+    /// leaf. Only a missing leaf can proceed. Never accept a caller URL as
+    /// the authority for a mutation.
+    pub fn mkdir_fresh_nested_with_context(
+        &self,
+        qualified: &CloudSpace,
+        expected_root_id: &str,
+        relative_path: &str,
+        context: RangeReadContext,
+        check_parent: &dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+        is_cancelled: impl Fn() -> bool,
+    ) -> Result<DirectoryCreateResponse, CloudError> {
+        let _guard = RangeContextGuard::enter(context);
+        let security = self.security_generation.load(Ordering::Acquire);
+        self.ensure_context_current(context)?;
+        ensure_not_cancelled(&is_cancelled)?;
+        validate_recovery_root_input("/", expected_root_id)?;
+        let path = recovery_target_path("/", relative_path)?;
+        let (selected, url) = self.transfer_url(&qualified.id, &path)?;
+        if qualified.encrypted
+            || !qualified.writable
+            || !selected.writable
+            || selected.dav_url != qualified.dav_url
+            || selected.personal != qualified.personal
+        {
+            return Err(conflict("directory write route changed"));
+        }
+        self.ensure_security_current(security)?;
+        ensure_not_cancelled(&is_cancelled)?;
+        let existing = self.recovery_stat_discovered_directory_child_with_context(
+            &selected,
+            expected_root_id,
+            relative_path,
+            context,
+            &|parent| {
+                ensure_not_cancelled(&is_cancelled)?;
+                if parent.path.trim_end_matches('/') != logical_parent(&path).trim_end_matches('/')
+                    || !parent.directory
+                    || parent.encrypted
+                    || !parent.writable
+                    || parent.id.is_empty()
+                    || parent.id.chars().any(char::is_control)
+                {
+                    return Err(conflict("directory parent changed"));
+                }
+                check_parent(parent)
+            },
+        )?;
+        if existing.is_some() {
+            return Err(conflict("directory destination already exists"));
+        }
+        self.ensure_security_current(security)?;
+        self.send_checked_mkcol(&url, context, is_cancelled)
+    }
+
+    fn send_checked_mkcol(
+        &self,
+        url: &Url,
+        context: RangeReadContext,
+        is_cancelled: impl Fn() -> bool,
+    ) -> Result<DirectoryCreateResponse, CloudError> {
         self.ensure_context_current(context)?;
         let (request, token) =
-            self.request(Method::from_bytes(b"MKCOL").expect("static method"), &url)?;
+            self.request(Method::from_bytes(b"MKCOL").expect("static method"), url)?;
         ensure_not_cancelled(&is_cancelled)?;
         let response = match request.send() {
             Ok(response) => response,
@@ -2702,6 +2948,120 @@ impl OpenCloudClient {
             };
             validate_recovery_entry(&entry, &path)?;
             check_root()?;
+            Ok(entry)
+        })();
+        self.ensure_context_current(context)?;
+        self.ensure_security_current(security)?;
+        result
+    }
+
+    /// Check a nested ordinary directory's exact parent and target in one
+    /// fresh Space-root DAV walk. Only a missing target yields `None`.
+    /// Root-after still follows a successful target observation.
+    pub fn recovery_stat_discovered_directory_child_with_context(
+        &self,
+        space: &CloudSpace,
+        expected_root_id: &str,
+        relative_path: &str,
+        context: RangeReadContext,
+        check_parent: &dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+    ) -> Result<Option<RemoteEntry>, CloudError> {
+        self.recovery_stat_nested_child_checked(
+            space,
+            expected_root_id,
+            relative_path,
+            context,
+            &|_| Ok(()),
+            check_parent,
+        )
+    }
+
+    /// Qualify this walk's root before contacting any descendant. The callback
+    /// sees encryption markers and must reject them. The ordinary walk also
+    /// rejects them independently. No proof leaves this walk.
+    pub fn recovery_stat_nested_child_checked(
+        &self,
+        space: &CloudSpace,
+        expected_root_id: &str,
+        relative_path: &str,
+        context: RangeReadContext,
+        check_root: &dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+        check_parent: &dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+    ) -> Result<Option<RemoteEntry>, CloudError> {
+        self.recovery_stat_nested_child_with_route_refresh(
+            space,
+            expected_root_id,
+            relative_path,
+            context,
+            check_root,
+            check_parent,
+            None,
+        )
+    }
+
+    /// A provider can requalify the route after the child observation. The
+    /// original endpoint remains authoritative. Only an unchanged, canonical
+    /// route can use one fresh root-after response for both validations.
+    #[allow(clippy::too_many_arguments)]
+    pub fn recovery_stat_nested_child_with_route_refresh(
+        &self,
+        space: &CloudSpace,
+        expected_root_id: &str,
+        relative_path: &str,
+        context: RangeReadContext,
+        check_root: &dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+        check_parent: &dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+        refresh_route: Option<&dyn Fn() -> Result<CloudSpace, CloudError>>,
+    ) -> Result<Option<RemoteEntry>, CloudError> {
+        let _guard = RangeContextGuard::enter(context);
+        let security = self.security_generation.load(Ordering::Acquire);
+        self.ensure_context_current(context)?;
+        self.ensure_security_current(security)?;
+        let result = (|| {
+            validate_recovery_root_input("/", expected_root_id)?;
+            let path = recovery_target_path("/", relative_path)?;
+            if !path.trim_start_matches('/').contains('/') {
+                return Err(invalid("directory child lookup requires a nested parent"));
+            }
+            let (_, entry) = self.stat_discovered_ordinary_target_observed_with_context(
+                space,
+                &path,
+                context,
+                Some(&|_, root| {
+                    validate_recovery_root_with_stat("/", expected_root_id, || Ok(root.clone()))
+                }),
+                Some(check_root),
+                Some(check_parent),
+            )?;
+            if let Some(entry) = &entry {
+                validate_recovery_entry(entry, &path)?;
+                if let Some(refresh) = refresh_route {
+                    self.ensure_context_current(context)?;
+                    self.ensure_security_current(security)?;
+                    let current = refresh()?;
+                    self.ensure_context_current(context)?;
+                    self.ensure_security_current(security)?;
+                    let original_url = self.discovered_space_root_url(space, context)?;
+                    if current.id != space.id
+                        || current.personal != space.personal
+                        || !current.writable
+                        || current.encrypted
+                        || current.dav_url != space.dav_url
+                        || append_logical_path(&original_url, "/")? != original_url
+                    {
+                        return Err(conflict("nested child route changed during refresh"));
+                    }
+                    let root = self.stat_discovered_space_root_with_context(space, context)?;
+                    self.ensure_context_current(context)?;
+                    self.ensure_security_current(security)?;
+                    check_root(&root)?;
+                    validate_recovery_root_with_stat("/", expected_root_id, || Ok(root))?;
+                } else {
+                    validate_recovery_root_with_stat("/", expected_root_id, || {
+                        self.stat_discovered_ordinary_with_context(space, "/", context)
+                    })?;
+                }
+            }
             Ok(entry)
         })();
         self.ensure_context_current(context)?;
@@ -3239,6 +3599,169 @@ impl OpenCloudClient {
             ));
         }
         self.tagged_root_write_condition(selected, &root)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn scheduled_create_metadata(
+        &self,
+        space: &str,
+        path: &str,
+        expected_root: Option<&str>,
+        expected_parent: Option<&str>,
+        observe_target: bool,
+        is_current: &dyn Fn() -> bool,
+        provider: Option<&FreshCreateChecks<'_>>,
+        mut before_parent: impl FnMut() -> Result<(), CloudError>,
+    ) -> Result<OrdinaryCreateMetadata, CloudError> {
+        validate_logical_path(path)?;
+        if path == "/" || path.ends_with('/') || is_vault_path(path) {
+            return Err(CloudError::new(
+                ErrorKind::Unsupported,
+                "ordinary create path is invalid or encrypted",
+            ));
+        }
+        let parts: Vec<_> = path.split('/').filter(|part| !part.is_empty()).collect();
+        if parts.len() > MAX_VAULT_GUARD_DEPTH {
+            return Err(CloudError::new(
+                ErrorKind::Unsupported,
+                "remote path exceeds the vault metadata guard depth limit",
+            ));
+        }
+
+        let operation = self.operation_context()?;
+        let context = operation.context;
+        // The original range deadline and generation remain installed throughout.
+        // A later file must not hold refresh admission while waiting for an
+        // earlier writer that may itself need admission. Drop the range guard
+        // before the final permit, as in BoundedOperationContext.
+        let mut permit = Some(operation._permit);
+        let _range = operation._context;
+        let security = self.security_generation.load(Ordering::Acquire);
+        let mut enter_turn = || -> Result<(), CloudError> {
+            if provider.is_none() {
+                return before_parent();
+            }
+            drop(permit.take());
+            before_parent()?;
+            permit = Some(self.bounded_operation_admission.enter(context.deadline)?);
+            self.ensure_security_current(security)?;
+            self.ensure_context_current(context)
+        };
+        let check_current = || {
+            if !is_current() {
+                return Err(CloudError::new(
+                    ErrorKind::Conflict,
+                    "create context changed",
+                ));
+            }
+            self.ensure_context_current(context)
+        };
+        check_current()?;
+        // Both validators see this exact fresh response. Only the SDK
+        // selects the DAV endpoint. No caller-supplied route or cached proof.
+        let (selected, _) = if let Some(checks) = provider {
+            let spaces = self
+                .spaces_with_context_limited(context, checks.max_spaces)
+                .inspect_err(|error| (checks.reject)(error))?;
+            check_current()?;
+            (checks.check_spaces)(&spaces, context).inspect_err(|error| (checks.reject)(error))?;
+            check_current()?;
+            self.resolve_from_discovery(space, path, spaces)?
+        } else {
+            self.resolve_dav_with_context(space, path, Some(context))?
+        };
+        check_current()?;
+        if selected.encrypted {
+            return Err(CloudError::new(
+                ErrorKind::Unsupported,
+                "encrypted Spaces are unavailable to ordinary DAV operations",
+            ));
+        }
+        if !selected.writable {
+            return Err(CloudError::new(
+                ErrorKind::Forbidden,
+                "OpenCloud Space is read only",
+            ));
+        }
+        let root_url =
+            Url::parse(&selected.dav_url).map_err(|_| invalid("space DAV URL is invalid"))?;
+        if !same_origin(&self.server, &root_url)
+            || root_url.query().is_some()
+            || root_url.fragment().is_some()
+        {
+            return Err(invalid("Space DAV URL is outside the configured origin"));
+        }
+
+        // A direct child needs the write slot before observing the root.
+        // For deeper paths only discovery and the Space root may overlap.
+        // A preceding sibling PUT can change every directory below the root.
+        if parts.len() == 1 {
+            enter_turn()?;
+            check_current()?;
+        }
+        let canonical = append_logical_path(&root_url, "/")?;
+        let root = if let Some(checks) = provider {
+            let inspected = self
+                .stat_discovered_space_root_with_context(&selected, context)
+                .inspect_err(|error| (checks.reject)(error))?;
+            (checks.check_root)(&inspected).inspect_err(|error| (checks.reject)(error))?;
+            check_current()?;
+            if root_url == canonical {
+                inspected
+            } else {
+                self.stat_at_dav(&canonical, "/")?
+            }
+        } else {
+            self.stat_at_dav(&canonical, "/")?
+        };
+        check_current()?;
+        validate_ordinary_create_directory(&root, "/")?;
+        if expected_root.is_some_and(|expected| root.id != expected) {
+            return Err(conflict("Space root identity changed"));
+        }
+
+        let mut ancestors = Vec::with_capacity(parts.len().saturating_sub(1));
+        let mut logical_parent = String::new();
+        if parts.len() > 1 {
+            enter_turn()?;
+        }
+        for part in parts.iter().take(parts.len().saturating_sub(1)) {
+            check_current()?;
+            logical_parent.push('/');
+            logical_parent.push_str(part);
+            let ancestor = self.stat_at_dav(
+                &append_logical_path(&root_url, &logical_parent)?,
+                &logical_parent,
+            )?;
+            check_current()?;
+            validate_ordinary_create_directory(&ancestor, &logical_parent)?;
+            ancestors.push(ancestor);
+        }
+        let actual_parent_id = ancestors
+            .last()
+            .map(|entry| entry.id.as_str())
+            .unwrap_or(root.id.as_str());
+        if expected_parent.is_some_and(|expected| expected != actual_parent_id) {
+            return Err(conflict("create parent identity, revision or role changed"));
+        }
+
+        let target = if observe_target {
+            check_current()?;
+            match self.stat_at_dav(&append_logical_path(&root_url, path)?, path) {
+                Ok(entry) => Some(entry),
+                Err(error) if error.kind == ErrorKind::NotFound => None,
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
+        check_current()?;
+        Ok(OrdinaryCreateMetadata {
+            space: selected,
+            root,
+            ancestors,
+            target,
+        })
     }
 
     fn root_write_condition_after_observation(
@@ -4065,6 +4588,7 @@ impl OpenCloudClient {
                     false,
                     Some(post_context),
                     None,
+                    None,
                 )?;
                 if expected_root.is_some_and(|expected| root.id != expected)
                     || expected_parent.is_some_and(|expected| parent.id != expected)
@@ -4322,102 +4846,16 @@ impl CloudBackend for OpenCloudClient {
         observe_target: bool,
         is_current: &dyn Fn() -> bool,
     ) -> Result<OrdinaryCreateMetadata, CloudError> {
-        validate_logical_path(path)?;
-        if path == "/" || path.ends_with('/') || is_vault_path(path) {
-            return Err(CloudError::new(
-                ErrorKind::Unsupported,
-                "ordinary create path is invalid or encrypted",
-            ));
-        }
-        let parts: Vec<_> = path.split('/').filter(|part| !part.is_empty()).collect();
-        if parts.len() > MAX_VAULT_GUARD_DEPTH {
-            return Err(CloudError::new(
-                ErrorKind::Unsupported,
-                "remote path exceeds the vault metadata guard depth limit",
-            ));
-        }
-
-        let operation = self.operation_context()?;
-        let context = operation.context;
-        let check_current = || {
-            if !is_current() {
-                return Err(CloudError::new(
-                    ErrorKind::Conflict,
-                    "create context changed",
-                ));
-            }
-            self.ensure_context_current(context)
-        };
-        check_current()?;
-        let (selected, _) = self.resolve_dav_with_context(space, path, Some(context))?;
-        check_current()?;
-        if selected.encrypted {
-            return Err(CloudError::new(
-                ErrorKind::Unsupported,
-                "encrypted Spaces are unavailable to ordinary DAV operations",
-            ));
-        }
-        if !selected.writable {
-            return Err(CloudError::new(
-                ErrorKind::Forbidden,
-                "OpenCloud Space is read only",
-            ));
-        }
-        let root_url =
-            Url::parse(&selected.dav_url).map_err(|_| invalid("space DAV URL is invalid"))?;
-        if !same_origin(&self.server, &root_url)
-            || root_url.query().is_some()
-            || root_url.fragment().is_some()
-        {
-            return Err(invalid("Space DAV URL is outside the configured origin"));
-        }
-
-        let root = self.stat_at_dav(&append_logical_path(&root_url, "/")?, "/")?;
-        check_current()?;
-        validate_ordinary_create_directory(&root, "/")?;
-        if expected_root.is_some_and(|expected| root.id != expected) {
-            return Err(conflict("Space root identity changed"));
-        }
-
-        let mut ancestors = Vec::with_capacity(parts.len().saturating_sub(1));
-        let mut logical_parent = String::new();
-        for part in parts.iter().take(parts.len().saturating_sub(1)) {
-            check_current()?;
-            logical_parent.push('/');
-            logical_parent.push_str(part);
-            let ancestor = self.stat_at_dav(
-                &append_logical_path(&root_url, &logical_parent)?,
-                &logical_parent,
-            )?;
-            check_current()?;
-            validate_ordinary_create_directory(&ancestor, &logical_parent)?;
-            ancestors.push(ancestor);
-        }
-        let actual_parent_id = ancestors
-            .last()
-            .map(|entry| entry.id.as_str())
-            .unwrap_or(root.id.as_str());
-        if expected_parent.is_some_and(|expected| expected != actual_parent_id) {
-            return Err(conflict("ordinary create parent identity changed"));
-        }
-
-        let target = if observe_target {
-            check_current()?;
-            match self.stat_at_dav(&append_logical_path(&root_url, path)?, path) {
-                Ok(entry) => Some(entry),
-                Err(error) if error.kind == ErrorKind::NotFound => None,
-                Err(error) => return Err(error),
-            }
-        } else {
-            None
-        };
-        check_current()?;
-        Ok(OrdinaryCreateMetadata {
-            space: selected,
-            root,
-            ancestors,
-            target,
-        })
+        self.scheduled_create_metadata(
+            space,
+            path,
+            expected_root,
+            expected_parent,
+            observe_target,
+            is_current,
+            None,
+            || Ok(()),
+        )
     }
 
     fn directory_snapshot(
@@ -4458,6 +4896,7 @@ impl CloudBackend for OpenCloudClient {
                             true,
                             Some(context),
                             Some(observer),
+                            None,
                         )?;
                     if selected.id != space
                         || selected.encrypted
@@ -6070,11 +6509,10 @@ mod tests {
 
     #[test]
     fn app_token_basic_auth_covers_graph_dav_async_range_and_refuses_redirects() {
-        let dav =
-            crate::metadata_scope_tests::ROOT.replace("/dav/personal/", "/dav/spaces/synthetic/");
+        let dav = r#"<d:multistatus xmlns:d="DAV:"></d:multistatus>"#;
         let (server, worker) = fixture(vec![
             ("200 OK", r#"{"id":"synthetic-user"}"#.into()),
-            ("207 Multi-Status", dav),
+            ("207 Multi-Status", dav.into()),
             ("206 Partial Content", "part".into()),
             (
                 "302 Found\r\nLocation: http://127.0.0.1:1/never",

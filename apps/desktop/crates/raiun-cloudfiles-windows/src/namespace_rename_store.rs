@@ -15,10 +15,38 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashSet};
 use zeroize::Zeroizing;
 
+/// Private decoder selection only. AllImported authenticates retained
+/// metadata and NEVER creates a current provider/account/health context.
+#[derive(Clone, Copy)]
+pub(super) enum HistorySelection<'a> {
+    Current(&'a crate::ProviderScope, crate::ConfiguredRootIdentity),
+    #[cfg(windows)]
+    AllImported,
+}
+impl HistorySelection<'_> {
+    pub(super) fn selects(self, scope: &EditJournalScope) -> bool {
+        match self {
+            Self::Current(provider, physical) => {
+                scope.profile_id == provider.profile_id()
+                    && scope.server_origin == provider.server_origin()
+                    && scope.account_subject == provider.account_id()
+                    && scope.root_volume_serial == physical.volume_serial
+                    && scope.root_file_index == physical.file_index
+            }
+            #[cfg(windows)]
+            Self::AllImported => true,
+        }
+    }
+}
+
 pub(super) const ROOT: &str = "namespace-rename-v1";
 const DOMAIN: &[u8] = b"raiun/namespace-rename-store/v1\0";
 const MAX_SCOPES: usize = 256;
-const MAX_RECORDS: usize = 2000;
+/// Namespace records (renames, folder intents, file joins, deletes) across
+/// all scopes. Every record occupies at least one retained row, so the row
+/// limit the write path enforces bounds them; a fixed 2,000 made the history
+/// undecodable (every create refused) after ~2,000 files and folders.
+const MAX_RECORDS: usize = raiun_core::windows_recovery_policy::MAX_STATE_ENTRIES_LIMIT;
 const MAX_EVENTS: usize = 128;
 
 #[derive(Clone, Eq, PartialEq)]
@@ -48,7 +76,7 @@ struct Loaded {
 /// Authenticated metadata classification only; never native completion proof,
 /// publication custody or replay authority. Directory-create history is decoded
 /// separately; unsupported namespace formats stay unknown.
-#[derive(Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct NamespaceHistorySummary {
     pub(crate) records: usize,
     pub(crate) unresolved: usize,
@@ -206,6 +234,7 @@ fn history_summary_existing_inner(
         include_details,
         None,
         None,
+        None,
     )?;
     lock.verify()?;
     Ok(result)
@@ -235,7 +264,160 @@ pub(super) fn history_summary_for_fresh_create_space_existing_locked(
         false,
         Some(candidate_scope),
         candidate_target,
+        None,
     )
+}
+
+/// One complete original decoder pass to build immutable dependency facts.
+/// No index, partial vector, healthy flag or runtime authority escapes until
+/// all namespace formats and the final root proof have succeeded.
+#[allow(clippy::too_many_arguments)]
+#[cfg(windows)]
+pub(super) fn history_dependency_projection_existing_locked(
+    root: Arc<dyn Directory>,
+    protector: Arc<dyn EditRecordProtector>,
+    policy: StorePolicy,
+    provider: &crate::ProviderScope,
+    physical_root: crate::ConfiguredRootIdentity,
+    budget: &mut Budget,
+) -> Result<
+    (
+        NamespaceHistorySummary,
+        Vec<namespace_store::DirectoryDependency>,
+        Vec<namespace_file_store::FileDependency>,
+    ),
+    StoreError,
+> {
+    let mut directories = Vec::new();
+    let mut files = Vec::new();
+    let (summary, exemptions) = history_summary_existing_locked(
+        root,
+        protector,
+        policy,
+        provider,
+        physical_root,
+        budget,
+        false,
+        None,
+        None,
+        Some((&mut directories, &mut files)),
+    )?;
+    if !exemptions.is_empty() {
+        return Err(StoreError::CorruptEvidence);
+    }
+    Ok((summary, directories, files))
+}
+
+/// Source-only result of authenticating every saved namespace scope. It is
+/// not a per-provider pending summary and cannot authorize a current action.
+#[cfg(windows)]
+pub(super) struct ImportedNamespaceProjection {
+    pub(super) records: usize,
+    pub(super) file_dependencies: Vec<namespace_file_store::FileDependency>,
+}
+
+/// Global import integrity deliberately selects ALL sealed historical scopes,
+/// including retired profiles. The SAME original decoders, joins, name checks,
+/// unknown-format refusals and cumulative allowance remain in force. No live
+/// ProviderScope/account generation is synthesized from a stored catalog.
+#[cfg(windows)]
+pub(super) fn verify_imported_namespace_integrity_locked(
+    root: Arc<dyn Directory>,
+    protector: Arc<dyn EditRecordProtector>,
+    policy: StorePolicy,
+    budget: &mut Budget,
+) -> Result<ImportedNamespaceProjection, StoreError> {
+    root.verify()?;
+    let names = root.entries(budget.remaining_entries())?;
+    budget.entries(names.len())?;
+    let catalogs = validate_root_catalog_scope_union(&*root, &*protector, &names, budget)?;
+    let mut records = 0usize;
+    if names.iter().any(|name| name == ROOT) {
+        let rename = root.child(ROOT, false)?;
+        for scope in catalogs.rename {
+            let directory = rename.child(&scope_key(&scope)?, false)?;
+            let names = record_names(&*directory, budget)?;
+            let base = SnapshotStore::from_directory(
+                Arc::clone(&root),
+                scope.clone(),
+                Arc::clone(&protector),
+                policy,
+            )?;
+            let decoder = FileRenameStore { base };
+            let remaining = MAX_RECORDS
+                .checked_sub(records)
+                .ok_or(StoreError::ScanLimit)?;
+            let rows = decoder.load_records(&*directory, &scope, &names, budget, remaining)?;
+            records = records
+                .checked_add(rows.len())
+                .ok_or(StoreError::ScanLimit)?;
+            directory.verify()?;
+        }
+        rename.verify()?;
+    }
+    if names.iter().any(|name| name == namespace_store::ROOT) {
+        let directories = root.child(namespace_store::ROOT, false)?;
+        for scope in catalogs.directories {
+            let directory = directories.child(&scope_key(&scope)?, false)?;
+            let remaining = MAX_RECORDS
+                .checked_sub(records)
+                .ok_or(StoreError::ScanLimit)?;
+            let count = namespace_store::verify_imported_scope_integrity(
+                &*directory,
+                &*protector,
+                &scope,
+                budget,
+                remaining,
+            )?;
+            records = records.checked_add(count).ok_or(StoreError::ScanLimit)?;
+            directory.verify()?;
+        }
+        directories.verify()?;
+    }
+    let file_dependencies = if names.iter().any(|name| name == namespace_file_store::ROOT) {
+        let remaining = MAX_RECORDS
+            .checked_sub(records)
+            .ok_or(StoreError::ScanLimit)?;
+        let rows = namespace_file_store::imported_dependencies_existing_locked(
+            Arc::clone(&root),
+            Arc::clone(&protector),
+            policy,
+            budget,
+            remaining,
+        )?;
+        records = records
+            .checked_add(rows.len())
+            .ok_or(StoreError::ScanLimit)?;
+        rows
+    } else {
+        Vec::new()
+    };
+    if names
+        .iter()
+        .any(|name| name == namespace_file_delete_store::ROOT)
+    {
+        let deletes = root.child(namespace_file_delete_store::ROOT, false)?;
+        let remaining = MAX_RECORDS
+            .checked_sub(records)
+            .ok_or(StoreError::ScanLimit)?;
+        let count = namespace_file_delete_store::verify_imported_integrity_existing(
+            &*deletes,
+            &*protector,
+            &catalogs.delete,
+            budget,
+            remaining,
+        )?;
+        records = records.checked_add(count).ok_or(StoreError::ScanLimit)?;
+        deletes.verify()?;
+    }
+    if records > MAX_RECORDS {
+        return Err(StoreError::ScanLimit);
+    }
+    root.verify()?;
+    Ok(ImportedNamespaceProjection {
+        records,
+        file_dependencies,
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -249,7 +431,16 @@ fn history_summary_existing_locked(
     include_details: bool,
     candidate_scope: Option<&EditJournalScope>,
     candidate_target: Option<&crate::fresh_create_target::FreshCreateTarget>,
+    mut projections: Option<(
+        &mut Vec<namespace_store::DirectoryDependency>,
+        &mut Vec<namespace_file_store::FileDependency>,
+    )>,
 ) -> Result<(NamespaceHistorySummary, Vec<StreamedRecordKey>), StoreError> {
+    if projections.is_some()
+        && (include_details || candidate_scope.is_some() || candidate_target.is_some())
+    {
+        return Err(StoreError::Invalid);
+    }
     // Re-enumerate only after locking; charge both bounded observations to the
     // same allowance rather than resetting it per catalog or remote scope.
     let names = root.entries(budget.remaining_entries())?;
@@ -323,21 +514,9 @@ fn history_summary_existing_locked(
             // Borrowed metadata decoder only. The outer quota lock and this
             // same remaining budget cover both formats; no writer, admission,
             // body access or second independently observed snapshot is made.
-            let (records, unresolved, independent) = if let Some(candidate) = candidate_scope {
-                namespace_store::history_counts_for_fresh_create_existing(
-                    &*directory,
-                    &*protector,
-                    &scope,
-                    provider,
-                    physical_root,
-                    budget,
-                    remaining,
-                    candidate,
-                    candidate_target,
-                )?
-            } else if let Some(classifications) = classifications.as_mut() {
-                let (records, unresolved) =
-                    namespace_store::history_counts_existing_with_classifications(
+            let (records, unresolved, independent) =
+                if let Some((projected_directories, _)) = projections.as_mut() {
+                    let rows = namespace_store::history_dependencies_existing(
                         &*directory,
                         &*protector,
                         &scope,
@@ -345,21 +524,48 @@ fn history_summary_existing_locked(
                         physical_root,
                         budget,
                         remaining,
-                        Some(classifications),
                     )?;
-                (records, unresolved, 0)
-            } else {
-                let (records, unresolved) = namespace_store::history_counts_existing(
-                    &*directory,
-                    &*protector,
-                    &scope,
-                    provider,
-                    physical_root,
-                    budget,
-                    remaining,
-                )?;
-                (records, unresolved, 0)
-            };
+                    let unresolved = rows.iter().filter(|row| row.unresolved()).count();
+                    let records = rows.len();
+                    projected_directories.extend(rows);
+                    (records, unresolved, 0)
+                } else if let Some(candidate) = candidate_scope {
+                    namespace_store::history_counts_for_fresh_create_existing(
+                        &*directory,
+                        &*protector,
+                        &scope,
+                        provider,
+                        physical_root,
+                        budget,
+                        remaining,
+                        candidate,
+                        candidate_target,
+                    )?
+                } else if let Some(classifications) = classifications.as_mut() {
+                    let (records, unresolved) =
+                        namespace_store::history_counts_existing_with_classifications(
+                            &*directory,
+                            &*protector,
+                            &scope,
+                            provider,
+                            physical_root,
+                            budget,
+                            remaining,
+                            Some(classifications),
+                        )?;
+                    (records, unresolved, 0)
+                } else {
+                    let (records, unresolved) = namespace_store::history_counts_existing(
+                        &*directory,
+                        &*protector,
+                        &scope,
+                        provider,
+                        physical_root,
+                        budget,
+                        remaining,
+                    )?;
+                    (records, unresolved, 0)
+                };
             result.directory_records += records;
             result.directory_unresolved += unresolved;
             result.directory_fresh_create_additive += independent;
@@ -388,7 +594,22 @@ fn history_summary_existing_locked(
             )
             .ok_or(StoreError::ScanLimit)?;
         let (records, unresolved, acknowledged_join_gaps, classifications) =
-            if let Some(candidate) = candidate_scope {
+            if let Some((_, projected_files)) = projections.as_mut() {
+                let rows = namespace_file_store::history_dependencies_existing(
+                    Arc::clone(&root),
+                    Arc::clone(&protector),
+                    policy,
+                    provider,
+                    physical_root,
+                    budget,
+                    remaining,
+                )?;
+                let records = rows.len();
+                let unresolved = rows.iter().filter(|row| row.unresolved()).count();
+                let gaps = rows.iter().filter(|row| row.acknowledged_gap()).count();
+                projected_files.extend(rows);
+                (records, unresolved, gaps, Vec::new())
+            } else if let Some(candidate) = candidate_scope {
                 let (records, unresolved, gaps, keys) =
                     namespace_file_store::history_counts_for_fresh_create_space_existing(
                         Arc::clone(&root),
@@ -636,9 +857,12 @@ impl FileRenameStore {
     /// this result.
     pub fn discover_account_root(&self) -> Result<Vec<FileRenameHistory>, StoreError> {
         let mut policy = self.base.policy;
-        policy.max_entries = policy.max_entries.min(20_000);
-        policy.max_metadata_bytes_per_scan =
-            policy.max_metadata_bytes_per_scan.min(64 * 1024 * 1024);
+        policy.max_entries = policy
+            .max_entries
+            .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+        policy.max_metadata_bytes_per_scan = policy
+            .max_metadata_bytes_per_scan
+            .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING);
         policy.validate()?;
         let root_names = self.base.root.entries(policy.max_entries)?;
         if !root_names.iter().any(|name| name == V2_QUOTA_LOCK) {
@@ -1340,8 +1564,12 @@ fn account_root_matches(a: &EditJournalScope, b: &EditJournalScope) -> bool {
 
 fn scan_budget(policy: StorePolicy) -> Result<Budget, StoreError> {
     let mut policy = policy;
-    policy.max_entries = policy.max_entries.min(20_000);
-    policy.max_metadata_bytes_per_scan = policy.max_metadata_bytes_per_scan.min(64 * 1024 * 1024);
+    policy.max_entries = policy
+        .max_entries
+        .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+    policy.max_metadata_bytes_per_scan = policy
+        .max_metadata_bytes_per_scan
+        .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING);
     policy.validate()?;
     Ok(Budget::new(policy))
 }

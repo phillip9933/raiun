@@ -268,6 +268,7 @@ fn attention_name(attention: Option<NamespaceAttention>) -> &'static str {
         Some(NamespaceAttention::Conflict) => "conflict",
         Some(NamespaceAttention::Deferred) => "deferred",
         Some(NamespaceAttention::Uncertain) => "uncertain",
+        Some(NamespaceAttention::AbandonedBeforeDispatch) => "abandoned_before_dispatch",
     }
 }
 

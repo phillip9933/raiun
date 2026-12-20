@@ -329,6 +329,61 @@ impl FreshCreateTarget {
         }
         true
     }
+
+    #[cfg(windows)]
+    pub(crate) fn shares_held_snapshot_identity(
+        &self,
+        old_native: crate::LocalFileIdentity,
+    ) -> bool {
+        self.native_custody.as_ref().is_some_and(|current| {
+            old_native == current.leaf || current.parents.contains(&old_native)
+        })
+    }
+
+    /// An authenticated reservation contains native identity and spelling but
+    /// has no verified historical parent ID. Require distinct leaves even
+    /// when the parent spellings differ, because one parent could have moved.
+    #[cfg(windows)]
+    pub(crate) fn definitely_disjoint_from_held_snapshot(
+        &self,
+        relative: &str,
+        old_native: crate::LocalFileIdentity,
+    ) -> bool {
+        let Some(current) = &self.native_custody else {
+            return false;
+        };
+        if old_native.file_index == 0
+            || old_native.volume_serial != current.root.volume_serial
+            || self.shares_held_snapshot_identity(old_native)
+        {
+            return false;
+        }
+        held_snapshot_paths_are_disjoint(self.components.iter().map(String::as_str), relative)
+    }
+}
+
+/// Both paths must use unambiguous ASCII spelling. A distinct sibling proves
+/// neither path is an ancestor, and a distinct leaf also covers moved parents.
+#[cfg(windows)]
+pub(crate) fn held_snapshot_paths_are_disjoint<'a>(
+    current: impl Iterator<Item = &'a str> + Clone,
+    held: &str,
+) -> bool {
+    if held.len() > 32768 {
+        return false;
+    }
+    let old = held.split('/');
+    let (Some(current_leaf), Some(held_leaf)) = (current.clone().last(), old.clone().last()) else {
+        return false;
+    };
+    !current_leaf.eq_ignore_ascii_case(held_leaf)
+        && current.clone().count() <= 256
+        && old.clone().count() <= 256
+        && current.clone().all(unambiguous_ascii_component)
+        && old.clone().all(unambiguous_ascii_component)
+        && current
+            .zip(old)
+            .any(|(current, held)| !current.eq_ignore_ascii_case(held))
 }
 
 fn checked_remote_id(value: &str) -> bool {

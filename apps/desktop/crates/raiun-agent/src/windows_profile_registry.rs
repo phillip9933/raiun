@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 const DEFAULT_ID: &str = "default";
 const REGISTRY_VERSION: u32 = 1;
+// Published only after a verified recovery-store cutover. Older brokers reject
+// this version before constructing any runtime, including an empty account list.
+const PACKED_RECOVERY_REGISTRY_VERSION: u32 = 2;
+const SQLITE_RECOVERY_REGISTRY_VERSION: u32 = 3;
 const MAX_REGISTRY_BYTES: usize = 1_048_576;
 const MAX_PROFILES: usize = 16;
 const MAX_LABEL_BYTES: usize = 256;
@@ -272,6 +276,306 @@ pub struct Registry {
     selected: Option<String>,
     #[serde(deserialize_with = "unique_profiles")]
     profiles: BTreeMap<String, ProfileRecord>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recovery_journal: Option<RecoveryJournalState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sqlite_recovery_selection: Option<[u8; 32]>,
+}
+
+/// Private, non-secret registry metadata, not a native or migration capability.
+/// Only the DPAPI-sealed head plus actual storage readback can witness a commit.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct RecoveryJournalState {
+    original_state_volume: u32,
+    original_state_file: u64,
+    storage_scope_digest: [u8; 32],
+    owner_context_digest: [u8; 32],
+    head: Vec<u8>,
+    sealed_head: Vec<u8>,
+    source_commitment: [u8; 32],
+    imported_commitment: Option<[u8; 32]>,
+    /// Offline compaction in progress (inert while compaction is disabled).
+    /// Absent, and never serialized, for every ordinary Live/Importing state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    compaction: Option<PendingCompaction>,
+    /// Provenance of the store this one was compacted from (identity-bound
+    /// relocation of the retired directories later; never delete authority).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    compacted_from: Option<raiun_cloudfiles_windows::RecoveryCompactionSummary>,
+}
+
+/// Plaintext marker mirror plus its DPAPI-sealed copy; the broker opens the
+/// sealed copy and requires byte-equal fields before trusting the phase.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PendingCompaction {
+    marker: raiun_cloudfiles_windows::RecoveryCompactionMarker,
+    sealed_marker: Vec<u8>,
+}
+
+impl PendingCompaction {
+    pub(crate) fn marker(&self) -> &raiun_cloudfiles_windows::RecoveryCompactionMarker {
+        &self.marker
+    }
+    pub(crate) fn sealed_marker(&self) -> &[u8] {
+        &self.sealed_marker
+    }
+}
+
+impl RecoveryJournalState {
+    pub(crate) fn compaction(&self) -> Option<&PendingCompaction> {
+        self.compaction.as_ref()
+    }
+
+    pub(crate) fn compacted_from(
+        &self,
+    ) -> Option<&raiun_cloudfiles_windows::RecoveryCompactionSummary> {
+        self.compacted_from.as_ref()
+    }
+
+    /// Same state without any compaction marker (transition comparisons).
+    fn without_compaction(&self) -> Self {
+        let mut plain = self.clone();
+        plain.compaction = None;
+        plain
+    }
+
+    /// Exact Live state -> Pending(Exported). The marker must name THIS head
+    /// (digest, store id) and source commitment.
+    pub(crate) fn with_compaction_begun(
+        &self,
+        marker: raiun_cloudfiles_windows::RecoveryCompactionMarker,
+        sealed_marker: Vec<u8>,
+    ) -> Result<Self, String> {
+        self.validate()?;
+        if !self.is_live()
+            || self.compaction.is_some()
+            || marker.phase != raiun_cloudfiles_windows::RecoveryCompactionPhase::Exported
+            || marker.reverting
+        {
+            return Err("Recovery compaction cannot begin from this state".into());
+        }
+        let mut next = self.clone();
+        next.compaction = Some(PendingCompaction {
+            marker,
+            sealed_marker,
+        });
+        next.validate()?;
+        Ok(next)
+    }
+
+    /// Pending(p) -> Pending(p+1), identical marker otherwise (write-ahead).
+    pub(crate) fn with_compaction_advanced(
+        &self,
+        marker: raiun_cloudfiles_windows::RecoveryCompactionMarker,
+        sealed_marker: Vec<u8>,
+    ) -> Result<Self, String> {
+        self.validate()?;
+        let current = self
+            .compaction
+            .as_ref()
+            .ok_or("Recovery compaction is not pending")?;
+        if !current.marker.is_advance_to(&marker) && !current.marker.is_revert_to(&marker) {
+            return Err("Recovery compaction phase transition is invalid".into());
+        }
+        let mut next = self.clone();
+        next.compaction = Some(PendingCompaction {
+            marker,
+            sealed_marker,
+        });
+        next.validate()?;
+        Ok(next)
+    }
+
+    /// Pending(Exported, before any move) -> the exact original Live state.
+    pub(crate) fn with_compaction_aborted(&self) -> Result<Self, String> {
+        self.validate()?;
+        match &self.compaction {
+            Some(pending)
+                if pending.marker.phase
+                    == raiun_cloudfiles_windows::RecoveryCompactionPhase::Exported => {}
+            _ => return Err("Recovery compaction can no longer be aborted".into()),
+        }
+        let next = self.without_compaction();
+        next.validate()?;
+        Ok(next)
+    }
+
+    /// Pending(ObserveVerified) -> a NEW store's initial Importing state whose
+    /// planned source is exactly the marker's staged roster.
+    pub(crate) fn importing_after_compaction(
+        &self,
+        head: Vec<u8>,
+        sealed_head: Vec<u8>,
+        source_commitment: [u8; 32],
+    ) -> Result<Self, String> {
+        self.validate()?;
+        let pending = self
+            .compaction
+            .as_ref()
+            .ok_or("Recovery compaction is not pending")?;
+        if pending.marker.phase
+            != raiun_cloudfiles_windows::RecoveryCompactionPhase::ObserveVerified
+            || pending.marker.reverting
+            || source_commitment != pending.marker.staged_roster
+        {
+            return Err("Recovery compaction is not ready to import".into());
+        }
+        let mut next = Self::importing(
+            self.original_state_volume,
+            self.original_state_file,
+            self.storage_scope_digest,
+            self.owner_context_digest,
+            head,
+            sealed_head,
+            source_commitment,
+        )?;
+        next.compacted_from = Some(pending.marker.summary());
+        next.validate()?;
+        Ok(next)
+    }
+    /// A candidate only. None of these observations grants activation until
+    /// the broker verifies the complete import and protected readback.
+    pub(crate) fn importing(
+        original_state_volume: u32,
+        original_state_file: u64,
+        storage_scope_digest: [u8; 32],
+        owner_context_digest: [u8; 32],
+        head: Vec<u8>,
+        sealed_head: Vec<u8>,
+        source_commitment: [u8; 32],
+    ) -> Result<Self, String> {
+        let next = Self {
+            original_state_volume,
+            original_state_file,
+            storage_scope_digest,
+            owner_context_digest,
+            head,
+            sealed_head,
+            source_commitment,
+            imported_commitment: None,
+            compaction: None,
+            compacted_from: None,
+        };
+        next.validate()?;
+        if next.sequence() != 0 {
+            return Err("Recovery import must start at the initial journal head".into());
+        }
+        Ok(next)
+    }
+
+    pub(crate) fn with_next_head(
+        &self,
+        head: Vec<u8>,
+        sealed_head: Vec<u8>,
+    ) -> Result<Self, String> {
+        self.validate()?;
+        let mut next = self.clone();
+        next.head = head;
+        next.sealed_head = sealed_head;
+        next.validate()?;
+        if next.head[8..36] != self.head[8..36]
+            || self.sequence().checked_add(1) != Some(next.sequence())
+            || next.length() <= self.length()
+            || next.head[44..76] == self.head[44..76]
+        {
+            return Err("Recovery journal head changed ownership or sequence".into());
+        }
+        Ok(next)
+    }
+
+    pub(crate) fn with_import_verified(&self, commitment: [u8; 32]) -> Result<Self, String> {
+        self.validate()?;
+        if self.imported_commitment.is_some() || commitment != self.source_commitment {
+            return Err("Recovery import commitment does not match".into());
+        }
+        let mut next = self.clone();
+        next.imported_commitment = Some(commitment);
+        next.validate()?;
+        Ok(next)
+    }
+
+    pub(crate) fn is_live(&self) -> bool {
+        self.imported_commitment == Some(self.source_commitment)
+    }
+
+    pub(crate) fn head(&self) -> &[u8] {
+        &self.head
+    }
+
+    pub(crate) fn sealed_head(&self) -> &[u8] {
+        &self.sealed_head
+    }
+
+    pub(crate) fn original_state(&self) -> (u32, u64) {
+        (self.original_state_volume, self.original_state_file)
+    }
+
+    pub(crate) fn owner_context_digest(&self) -> [u8; 32] {
+        self.owner_context_digest
+    }
+
+    pub(crate) fn storage_scope_digest(&self) -> [u8; 32] {
+        self.storage_scope_digest
+    }
+
+    pub(crate) fn source_commitment(&self) -> [u8; 32] {
+        self.source_commitment
+    }
+
+    fn sequence(&self) -> u64 {
+        u64::from_le_bytes(
+            self.head[36..44]
+                .try_into()
+                .expect("validated journal head"),
+        )
+    }
+
+    fn length(&self) -> u64 {
+        u64::from_le_bytes(
+            self.head[76..84]
+                .try_into()
+                .expect("validated journal head"),
+        )
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.original_state_file == 0
+            || self.storage_scope_digest == [0; 32]
+            || self.owner_context_digest == [0; 32]
+            || self.source_commitment == [0; 32]
+            || self.head.len() != 84
+            || self.sealed_head.is_empty()
+            || self.sealed_head.len() > 4096
+            || &self.head[..8] != b"RJ3HEAD\0"
+            || self.head[12..20] == [0; 8]
+            || self.head[20..36] == [0; 16]
+            || self.head[44..76] == [0; 32]
+            || self.length() < 109
+            || self.length() > i64::MAX as u64
+            || self
+                .imported_commitment
+                .is_some_and(|value| value != self.source_commitment)
+        {
+            return Err("Protected recovery journal witness is invalid".into());
+        }
+        // A pending compaction exists only on a Live state and names exactly
+        // its head (digest, store id) and source commitment.
+        if let Some(pending) = &self.compaction
+            && (pending.marker.validate().is_err()
+                || pending.sealed_marker.is_empty()
+                || pending.sealed_marker.len() > 4096
+                || !self.is_live()
+                || pending.marker.old_head != self.head
+                || pending.marker.old_head_digest[..] != self.head[44..76]
+                || pending.marker.old_store_id[..] != self.head[20..36]
+                || pending.marker.old_source_commitment != self.source_commitment)
+        {
+            return Err("Protected recovery compaction marker is invalid".into());
+        }
+        Ok(())
+    }
 }
 
 // Unlike serde's default map decoding, reject duplicate profile IDs instead of
@@ -301,6 +605,51 @@ fn unique_profiles<'de, D: serde::Deserializer<'de>>(
     }
     d.deserialize_map(Visitor)
 }
+/// The marker-gated compaction transitions (see RecoveryCompactionPhase).
+/// The broker additionally authenticates the exact head, the sealed marker
+/// and every bound native identity before proposing any of these.
+fn compaction_transition(old: &RecoveryJournalState, next: &RecoveryJournalState) -> bool {
+    use raiun_cloudfiles_windows::RecoveryCompactionPhase as Phase;
+    if !raiun_cloudfiles_windows::RECOVERY_COMPACTION_ENABLED
+        || old.original_state() != next.original_state()
+        || old.storage_scope_digest != next.storage_scope_digest
+        || old.owner_context_digest != next.owner_context_digest
+    {
+        return false;
+    }
+    match (&old.compaction, &next.compaction) {
+        // Begin: exact Live state gains a marker at Exported.
+        (None, Some(new)) => {
+            old.is_live()
+                && new.marker.phase == Phase::Exported
+                && !new.marker.reverting
+                && next.without_compaction() == *old
+        }
+        // Write-ahead step, marker otherwise identical: ONE forward phase,
+        // or ONE reverse step (enter reverse at the same phase, then p -> p-1).
+        // Reverse never returns to forward (`advanced` refuses reverting).
+        (Some(cur), Some(new)) => {
+            (cur.marker.is_advance_to(&new.marker) || cur.marker.is_revert_to(&new.marker))
+                && next.without_compaction() == old.without_compaction()
+        }
+        (Some(cur), None) => {
+            // Abort before any move: restore exactly the original Live state.
+            (cur.marker.phase == Phase::Exported && *next == old.without_compaction())
+                // Import: a DIFFERENT store's initial Importing state whose
+                // planned source is the staged roster, carrying the summary.
+                || (cur.marker.phase == Phase::ObserveVerified
+                    && !cur.marker.reverting
+                    && next.sequence() == 0
+                    && !next.is_live()
+                    && next.source_commitment == cur.marker.staged_roster
+                    && next.head[8..20] != old.head[8..20]
+                    && next.head[20..36] != old.head[20..36]
+                    && next.compacted_from.as_ref() == Some(&cur.marker.summary()))
+        }
+        (None, None) => false,
+    }
+}
+
 impl Registry {
     /// None means the caller established that the registry is absent, not unreadable.
     /// The caller must durably publish this default before starting runtimes.
@@ -319,10 +668,30 @@ impl Registry {
                         vault_reservations: Vec::new(),
                     },
                 )]),
+                recovery_journal: None,
+                sqlite_recovery_selection: None,
             });
         };
         if bytes.len() > MAX_REGISTRY_BYTES {
             return Err("Profiles registry exceeds size limit".into());
+        }
+        // Strict parity: before compaction these keys were unknown fields and
+        // refused; `default` would read an explicit null as absent. A present
+        // key must carry a value.
+        let raw: serde_json::Value =
+            serde_json::from_slice(bytes).map_err(|_| "Profiles registry is invalid")?;
+        if raw
+            .get("sqlite_recovery_selection")
+            .is_some_and(serde_json::Value::is_null)
+        {
+            return Err("Profiles registry is invalid".into());
+        }
+        if let Some(journal) = raw.get("recovery_journal").and_then(|v| v.as_object())
+            && ["compaction", "compacted_from"]
+                .iter()
+                .any(|key| journal.get(*key).is_some_and(serde_json::Value::is_null))
+        {
+            return Err("Profiles registry is invalid".into());
         }
         let registry: Self =
             serde_json::from_slice(bytes).map_err(|_| "Profiles registry is invalid")?;
@@ -331,6 +700,108 @@ impl Registry {
     }
     pub fn selected(&self) -> Option<&str> {
         self.selected.as_deref()
+    }
+    pub(crate) fn requires_packed_recovery(&self) -> bool {
+        self.version == PACKED_RECOVERY_REGISTRY_VERSION
+    }
+    pub(crate) fn recovery_journal(&self) -> Option<&RecoveryJournalState> {
+        self.recovery_journal.as_ref()
+    }
+    pub(crate) fn sqlite_recovery_selection(&self) -> Option<[u8; 32]> {
+        self.sqlite_recovery_selection
+    }
+
+    /// Preserve the original packed witness exactly. Previous binaries refuse
+    /// this registry version even when every original packed byte is retained.
+    pub(crate) fn with_sqlite_recovery_selection(
+        &self,
+        original_head: &[u8],
+        commitment: [u8; 32],
+    ) -> Result<Self, String> {
+        validate_registry(self)?;
+        if !self.requires_packed_recovery()
+            || commitment == [0; 32]
+            || !self.recovery_journal.as_ref().is_some_and(|state| {
+                state.is_live()
+                    && state.compaction.is_none()
+                    && state.head.as_slice() == original_head
+            })
+        {
+            return Err(
+                "The original packed recovery witness changed before the SQLite switch".into(),
+            );
+        }
+        let mut next = self.clone();
+        next.version = SQLITE_RECOVERY_REGISTRY_VERSION;
+        next.sqlite_recovery_selection = Some(commitment);
+        next.encode()?;
+        Ok(next)
+    }
+
+    /// Prepare the original registry shape for a new, empty recovery journal.
+    /// The stopped caller must prove old storage absence before publication.
+    pub(crate) fn without_removed_recovery(&self) -> Result<Self, String> {
+        validate_registry(self)?;
+        if self.sqlite_recovery_selection.is_none() {
+            return Err("The previous SQLite recovery selection is missing".into());
+        }
+        let mut next = self.clone();
+        next.version = REGISTRY_VERSION;
+        next.recovery_journal = None;
+        next.sqlite_recovery_selection = None;
+        validate_registry(&next)?;
+        Ok(next)
+    }
+
+    /// Exact CAS on the protected witness. Unpublished candidate only; the
+    /// broker owns journal sync, protected persistence and matching readback.
+    pub(crate) fn with_recovery_journal(
+        &self,
+        expected: Option<&RecoveryJournalState>,
+        next_state: RecoveryJournalState,
+    ) -> Result<Self, String> {
+        validate_registry(self)?;
+        if self.sqlite_recovery_selection.is_some() {
+            return Err(
+                "The original packed recovery witness is preserved by the SQLite switch".into(),
+            );
+        }
+        next_state.validate()?;
+        if self.recovery_journal.as_ref() != expected {
+            return Err("Recovery journal witness changed before publication".into());
+        }
+        match expected {
+            None if !self.requires_packed_recovery()
+                && next_state.sequence() == 0
+                && !next_state.is_live()
+                && next_state.compaction.is_none()
+                && next_state.compacted_from.is_none() => {}
+            // Ordinary transitions, unchanged for every state without a
+            // compaction marker (both new fields absent and equal).
+            Some(old)
+                if old.compaction.is_none()
+                    && next_state.compaction.is_none()
+                    && old.compacted_from == next_state.compacted_from
+                    && old.original_state() == next_state.original_state()
+                    && old.storage_scope_digest == next_state.storage_scope_digest
+                    && old.owner_context_digest == next_state.owner_context_digest
+                    && old.source_commitment == next_state.source_commitment
+                    && old.head[8..36] == next_state.head[8..36]
+                    && ((old.sequence().checked_add(1) == Some(next_state.sequence())
+                        && next_state.length() > old.length()
+                        && old.head[44..76] != next_state.head[44..76]
+                        && old.imported_commitment == next_state.imported_commitment)
+                        || (old.head == next_state.head
+                            && !old.is_live()
+                            && next_state.is_live())) => {}
+            Some(old) if compaction_transition(old, &next_state) => {}
+            _ => return Err("Recovery journal witness transition is invalid".into()),
+        }
+        let mut next = self.clone();
+        next.version = PACKED_RECOVERY_REGISTRY_VERSION;
+        next.recovery_journal = Some(next_state);
+        next.encode()?;
+        Ok(next)
     }
     pub fn profiles(&self) -> &BTreeMap<String, ProfileRecord> {
         &self.profiles
@@ -537,8 +1008,25 @@ impl Registry {
     }
 }
 fn validate_registry(registry: &Registry) -> Result<(), String> {
-    if registry.version != REGISTRY_VERSION {
+    if !matches!(
+        registry.version,
+        REGISTRY_VERSION | PACKED_RECOVERY_REGISTRY_VERSION | SQLITE_RECOVERY_REGISTRY_VERSION
+    ) {
         return Err("Unsupported profiles registry version".into());
+    }
+    match (
+        registry.version,
+        &registry.recovery_journal,
+        registry.sqlite_recovery_selection,
+    ) {
+        (REGISTRY_VERSION, None, None) => {}
+        (PACKED_RECOVERY_REGISTRY_VERSION, Some(state), None) => state.validate()?,
+        (SQLITE_RECOVERY_REGISTRY_VERSION, Some(state), Some(commitment))
+            if commitment != [0; 32] && state.is_live() && state.compaction.is_none() =>
+        {
+            state.validate()?;
+        }
+        _ => return Err("Profiles registry recovery format is incomplete".into()),
     }
     if registry.profiles.is_empty() || registry.profiles.len() > MAX_PROFILES {
         return Err("Profiles registry has an invalid profile count".into());

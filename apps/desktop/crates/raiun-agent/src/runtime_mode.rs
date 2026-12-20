@@ -96,6 +96,8 @@ mod tests {
             "pair_add",
             "space_sync_now",
             "windows_recovery_save_copy",
+            "windows_recovery_finish_verified_create",
+            "windows_recovery_list_verified_creates",
             "windows_vault_capture_recovery_list",
             "windows_vault_capture_save_copy",
             "vault_upload_capture",

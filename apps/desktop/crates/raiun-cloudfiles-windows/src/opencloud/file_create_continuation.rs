@@ -4,6 +4,175 @@ use super::*;
 use crate::streamed_store::namespace_file_store::StoredFileJoin;
 use crate::{InitialEditReceipt, PreparedEditRecovery, VerifiedEditReadback};
 
+#[cfg(windows)]
+pub(crate) struct HistoricalCreateAdmission {
+    admission: Admission,
+    report: NamespaceDestinationReport,
+    digest: [u8; 32],
+    path: String,
+}
+
+/// A new full read of the original revision, bound to the current admission.
+/// Only this read-only path can issue the historical publication capability.
+#[cfg(windows)]
+pub(crate) struct HistoricalCreateReadback<'a>(&'a HistoricalCreateAdmission);
+
+#[cfg(windows)]
+impl HistoricalCreateAdmission {
+    pub(crate) fn new(
+        backend: &Arc<OpenCloudPlaceholderBackend>,
+        admission: Admission,
+        original: &VerifiedFileJoin,
+    ) -> Result<Self, BackendError> {
+        admission.check(backend)?;
+        let intent = original.record().intent();
+        intent.validate().map_err(|_| BackendError::Unavailable)?;
+        let NamespaceOperation::CreateFile {
+            destination,
+            content,
+        } = &intent.operation
+        else {
+            return Err(BackendError::Unavailable);
+        };
+        let report = original.remote_report().ok_or(BackendError::Unavailable)?;
+        let path = admission.child_path(&destination.name)?;
+        let binding = original.manifest().binding();
+        let digest = *original.manifest().content_sha256();
+        let digest_hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        if report.destination != *destination
+            || report.content.as_ref() != Some(content)
+            || destination.parent.scope != admission.parent.scope
+            || destination.parent.local_components != admission.parent_components
+            || destination.parent.remote.resource_id != admission.parent.remote.resource_id
+            || !valid_remote_id(&report.remote.resource_id)
+            || report.remote.resource_id == admission.parent.remote.resource_id
+            || report.remote.resource_id == admission.parent.scope.root_resource_id
+            || !namespace::strong(&report.remote.etag)
+            || report.remote.byte_len != content.byte_len
+            || binding.scope != admission.parent.scope
+            || binding.generation != intent.record_generation
+            || binding.local_file != destination.local_file
+            || binding.remote.is_some()
+            || binding.relative_path != path.trim_start_matches('/')
+            || binding.content_len != content.byte_len
+            || digest_hex != content.sha256
+        {
+            return Err(BackendError::Unavailable);
+        }
+        Ok(Self {
+            admission,
+            report: report.clone(),
+            digest,
+            path,
+        })
+    }
+
+    pub(crate) fn identity(&self) -> [u8; 16] {
+        let scope = &self.admission.parent.scope;
+        *binding_identity(
+            &self.admission.catalog_scope,
+            "file",
+            &[
+                &scope.space_id,
+                &scope.root_resource_id,
+                &self.path,
+                &self.report.remote.resource_id,
+            ],
+        )
+        .as_bytes()
+    }
+
+    pub(crate) fn check(
+        &self,
+        backend: &Arc<OpenCloudPlaceholderBackend>,
+    ) -> Result<(), BackendError> {
+        self.admission.check(backend)
+    }
+
+    fn exact_child(&self, entry: &raiun_core::backend::RemoteEntry) -> bool {
+        entry.path == self.path
+            && entry.id == self.report.remote.resource_id
+            && entry.etag == self.report.remote.etag
+            && entry.size == self.report.remote.byte_len
+            && !entry.directory
+            && !entry.encrypted
+            && entry.writable
+    }
+
+    pub(crate) fn verify_remote(
+        &self,
+        backend: &Arc<OpenCloudPlaceholderBackend>,
+    ) -> Result<HistoricalCreateReadback<'_>, BackendError> {
+        let admission = &self.admission;
+        let scope = &admission.parent.scope;
+        let check_child = || {
+            admission.qualify_target(backend)?;
+            let metadata = admission.job.cancellation().bounded_request();
+            let child = backend
+                .client
+                .stat_with_context(
+                    &scope.space_id,
+                    &self.path,
+                    RangeReadContext {
+                        deadline: metadata.deadline(),
+                        token_generation: admission.auth.token_generation,
+                    },
+                )
+                .map_err(|error| backend.reject_cached_cloud_error(error))?;
+            admission.check(backend)?;
+            self.exact_child(&child)
+                .then_some(())
+                .ok_or(BackendError::Unavailable)
+        };
+        check_child()?;
+        let parent = raiun_opencloud::RecoveryCreateParent {
+            path: &admission.parent.path,
+            resource_id: &admission.parent.remote.resource_id,
+            etag: &admission.parent.remote.etag,
+        };
+        let job = admission.job.clone();
+        let proof = backend
+            .client
+            .recovery_check_created_copy_with_parent_cancellable_with_context(
+                &scope.space_id,
+                "/",
+                &scope.root_resource_id,
+                self.path.trim_start_matches('/'),
+                &parent,
+                Some(&self.report.remote.resource_id),
+                self.report.remote.byte_len,
+                self.digest,
+                RangeReadContext {
+                    deadline: job.deadline(),
+                    token_generation: admission.auth.token_generation,
+                },
+                Arc::new(move || job.is_stopped()),
+            )
+            .map_err(|error| backend.reject_cached_cloud_error(error))?;
+        if !self.exact_child(&proof.entry)
+            || proof.bytes != self.report.remote.byte_len
+            || proof.sha256 != self.digest
+        {
+            return Err(BackendError::Unavailable);
+        }
+        check_child()?;
+        Ok(HistoricalCreateReadback(self))
+    }
+}
+
+#[cfg(windows)]
+impl HistoricalCreateReadback<'_> {
+    pub(crate) fn publish_and_complete<T>(
+        self,
+        backend: &Arc<OpenCloudPlaceholderBackend>,
+        complete: impl FnOnce(&[u8; 16]) -> Result<T, crate::Error>,
+    ) -> Result<T, crate::Error> {
+        self.0
+            .admission
+            .publish_verified_binding(backend, &self.0.report, complete)
+    }
+}
+
 pub(crate) struct ContinuationAdmission {
     admission: Admission,
     original: StoredFileJoin,
@@ -313,7 +482,9 @@ impl ContinuationAdmission {
             .map_err(|_| unavailable())?;
         self.check_proof(backend, proof)
             .map_err(|_| unavailable())?;
-        let mut state = backend.state.try_lock().map_err(|_| unavailable())?;
+        let mut state =
+            super::namespace::lock_state_bounded(&backend.state, self.admission.job.cancellation())
+                .ok_or_else(unavailable)?;
         let composite = composite_root_identity(
             &backend.scope,
             self.admission.catalog_scope.personal_space_id(),

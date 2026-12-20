@@ -11,6 +11,29 @@ pub(crate) struct Observation {
     pub components: Vec<String>,
     sequence: u64,
 }
+/// The owner and completion workers can check the same clean state
+/// concurrently. All mutations and retained vault observations still take
+/// the exclusive lock. Never infer a clean state from contention or poison.
+#[cfg(windows)]
+#[derive(Default)]
+pub(crate) struct VaultDirtyState(std::sync::RwLock<VaultDirtyFiles>);
+
+#[cfg(windows)]
+impl VaultDirtyState {
+    pub(crate) fn lock(
+        &self,
+    ) -> std::sync::LockResult<std::sync::RwLockWriteGuard<'_, VaultDirtyFiles>> {
+        self.0.write()
+    }
+
+    pub(crate) fn try_has_pending(&self) -> Result<bool, ()> {
+        self.0
+            .try_read()
+            .map(|dirty| dirty.has_pending())
+            .map_err(|_| ())
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct VaultDirtyFiles {
     files: BTreeMap<[u8; 16], Observation>,
@@ -89,6 +112,25 @@ impl VaultDirtyFiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn concurrent_clean_checks_share_reads_but_never_bypass_a_writer() {
+        let state = VaultDirtyState::default();
+        std::thread::scope(|scope| {
+            let _first = state.0.read().unwrap();
+            assert_eq!(
+                scope.spawn(|| state.try_has_pending()).join().unwrap(),
+                Ok(false)
+            );
+        });
+        {
+            let mut writer = state.lock().unwrap();
+            assert!(state.try_has_pending().is_err());
+            record(&mut writer, 1, 1);
+        }
+        assert_eq!(state.try_has_pending(), Ok(true));
+    }
+
     fn record(t: &mut VaultDirtyFiles, id: u8, hash: u8) {
         t.record(
             [id; 16],

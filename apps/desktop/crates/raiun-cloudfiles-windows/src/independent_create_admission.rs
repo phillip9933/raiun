@@ -40,7 +40,7 @@ impl CloseCaptureAdmission {
         }
         if state.active_closes != 0
             || state.rename_claimed
-            || state.ordinary_creates.len() >= 4
+            || state.ordinary_creates.len() >= crate::MAX_INDEPENDENT_FILE_CREATES
             || state.ordinary_creates.iter().any(|claim| {
                 claim
                     .components
@@ -164,5 +164,43 @@ impl Drop for IndependentCreateAdmission {
         if claim.dispatched != self.dispatched || claim.completed != self.completed {
             self.tracker.mark_unknown();
         }
+    }
+}
+
+#[cfg(test)]
+mod directory_beside_tests {
+    use super::*;
+
+    fn parts(path: &[&str]) -> Vec<String> {
+        path.iter().map(|part| (*part).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_new_directory_claim_beside_ordinary_files_is_scoped_to_its_own_path() {
+        let tracker = Arc::new(CloseCaptureAdmission::default());
+        let file = tracker
+            .try_begin_independent_create(parts(&["group", "set-00", "a.bin"]))
+            .ok()
+            .unwrap();
+        // The root-wide directory ticket stays refused beside a file claim.
+        assert!(tracker.try_begin_directory().is_none());
+        // A sibling folder's own claim is admitted ...
+        let directory = tracker
+            .try_begin_independent_create(parts(&["group", "set-01"]))
+            .ok()
+            .unwrap();
+        assert!(file.is_current() && directory.is_current());
+        // ... but nothing inside it, nor an ancestor directory, may join it.
+        assert!(matches!(
+            tracker.try_begin_independent_create(parts(&["GROUP", "Set-01", "b.bin"])),
+            Err(IndependentCreateAdmissionError::Busy)
+        ));
+        assert!(matches!(
+            tracker.try_begin_independent_create(parts(&["group"])),
+            Err(IndependentCreateAdmissionError::Busy)
+        ));
+        drop(file);
+        drop(directory);
+        assert!(tracker.try_begin_directory().is_some());
     }
 }

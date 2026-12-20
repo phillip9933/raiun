@@ -100,6 +100,8 @@ fn encoded(length: u64, protector: &Protector) -> (File, SnapshotManifest) {
 struct Control {
     fail: AtomicBool,
     extra: AtomicBool,
+    /// Flip the first byte of every later read: stored bytes changed on disk.
+    flip: AtomicBool,
     interrupts: AtomicUsize,
     max: AtomicUsize,
 }
@@ -118,6 +120,9 @@ impl Read for Controlled {
             return Err(io::ErrorKind::Interrupted.into());
         }
         let n = self.file.read(out)?;
+        if n > 0 && self.control.flip.load(Ordering::Relaxed) {
+            out[0] ^= 1;
+        }
         if n == 0 && !out.is_empty() && self.control.extra.load(Ordering::Relaxed) {
             out[0] = b'!';
             return Ok(1);
@@ -272,11 +277,85 @@ fn final_chunk_is_withheld_until_second_pass_digest_and_eof_succeed() {
         if extra {
             control.extra.store(true, Ordering::Relaxed);
         } else {
-            protector.tamper.store(true, Ordering::Relaxed);
+            // Version 3 chunks open in-process, so change the stored bytes.
+            let _ = &protector;
+            control.flip.store(true, Ordering::Relaxed);
         }
         let mut final_bytes = [0xa5; 7];
         assert!(reader.read(&mut final_bytes).is_err());
         assert_eq!(final_bytes, [0xa5; 7]);
         assert!(reader.read(&mut final_bytes).is_err());
     }
+}
+#[test]
+fn after_check_streams_once_and_rejects_bytes_changed_since_the_check() {
+    let length = 3 * SNAPSHOT_CHUNK_BYTES as u64 + 5;
+    for mode in 0..4 {
+        let protector = Arc::new(Protector::default());
+        let (mut file, manifest) = encoded(length, &protector);
+        let previous = verify_container(
+            &mut file,
+            protector.as_ref(),
+            &manifest,
+            limits(),
+            &mut || false,
+        )
+        .unwrap();
+        match mode {
+            0 => {}
+            1 => {
+                file.seek(SeekFrom::Start(
+                    HEADER_BYTES as u64 + FRAME_BYTES as u64 + 1,
+                ))
+                .unwrap();
+                file.write_all(b"!").unwrap();
+            }
+            2 => file.set_len(manifest.container_len - 1).unwrap(),
+            _ => {
+                file.seek(SeekFrom::End(0)).unwrap();
+                file.write_all(b"!").unwrap();
+            }
+        }
+        let reader = AuthenticatedSnapshotReader::after_check(
+            file,
+            manifest,
+            &previous,
+            protector,
+            limits(),
+            Arc::new(|| false),
+        );
+        if mode != 0 {
+            assert!(reader.is_err());
+            continue;
+        }
+        let mut plain = Vec::new();
+        reader.unwrap().read_to_end(&mut plain).unwrap();
+        assert_eq!(plain.len() as u64, length);
+        assert!(plain.iter().all(|b| *b == b'x'));
+    }
+}
+#[test]
+fn after_check_refuses_a_check_for_a_different_container() {
+    let protector = Arc::new(Protector::default());
+    let (mut other, other_manifest) = encoded(SNAPSHOT_CHUNK_BYTES as u64 + 1, &protector);
+    let previous = verify_container(
+        &mut other,
+        protector.as_ref(),
+        &other_manifest,
+        limits(),
+        &mut || false,
+    )
+    .unwrap();
+    let (file, manifest) = encoded(SNAPSHOT_CHUNK_BYTES as u64 + 2, &protector);
+    assert!(
+        AuthenticatedSnapshotReader::after_check(
+            file,
+            manifest,
+            &previous,
+            protector,
+            limits(),
+            Arc::new(|| false),
+        )
+        .is_err()
+    );
 }

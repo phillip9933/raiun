@@ -5,9 +5,14 @@ use std::sync::{
 };
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum Phase {
+    Discover,
     Prepare,
+    #[cfg(windows)]
+    Snapshot,
     Send,
     Refresh,
+    #[cfg(windows)]
+    Complete,
 }
 #[derive(Eq, PartialEq)]
 pub(crate) enum ReplyDisposition {
@@ -108,6 +113,18 @@ mod tests {
     #[test]
     fn delayed_or_reordered_phase_reply_is_refused() {
         let original = key();
+        assert!(!ReplyKey::accepts(
+            &original,
+            &original,
+            Phase::Prepare,
+            Phase::Discover
+        ));
+        assert!(!ReplyKey::accepts(
+            &original,
+            &original,
+            Phase::Discover,
+            Phase::Prepare
+        ));
         assert!(!ReplyKey::accepts(
             &original,
             &original,

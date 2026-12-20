@@ -130,14 +130,14 @@ mod windows {
     }
 
     pub(in super::super) fn read_create_at(
-        source: &super::super::native_file_create::SourceReference<'_>,
+        source: &super::super::native_file_create::CaptureInput<'_, '_>,
         offset: u64,
         buffer: &mut [u8],
         eof: bool,
         cancellation: Option<&CancellationToken>,
     ) -> Result<usize, Error> {
         PendingRead {
-            file: &source.raw,
+            file: &source.raw(),
             io: CompletionIo::new()?,
             buffer,
             pending: false,

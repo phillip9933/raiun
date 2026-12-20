@@ -220,6 +220,12 @@ pub(crate) fn reconcile_streamed_edit(
     }
     let mut lease = store.acquire_dispatch(key)?;
     let prior = lease.current_state()?;
+    #[cfg(windows)]
+    if store.sqlite_holds_recovered_state(prior) {
+        // A read-only historical selection may be stale by this point. The
+        // exact record's lease and current state decide before any HTTP.
+        return Err(StoreError::IncompleteEvidence);
+    }
     if matches!(
         prior,
         StreamedAttemptState::LocallyAcknowledged { .. } | StreamedAttemptState::Superseded { .. }
