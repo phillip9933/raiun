@@ -58,7 +58,7 @@ public final class FolderSyncStage: @unchecked Sendable {
     #if os(iOS)
       do {
         try FileManager.default.setAttributes(
-          [.protectionKey: FileProtectionType.complete], atPath: url.path)
+          [.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
       } catch {
         try discard()
         throw error
