@@ -2788,7 +2788,7 @@ mod tests {
     /// Exercises the identity-pinned configured-root connection lease in a
     /// disposable Windows VM. The test disconnects and reconnects the exact
     /// registration, then confirms unresolved namespace entries block removal.
-    #[cfg(all(windows, feature = "synthetic-agent-integration"))]
+    #[cfg(all(windows, debug_assertions, feature = "synthetic-agent-integration"))]
     #[test]
     #[ignore = "requires disposable Windows VM with Cloud Files enabled"]
     fn configured_root_reconnect_refuses_unregister_with_unresolved_namespace() {
@@ -2922,7 +2922,7 @@ mod tests {
     /// A successfully created first child is preserved when initialization
     /// fails before readiness. Reconnect must not fill in or erase the partial
     /// namespace because its original outcome needs explicit recovery.
-    #[cfg(all(windows, feature = "synthetic-agent-integration"))]
+    #[cfg(all(windows, debug_assertions, feature = "synthetic-agent-integration"))]
     #[test]
     #[ignore = "requires disposable Windows VM with Cloud Files enabled"]
     fn configured_root_partial_initialization_preserves_registration_and_refuses_reconnect() {
@@ -3015,7 +3015,7 @@ mod tests {
 
     /// Two independently pinned empty-root leases must never let a losing
     /// initialization unregister or replace the successful connection's root.
-    #[cfg(all(windows, feature = "synthetic-agent-integration"))]
+    #[cfg(all(windows, debug_assertions, feature = "synthetic-agent-integration"))]
     #[test]
     #[ignore = "requires disposable Windows VM with Cloud Files enabled"]
     fn configured_root_concurrent_initialization_preserves_winning_namespace() {
