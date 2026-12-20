@@ -550,6 +550,7 @@ pub struct OpenCloudPlaceholderBackend {
     revoked_cloud_error: AtomicU8,
     lease_gate: RwLock<()>,
     publish_gate: Mutex<()>,
+    listing_epoch: AtomicU64,
     #[cfg(windows)]
     fresh_create_send_gates: crate::fresh_create_send_gate::Gates,
     state: Mutex<State>,
@@ -640,6 +641,7 @@ impl OpenCloudPlaceholderBackend {
             revoked_cloud_error: AtomicU8::new(0),
             lease_gate: RwLock::new(()),
             publish_gate: Mutex::new(()),
+            listing_epoch: AtomicU64::new(0),
             #[cfg(windows)]
             fresh_create_send_gates: crate::fresh_create_send_gate::Gates::default(),
             cached_only: false,
@@ -4836,7 +4838,7 @@ mod namespace_tests {
     }
 
     #[test]
-    fn encrypted_direct_child_rejects_the_entire_spaces_listing() {
+    fn encrypted_direct_child_has_no_ordinary_binding_and_siblings_remain_visible() {
         let (server, worker, stop) = start_namespace_fixture_with(true);
         let client = Arc::new(OpenCloudClient::new(&server, "test-token".into()).unwrap());
         let scope = ProviderScope::new(
@@ -4859,11 +4861,19 @@ mod namespace_tests {
             .enumerate(&spaces.identity, &CancellationToken::new())
             .unwrap();
         assert_eq!(spaces_children.len(), 1);
-        assert_eq!(
-            backend.enumerate(&spaces_children[0].identity, &CancellationToken::new()),
-            Err(BackendError::Unavailable),
-            "an encrypted direct child prevents partial ordinary publication"
-        );
+        let project_children = backend
+            .enumerate(&spaces_children[0].identity, &CancellationToken::new())
+            .unwrap();
+        assert_eq!(project_children.len(), 1);
+        assert_eq!(project_children[0].name, "readme.txt");
+        let state = backend.state.lock().unwrap();
+        assert!(state.directories.values().all(|item| {
+            item.remote_id != "secret-folder-id" && !item.path.contains("Secret.vault")
+        }));
+        assert!(state.files.values().all(|item| {
+            item.remote_id != "secret-folder-id" && !item.path.contains("Secret.vault")
+        }));
+        drop(state);
         stop.store(true, Ordering::Release);
         worker.join().unwrap();
     }

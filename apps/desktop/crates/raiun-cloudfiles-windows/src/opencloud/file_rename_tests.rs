@@ -352,8 +352,8 @@ impl Fixture {
                             ));
                         }
                         if method == "GET"
-                            && (path == "/dav/personal/parent/source.txt"
-                                || path == "/dav/personal/parent/renamed.txt")
+                            && (path == "/dav/spaces/drive/parent/source.txt"
+                                || path == "/dav/spaces/drive/parent/renamed.txt")
                         {
                             let original_name = path.ends_with("/source.txt");
                             let flags = m.load(Ordering::Acquire);
@@ -395,8 +395,28 @@ impl Fixture {
                             continue;
                         }
                         if method == "MOVE" {
+                            // The SDK addresses MOVE by the original resource ID. The
+                            // destination remains a path, including for the reverse rename.
+                            assert_eq!(path, "/dav/spaces/drive%21file");
+                            let header = |expected: &str| {
+                                headers.lines().find_map(|line| {
+                                    let (name, value) = line.split_once(':')?;
+                                    name.eq_ignore_ascii_case(expected).then(|| value.trim())
+                                })
+                            };
+                            let to_renamed = !renamed_state.load(Ordering::Acquire);
+                            let (leaf, etag) = if to_renamed {
+                                ("renamed.txt", "\"source-etag\"")
+                            } else {
+                                ("source.txt", "\"source-v2\"")
+                            };
+                            let destination =
+                                format!("http://{address}/dav/spaces/drive/parent/{leaf}");
+                            assert_eq!(header("destination"), Some(destination.as_str()));
+                            assert_eq!(header("overwrite"), Some("F"));
+                            assert_eq!(header("if-match"), Some(etag));
                             n.fetch_add(1, Ordering::AcqRel);
-                            renamed_state.store(path.ends_with("/source.txt"), Ordering::Release);
+                            renamed_state.store(to_renamed, Ordering::Release);
                             let flags = m.load(Ordering::Acquire);
                             if flags & ROTATE_TOKEN != 0 {
                                 o.store(false, Ordering::Release);
@@ -420,10 +440,10 @@ impl Fixture {
                         }
                         if method == "GET" && path.starts_with("/graph/v1.0/me/drives") {
                             let graph = format!(
-                                r#"{{"value":[{{"id":"drive","name":"Personal","driveType":"personal","root":{{"id":"root","webDavUrl":"http://{address}/dav/personal/"}}}}]}}"#
+                                r#"{{"value":[{{"id":"drive","name":"Personal","driveType":"personal","root":{{"id":"drive!drive","webDavUrl":"http://{address}/dav/spaces/drive/"}}}}]}}"#
                             );
                             response(&mut stream, "200 OK", &graph);
-                        } else if method == "PROPFIND" && path == "/dav/personal" {
+                        } else if method == "PROPFIND" && path == "/dav/spaces/drive" {
                             let flags = m.load(Ordering::Acquire);
                             if flags & ROOT_FORBIDDEN != 0 {
                                 response(&mut stream, "403 Forbidden", "");
@@ -436,7 +456,7 @@ impl Fixture {
                             let id = if m.load(Ordering::Acquire) & ROOT_BAD != 0 {
                                 "replacement-root"
                             } else {
-                                "root"
+                                "drive!drive"
                             };
                             if flags & R49_DEPTH_ONE_ROOT_LISTING != 0 && depth == "1" {
                                 let parent_etag = if flags & PARENT_ETAG_V2_ALWAYS != 0 {
@@ -461,7 +481,7 @@ impl Fixture {
                                     &xml(path, id, "\"root-etag\"", true, false, 0),
                                 );
                             }
-                        } else if method == "PROPFIND" && path == "/dav/personal/parent" {
+                        } else if method == "PROPFIND" && path == "/dav/spaces/drive/parent" {
                             let flags = m.load(Ordering::Acquire);
                             if flags & PARENT_FORBIDDEN != 0 {
                                 response(&mut stream, "403 Forbidden", "");
@@ -497,8 +517,8 @@ impl Fixture {
                                 &xml(path, id, etag, true, false, 0),
                             );
                         } else if method == "PROPFIND"
-                            && (path == "/dav/personal/parent/source.txt"
-                                || path == "/dav/personal/parent/renamed.txt")
+                            && (path == "/dav/spaces/drive/parent/source.txt"
+                                || path == "/dav/spaces/drive/parent/renamed.txt")
                         {
                             let flags = m.load(Ordering::Acquire);
                             let original_name = path.ends_with("/source.txt");
@@ -542,7 +562,7 @@ impl Fixture {
                                 {
                                     "replacement-file"
                                 } else {
-                                    "file-id"
+                                    "drive!file"
                                 };
                                 let etag = if original_name {
                                     if n.load(Ordering::Acquire) > 0 {
@@ -615,13 +635,13 @@ impl Fixture {
             .unwrap(),
         );
         backend
-            .register_composite_root_for("drive", "root")
+            .register_composite_root_for("drive", "drive!drive")
             .unwrap();
         let parent = backend
-            .register_directory("drive", "root", "/parent")
+            .register_directory("drive", "drive!drive", "/parent")
             .unwrap();
         backend
-            .register_file("drive", "root", "/parent/source.txt")
+            .register_file("drive", "drive!drive", "/parent/source.txt")
             .unwrap();
         let intent = intent(&client, account);
         Self {
@@ -738,7 +758,7 @@ fn intent(client: &OpenCloudClient, account: String) -> NamespaceIntent {
             server_origin: client.server_origin().unwrap(),
             account_subject: account,
             space_id: "drive".into(),
-            root_resource_id: "root".into(),
+            root_resource_id: "drive!drive".into(),
             root_volume_serial: 7,
             root_file_index: 11,
         },
@@ -774,7 +794,7 @@ fn intent(client: &OpenCloudClient, account: String) -> NamespaceIntent {
                     object_kind: NamespaceObjectKind::File,
                 },
                 remote: RemoteEditBaseline {
-                    resource_id: "file-id".into(),
+                    resource_id: "drive!file".into(),
                     etag: "\"source-etag\"".into(),
                     byte_len: 4,
                 },
@@ -1149,7 +1169,7 @@ fn publication_catalog_capacity_refuses_new_identity_but_refreshes_existing_iden
         let destination_identity = binding_identity(
             &catalog_scope,
             "file",
-            &["drive", "root", "/parent/renamed.txt", "file-id"],
+            &["drive", "drive!drive", "/parent/renamed.txt", "drive!file"],
         );
         {
             let mut state = fixture.backend.state.lock().unwrap();
@@ -1158,9 +1178,9 @@ fn publication_catalog_capacity_refuses_new_identity_but_refreshes_existing_iden
                     destination_identity,
                     FileBinding {
                         space_id: "drive".into(),
-                        root_resource_id: "root".into(),
+                        root_resource_id: "drive!drive".into(),
                         path: "/parent/renamed.txt".into(),
-                        remote_id: "file-id".into(),
+                        remote_id: "drive!file".into(),
                         etag: "\"older-destination\"".into(),
                         size: 4,
                     },
@@ -1173,11 +1193,11 @@ fn publication_catalog_capacity_refuses_new_identity_but_refreshes_existing_iden
                 let identity = binding_identity(
                     &catalog_scope,
                     "file",
-                    &["drive", "root", &path, &remote_id],
+                    &["drive", "drive!drive", &path, &remote_id],
                 );
                 state.files.entry(identity).or_insert_with(|| FileBinding {
                     space_id: "drive".into(),
-                    root_resource_id: "root".into(),
+                    root_resource_id: "drive!drive".into(),
                     path,
                     remote_id,
                     etag: "\"filler\"".into(),
@@ -1463,13 +1483,13 @@ fn r49_assert_parent_capture_stages(
     let root_listing = phase
         .iter()
         .position(|(method, path, depth)| {
-            method == "PROPFIND" && path == "/dav/personal" && depth == "1"
+            method == "PROPFIND" && path == "/dav/spaces/drive" && depth == "1"
         })
         .expect("Depth 1 Personal ancestor listing");
     let parent_stat = phase
         .iter()
         .position(|(method, path, depth)| {
-            method == "PROPFIND" && path == "/dav/personal/parent" && depth == "0"
+            method == "PROPFIND" && path == "/dav/spaces/drive/parent" && depth == "0"
         })
         .expect("Depth 0 direct parent stat");
     assert!(root_listing < parent_stat);
@@ -1548,7 +1568,7 @@ fn r47_candidate_derives_exact_existing_binding_tuple_without_requests() {
     assert_eq!(candidate.parent_identity(), fixture.parent);
     assert_eq!(candidate.source_path(), "/parent/source.txt");
     assert_eq!(candidate.destination_path(), "/parent/renamed.txt");
-    assert_eq!(candidate.source_remote_id(), "file-id");
+    assert_eq!(candidate.source_remote_id(), "drive!file");
     assert_eq!(candidate.parent_remote_id(), "parent");
     assert_eq!(candidate.source_etag(), "\"source-etag\"");
     assert_eq!(candidate.source_size(), 4);
@@ -1564,7 +1584,7 @@ fn r47_candidate_derives_exact_existing_binding_tuple_without_requests() {
     );
     let diagnostics = format!("{candidate:?}");
     assert!(!diagnostics.contains("source.txt"));
-    assert!(!diagnostics.contains("file-id"));
+    assert!(!diagnostics.contains("drive!file"));
     assert!(!diagnostics.contains("/parent"));
     assert!(!owner_ran_under_state_lock.load(Ordering::Acquire));
     r47_assert_snapshot_unchanged(&fixture, &before);

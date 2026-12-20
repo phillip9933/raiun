@@ -180,7 +180,7 @@ fn directory_publication_lease_blocks_revocation_until_publication_finishes() {
 }
 
 #[test]
-fn scoped_adapter_rejects_encrypted_direct_child_without_publishing_identity() {
+fn scoped_adapter_omits_encrypted_direct_child_without_publishing_identity() {
     let (server, stop, worker, _) = start_directory_fixture(true);
     let client = Arc::new(OpenCloudClient::new(&server, "synthetic-token".into()).unwrap());
     let scope = ProviderScope::new(
@@ -194,14 +194,17 @@ fn scoped_adapter_rejects_encrypted_direct_child_without_publishing_identity() {
     let directory = backend
         .register_directory("drive-personal", "root-id", "/folder")
         .unwrap();
-    assert_eq!(
-        backend.enumerate(directory.as_bytes(), &CancellationToken::new()),
-        Err(BackendError::Unavailable)
+    let online = backend
+        .enumerate(directory.as_bytes(), &CancellationToken::new())
+        .unwrap();
+    assert!(
+        online.is_empty(),
+        "encrypted children have no ordinary identity"
     );
     assert_eq!(
         backend.lookup(b"nonexistent-child!!"),
         Ok(None),
-        "failed listings do not publish any children"
+        "listing must not expose the excluded child"
     );
     stop.store(false, std::sync::atomic::Ordering::Release);
     let _ = worker.join().unwrap();
@@ -1531,16 +1534,19 @@ fn complete_verified_directory_listing_is_available_after_transport_stops() {
 }
 
 #[test]
-fn incomplete_or_encrypted_directory_listing_is_not_available_offline() {
+fn directory_listing_with_excluded_encrypted_child_is_not_available_offline() {
     let (server, stop, worker, _) = start_directory_fixture(true);
     let (cache, _cache_directory) = test_cache();
     let (_, backend, _) = cached_test_backend(&server, cache, "account-synthetic");
     let directory = backend
         .register_directory("drive-personal", "root-id", "/folder")
         .unwrap();
-    assert_eq!(
-        backend.enumerate(directory.as_bytes(), &CancellationToken::new()),
-        Err(BackendError::Unavailable)
+    let online = backend
+        .enumerate(directory.as_bytes(), &CancellationToken::new())
+        .unwrap();
+    assert!(
+        online.is_empty(),
+        "encrypted children have no ordinary identity"
     );
 
     stop.store(false, std::sync::atomic::Ordering::Release);
@@ -1548,7 +1554,62 @@ fn incomplete_or_encrypted_directory_listing_is_not_available_offline() {
     assert_eq!(
         backend.enumerate(directory.as_bytes(), &CancellationToken::new()),
         Err(BackendError::Unavailable),
-        "a failed online listing cannot leave reusable offline entries"
+        "a listing that excluded a vault child must not seed the offline cache"
+    );
+}
+
+#[test]
+fn directory_listing_with_excluded_encrypted_child_cannot_reuse_prior_snapshot() {
+    let (server, stop, worker, _) = start_directory_fixture(true);
+    let (cache, _cache_directory) = test_cache();
+    let (_, backend, scope) = cached_test_backend(&server, cache.clone(), "account-synthetic");
+    // A previously ordinary child at this path has since become encrypted.
+    let old_scope = raiun_cache::CacheScope::new(
+        scope.server_origin(),
+        scope.account_id(),
+        "drive-personal",
+        "root-id",
+        raiun_cache::ScopeProtection::PlaintextAllowed,
+    )
+    .unwrap();
+    cache
+        .publish_listing(
+            &old_scope,
+            "folder-id",
+            &[raiun_cache::CachedEntry {
+                parent_resource_id: "folder-id".into(),
+                entry: raiun_core::backend::RemoteEntry {
+                    id: "child-id".into(),
+                    path: "/folder/child.bin".into(),
+                    etag: "\"old\"".into(),
+                    size: 10,
+                    directory: false,
+                    modified_unix: 1,
+                    writable: true,
+                    encrypted: false,
+                },
+            }],
+            1,
+        )
+        .unwrap();
+    assert!(cache.listing(&old_scope, "folder-id").unwrap().complete);
+    let directory = backend
+        .register_directory("drive-personal", "root-id", "/folder")
+        .unwrap();
+    let online = backend
+        .enumerate(directory.as_bytes(), &CancellationToken::new())
+        .unwrap();
+    assert!(
+        online.is_empty(),
+        "encrypted children have no ordinary identity"
+    );
+
+    stop.store(false, std::sync::atomic::Ordering::Release);
+    assert!(worker.join().unwrap() >= 10);
+    assert_eq!(
+        backend.enumerate(directory.as_bytes(), &CancellationToken::new()),
+        Err(BackendError::Unavailable),
+        "a vault child must not reappear from an older ordinary listing"
     );
 }
 

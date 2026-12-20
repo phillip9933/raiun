@@ -114,14 +114,14 @@ fn content_proof_binds_both_revisions_before_typed_completion() {
     assert_eq!(
         gets[0],
         (
-            "/dav/personal/parent/source.txt".into(),
+            "/dav/spaces/drive/parent/source.txt".into(),
             "\"source-etag\"".into()
         )
     );
     assert_eq!(
         gets[1],
         (
-            "/dav/personal/parent/renamed.txt".into(),
+            "/dav/spaces/drive/parent/renamed.txt".into(),
             "\"source-v2\"".into()
         )
     );

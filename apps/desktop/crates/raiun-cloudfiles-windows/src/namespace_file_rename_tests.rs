@@ -490,8 +490,10 @@ fn completion_refusal_keeps_remote_verified_and_invalid_shape_never_calls_adapte
     else {
         unreachable!();
     };
-    source.local.parent.local_components[0] = "Spaces".into();
-    destination.parent.local_components[0] = "Spaces".into();
+    // A named Space below this container can be moved within its own scope.
+    // The synthetic Spaces container itself has no writable Space binding.
+    source.local.parent.local_components = vec!["Spaces".into()];
+    destination.parent.local_components = vec!["Spaces".into()];
     let mut journal = Journal::new(unsupported);
     let remote = remote_for(&journal);
     let mut local = Local::new();
@@ -580,7 +582,7 @@ fn mismatched_context_or_unsupported_shape_never_calls_adapters() {
             3 => destination.local_file.file_index += 1,
             4 => destination.object_kind = NamespaceObjectKind::Directory,
             5 => source.local.parent.classification = StorageClassification::Encrypted,
-            6 => destination.parent.local_components.push("Elsewhere".into()),
+            6 => destination.parent.local_components = vec!["Spaces".into()],
             _ => destination.name = source.local.name.to_ascii_uppercase(),
         }
         let remote = remote_for(&journal);

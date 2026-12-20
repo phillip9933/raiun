@@ -4162,6 +4162,36 @@ impl Cache {
         })
     }
 
+    /// Retire one previously complete plaintext listing when its parent
+    /// becomes online-only. File bytes, pins and pending writes are untouched.
+    pub fn invalidate_plaintext_listing(
+        &self,
+        scope: &CacheScope,
+        parent_id: &str,
+    ) -> Result<(), CacheError> {
+        if scope.protection != ScopeProtection::PlaintextAllowed {
+            return Err(CacheError::ProtectionMismatch);
+        }
+        validate_id(parent_id)?;
+        let db = self.lock_db()?;
+        let tx = db.unchecked_transaction().map_err(db_error)?;
+        match validate_registered_scope(&tx, scope) {
+            Err(CacheError::NotFound) => return Ok(()),
+            result => result?,
+        }
+        tx.execute(
+            "DELETE FROM listing_entries WHERE scope_key=?1 AND parent_id=?2",
+            params![scope.key, parent_id],
+        )
+        .map_err(db_error)?;
+        tx.execute(
+            "DELETE FROM listings WHERE scope_key=?1 AND parent_id=?2",
+            params![scope.key, parent_id],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)
+    }
+
     pub fn publish_listing(
         &self,
         scope: &CacheScope,

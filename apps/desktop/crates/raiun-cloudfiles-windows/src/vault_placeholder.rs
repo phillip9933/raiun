@@ -3128,14 +3128,14 @@ mod tests {
             "file",
             false,
             "\"etag\"",
-            crate::MAX_VAULT_EDIT_CAPTURE_BYTES as u64,
+            crate::backend::MAX_STREAMED_VAULT_EDIT_BYTES,
         );
         let oversized = entry(
             "/big",
             "large",
             false,
             "\"etag\"",
-            crate::MAX_VAULT_EDIT_CAPTURE_BYTES as u64 + 1,
+            crate::backend::MAX_STREAMED_VAULT_EDIT_BYTES + 1,
         );
         let (catalogue, children) = catalogue
             .stage_listing(

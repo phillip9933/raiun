@@ -29,6 +29,7 @@ impl OpenCloudPlaceholderBackend {
         check_cancel(cancellation)?;
         self.ensure_active()?;
         self.ensure_ordinary_location(&directory.space_id, &directory.path)?;
+        let observed_epoch = self.listing_epoch.load(Ordering::Acquire);
         let uncached_parent = self.vault_parent_uncached(&directory.space_id, &directory.path)?;
         let vault_entry_seen = std::cell::Cell::new(false);
         let online = (|| -> Result<_, raiun_core::backend::CloudError> {
@@ -149,11 +150,6 @@ impl OpenCloudPlaceholderBackend {
         })();
         check_cancel(cancellation)?;
         self.ensure_active()?;
-        // A route-bearing parent is fresh-only in BOTH directions. Route IDs
-        // and decrypted children must never enter an ordinary plaintext cache.
-        if uncached_parent || vault_entry_seen.get() {
-            return online.map_err(map_cloud_error);
-        }
         let Some(cache) = &self.cache else {
             return online.map_err(map_cloud_error);
         };
@@ -165,6 +161,33 @@ impl OpenCloudPlaceholderBackend {
             ScopeProtection::PlaintextAllowed,
         )
         .map_err(|_| BackendError::Unavailable)?;
+        // A parent with a vault child is fresh-only. Skipping publication
+        // alone would leave its last all-ordinary listing usable offline.
+        if uncached_parent || vault_entry_seen.get() {
+            let _publication = self
+                .publish_gate
+                .lock()
+                .map_err(|_| BackendError::Unavailable)?;
+            self.ensure_active()?;
+            self.client
+                .with_provider_generation(self.token_generation, || {
+                    // An ordinary request begun before this observation must not
+                    // restore the stale listing after this transaction commits.
+                    let next = self.listing_epoch.load(Ordering::Relaxed).saturating_add(1);
+                    self.listing_epoch.store(next, Ordering::Release);
+                    cache
+                        .invalidate_plaintext_listing(&scope, &directory.remote_id)
+                        .map_err(|_| {
+                            // A failed invalidation leaves offline listings unsafe
+                            // for this session. Fresh network reads can continue.
+                            self.listing_epoch.store(u64::MAX, Ordering::Release);
+                            BackendError::Unavailable
+                        })
+                })
+                .map_err(map_cloud_error)??;
+            check_cancel(cancellation)?;
+            return online.map_err(map_cloud_error);
+        }
         match online {
             Ok(entries) => {
                 let _publication = self
@@ -176,7 +199,10 @@ impl OpenCloudPlaceholderBackend {
                 self.ensure_ordinary_location(&directory.space_id, &directory.path)?;
                 // Route admission uses this same publication fence. Recheck
                 // after network I/O, including marker-less roots admitted then.
-                if self.vault_parent_uncached(&directory.space_id, &directory.path)? {
+                if observed_epoch == u64::MAX
+                    || observed_epoch != self.listing_epoch.load(Ordering::Acquire)
+                    || self.vault_parent_uncached(&directory.space_id, &directory.path)?
+                {
                     return Ok(entries);
                 }
                 let rows = entries
@@ -211,7 +237,9 @@ impl OpenCloudPlaceholderBackend {
                     .map_err(|_| BackendError::Unavailable)?;
                 self.ensure_active()?;
                 self.ensure_ordinary_location(&directory.space_id, &directory.path)?;
-                if self.vault_parent_uncached(&directory.space_id, &directory.path)? {
+                if self.listing_epoch.load(Ordering::Acquire) == u64::MAX
+                    || self.vault_parent_uncached(&directory.space_id, &directory.path)?
+                {
                     return Err(BackendError::Unavailable);
                 }
                 let listing = cache
