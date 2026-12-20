@@ -1,16 +1,22 @@
-# Raiun headless CLI candidate
+# Raiun headless CLI
 
-Local development candidate, 28 October 2026, based on published Desktop 0.7.4.
-This is not a new public release. The first package targets Linux and reuses
-Desktop's Rust agent, OpenCloud protocol client and FUSE adapter. Windows has a separate [Cloud Files headless test candidate](HEADLESS-WINDOWS.md)
-with native acceptance tracked independently. macOS remains follow-up work.
+Setup for the unsigned, unpublished Desktop 1.0.0 beta candidate. Linux uses
+FUSE and Windows uses Cloud Files. Use this guide for Linux installation and the
+shared CLI options. See the [Windows setup guide](HEADLESS-WINDOWS.md) for Windows
+installation and provider requirements.
 
 One on-demand filesystem root per account contains `Personal/` and `Spaces/`,
-including accessible project/shared Spaces discovered by the existing engine.
-This does not add a guest-link recipient client or claim every share type.
-Existing on-demand reads/writes are reused. Mount-only mode refuses folder sync,
-media jobs, vault unlock, Desktop autostart settings and other desktop settings
-operations. Explicit `drive startup` registration is separate.
+including accessible shared Spaces. Mount-only mode supports ordinary file
+access. Use Desktop for folder sync, media jobs, encrypted vaults and sharing
+management. Use `drive startup` to opt into headless startup.
+
+On Linux, queued ordinary fresh-file uploads confirm delivery through the
+conditional upload acknowledgement and current server metadata, including
+identity, revision, size and destination. Interrupted or uncertain uploads
+retain their local copies and require independent readback during recovery.
+The cache quota bounds pending bytes. Stop and unmount drain the upload
+workers and retain pending recovery. The synchronous upload path remains
+available when the private cache is unavailable.
 
 ## Build and install
 
@@ -29,11 +35,9 @@ bash install.sh
 ```
 
 The installer checks binary checksums and installs to a new directory, normally
-`~/.local/lib/raiun-headless`. Existing installations are preserved; choose a new
-prefix for replacements. It does not change PATH, register a service or start
-anything. Keep both executables together. These unsigned checksums detect
-corruption; they do not authenticate a publisher. The version string remains
-the workspace's 0.7.4; no app version was bumped.
+`~/.local/lib/raiun-headless`. Keep both executables together. To upgrade, stop the
+old agent, choose a new prefix and keep the same state and config paths. PATH
+and startup registration are configured separately.
 
 ## Sign in and mount
 
@@ -72,8 +76,8 @@ flow. Browser/SSH sign-in remains live acceptance work. This is not a device-cod
 grant implementation.
 
 Without a configuration file, login stays in the running agent's memory and
-every agent restart requires fresh sign-in. The configured MVP described below
-adds remembered login and automatic mount/reconnect. Namespace metadata,
+every agent restart requires fresh sign-in. Configured operation supports
+remembered login and automatic mount/reconnect. Namespace metadata,
 cache/staging and recovery data can still be written by either mode.
 
 ## Configured operation and app tokens
@@ -125,7 +129,7 @@ fields. `drive config show` displays only the validated nonsecret config.
 | `remember_login` | `true` | Boolean; `--no-remember-login` writes false |
 | `reconnect_interval_seconds` | `30` | Integer 1–86400; `--reconnect-interval-seconds N` |
 | `profile` | `default` | `default` or `profile-` plus 32 lowercase hex digits; global `--profile ID` during init |
-| `windows_recovery` | Absent | Optional Windows-only ordinary-file recovery limits; see the [candidate policy reference](HEADLESS-WINDOWS.md#windows-recovery-policy-candidate). Production activation remains disabled; no `config init` option enables it. Linux rejects this section. |
+| `windows_recovery` | Absent | Optional Windows-only ordinary-file recovery limits; see the [recovery policy](HEADLESS-WINDOWS.md#windows-recovery-policy). Use the JSON file to override the streamed-save limits. Linux rejects this section. |
 
 For example, this file contains deployment settings only:
 
@@ -180,14 +184,14 @@ an app token or login password into any environment variable for this client.
 
 The command set is `serve`, `status`, `spaces`, `mount`, `unmount`, `login`,
 `logout`, `stop`, `accounts list`, `accounts add --label LABEL` (Linux also needs
-`--path ABS`), Windows-only `edits list/retry`, `config init/show/check` and
+`--path ABS`), Windows-only `edits list/check/retry`, `config init/show/check` and
 `startup enable/disable/status`.
 Config commands run locally. Startup commands require an existing valid config.
 
 Remembered Linux login uses private local files under
 `STATE_DIR/sessions/PROFILE.json`: directories are owned by the effective user
 with mode 0700 and session files are mode 0600, regular and singly linked.
-This MVP filesystem store is not encrypted and does not use a keyring. Unsafe
+This store uses plaintext files protected by local ownership and permissions. Unsafe
 existing permissions or links cause refusal without repair. Replacement is
 atomic with file and directory sync. Keep the state directory on a private local
 filesystem and protect backups. Windows uses current-user DPAPI in its isolated
@@ -246,9 +250,10 @@ writers before unmounting: a successful disconnect is not an upload barrier for
 an open file, and retained-edit counts cover captured closed edits, not buffers
 still held by another process. Inspect delivery/recovery separately before
 treating an edit as saved remotely.
-SIGINT/SIGTERM use the existing agent shutdown path. Failed requests exit
-nonzero; after a timeout an operation may still be running, so inspect status
-before retrying a mutation.
+On Linux, SIGINT and SIGTERM use the normal agent shutdown path. On Windows,
+run `drive stop` from a second terminal for a controlled shutdown. Failed
+requests exit nonzero. After a timeout, inspect status before retrying because
+the original operation may still be running.
 
 ## State and accounts
 
@@ -293,8 +298,12 @@ ordinary retained edits, independently of folder sync and encrypted vault edits.
 .\raiun.exe --config $config drive edits retry --id HEX_FROM_LIST --generation 7 --local-relative-path 'Spaces/Projects/path.bin' --json
 ```
 
-The retry invocation approves that one ordinary edit; there is no additional
-confirmation prompt and no automatic replay. `--generation` is the immutable
+Use `edits check --id HEX --generation N` to compare the saved copy with the
+current cloud bytes without writing or completing the edit. Retry applies only
+to the account listed as `selected` by `drive accounts list`. The CLI can address
+other profiles for listing and cloud comparison, but it has no account selection
+command. A retry invocation approves one ordinary edit with no further prompt
+or automatic replay. `--generation` is the immutable
 record generation from `edits list`, not the current authentication generation.
 The CLI obtains fresh status for the selected profile and includes its current
 authentication generation and registered-root scope token internally. A changed
@@ -318,40 +327,20 @@ Retry output keeps `state` (`verified_applied`, `conflict`, `outcome_unknown`, o
 A verified remote delivery with uncertain/unavailable local completion is not a
 clean-placeholder claim. Retain the local file and recovery evidence and inspect
 the result before another explicit request. `retained=true` means evidence was
-preserved; it does not mean the remote delivery failed. These commands do not
-enable sync, vault recovery, force overwrite, or generic agent requests. Linux
-reports that `drive edits` is unsupported. Native acceptance of this new command
-path is tracked separately from portable CLI/schema tests.
+preserved. Retry exits zero only when `remote_verified=true` and
+`local_completion=completed`. Linux retains recoverable copies and does not
+expose the `drive edits` commands.
 
-## Validation and next work
+## Candidate verification
+
+The disconnected Linux smoke fixture uses disposable home and state directories
+and the real CLI and agent:
 
 ```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
 python3 scripts/test-headless-linux.py --binaries target/release
 ```
 
-Disconnected smoke uses disposable synthetic home/state directories, no display
-or D-Bus session, a keyring-call detector and the real CLI/agent. It checks
-status, account isolation, refused desktop/sync commands, failures, logout and
-shutdown. Installer tests cover checksum failure and existing-file preservation.
-CLI fixtures do not sign in, contact a server or mount.
-
-The configured MVP and schema do not bump the application version or authorize
-a release. Source checks and synthetic lifecycle tests do not establish physical
-boot, positive server login or live mount acceptance on either platform.
-
-Remaining acceptance: browser/SSH PKCE with a dedicated test account, actual
-Personal/shared-Space FUSE reads/writes, permission loss, offline/crash recovery,
-busy unmount and resource measurements. Windows needs native headless provider,
-installation and account-isolation validation. Later folder sync should reuse
-Desktop's reconciler behind an explicit command and separate acceptance gates;
-it must not be enabled implicitly in this mount-only service.
-
-For `edits retry`, successful RPC handling alone does not produce exit status 0.
-The CLI exits successfully only when `remote_verified=true` and
-`local_completion=completed`. Conflicts, deferred/unknown outcomes and verified
-remote delivery with unavailable/uncertain local completion exit nonzero. The
-structured outcome remains on stdout (JSON with `--json`), with a bounded
-nonsecret explanation on stderr; scripts must inspect both fields before acting.
+Verify the exact package separately for fresh install, upgrade with retained
+state, sign-in, mount and a representative file workflow. Use an isolated state
+directory and synthetic data. Browser/SSH and boot startup each need their own
+target-machine checks.

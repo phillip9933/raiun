@@ -220,6 +220,7 @@ impl SecretServiceVaultCredentialStore {
         }
         command
             .args([
+                "--",
                 "service",
                 SERVICE,
                 "profile",
@@ -309,7 +310,7 @@ fn revoke_profile_with_executable(
     clear_profile_status(profile_id);
 
     let child = Command::new(executable)
-        .args(["clear", "service", SERVICE, "profile", profile_id])
+        .args(["clear", "--", "service", SERVICE, "profile", profile_id])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -904,17 +905,38 @@ mod tests {
         let item = scope(
             "profile-subprocess",
             "https://cloud.example",
-            "space-a",
-            "root-a",
+            "--label=space",
+            "-root",
         );
         store.store(&item, password).unwrap();
-        let args = fs::read_to_string(args_file).unwrap();
+        let args = fs::read_to_string(&args_file).unwrap();
+        assert!(
+            args.starts_with(
+                "store\n--label=Raiun Desktop remembered vault password\n--\nservice\n"
+            )
+        );
+        assert!(args.contains("space_id\n--label=space\nroot_resource_id\n-root\n"));
         assert!(args.contains(SERVICE));
         assert!(args.contains("https://cloud.example"));
         assert!(!args.contains(std::str::from_utf8(password).unwrap()));
         assert!(!args.contains(&encoded));
         assert_eq!(fs::read(stdin_file).unwrap(), encoded.as_bytes());
         assert_eq!(store.load(&item).unwrap().unwrap().as_slice(), password);
+        let attrs = args.split_once("--\nservice\n").unwrap().1;
+        assert_eq!(
+            fs::read_to_string(&args_file).unwrap(),
+            format!("lookup\n--\nservice\n{attrs}")
+        );
+        store.remove(&item).unwrap();
+        assert_eq!(
+            fs::read_to_string(&args_file).unwrap(),
+            format!("clear\n--\nservice\n{attrs}")
+        );
+        revoke_profile_with_executable(temp.path(), item.account_id(), &store.executable).unwrap();
+        assert_eq!(
+            fs::read_to_string(&args_file).unwrap(),
+            format!("clear\n--\nservice\n{SERVICE}\nprofile\nprofile-subprocess\n")
+        );
     }
 
     #[cfg(unix)]

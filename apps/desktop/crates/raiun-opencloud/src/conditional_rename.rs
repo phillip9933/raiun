@@ -203,23 +203,13 @@ impl OpenCloudClient {
         self.ensure_context_current(request.context)?;
 
         let method = Method::from_bytes(b"MOVE").expect("static HTTP method");
-        let mutation_url = if directory {
-            super::conditional_delete::resource_delete_url(
-                &self.server,
-                &root_url,
-                &selected.id,
-                request.expected_root_id,
-                request.expected_source_id,
-            )?
-        } else {
-            super::conditional_delete::resource_delete_url(
-                &self.server,
-                &root_url,
-                &selected.id,
-                request.expected_root_id,
-                request.expected_source_id,
-            )?
-        };
+        let mutation_url = super::conditional_delete::resource_delete_url(
+            &self.server,
+            &root_url,
+            &selected.id,
+            request.expected_root_id,
+            request.expected_source_id,
+        )?;
         let (builder, token) =
             self.request_with_context(method, &mutation_url, Some(request.context))?;
         let destination = HeaderValue::from_str(destination_url.as_str())

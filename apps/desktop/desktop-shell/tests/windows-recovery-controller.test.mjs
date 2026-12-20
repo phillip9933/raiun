@@ -369,5 +369,5 @@ test('actual saved-edits card hides Retry for old agents and disables actions du
   assert.match(card(), /data-action="load-windows-recovery" disabled/);
   c.state.retrying = false; c.state.retryResult = applied;
   assert.match(card(), /Local completion is not confirmed/);
-  assert.match(card(), /Viewing this list does not change the files/);
+  assert.match(card(), /Saved locally · this list does not check cloud completion/);
 });

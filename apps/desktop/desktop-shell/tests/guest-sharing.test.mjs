@@ -68,7 +68,8 @@ test('inline guest picker is excluded from overlay rendering and modal interacti
 test('received invitation UI and Tauri commands are absent while sender actions remain wired', () => {
   assert.doesNotMatch(mainSource, /guest_(?:review|open|list|save|close)\b|guestReceived|guestInvitationMarkup|guest-invitation-link|Received invitation|single-use link/i);
   assert.match(mainSource, /SharingController/);
-  assert.match(mainSource, /sharingWorkspace\.bind\(app\)/);
+  assert.match(mainSource, /function bind\(root: HTMLElement = app\)/);
+  assert.match(mainSource, /if \(state\.page === 'guest'\) sharingWorkspace\.bind\(root\)/);
   assert.match(mainSource, /if \(noAccountsAvailable\(\) && state\.page !== 'settings'\) return noAccountPage\(\);/);
 });
 

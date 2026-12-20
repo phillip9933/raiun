@@ -1,7 +1,4 @@
-use crate::{
-    tests::{GRAPH, fixture},
-    *,
-};
+use crate::{tests::fixture, *};
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -9,6 +6,10 @@ use std::{
     thread,
     time::Instant,
 };
+
+const GRAPH: &str = r#"{"value":[{"id":"storage$space","name":"Personal","driveType":"personal","root":{"id":"storage$space!space","webDavUrl":"http://127.0.0.1:PORT/dav/spaces/storage%24space/"}}]}"#;
+const ROOT_ID: &str = "storage$space!space";
+const SOURCE_ID: &str = "storage$space!source";
 
 const DESTINATION_EMPTY: u8 = 1;
 const DESTINATION_FORBIDDEN: u8 = 2;
@@ -35,12 +36,12 @@ struct FixtureOptions {
 
 fn request(client: &OpenCloudClient) -> ConditionalRenameRequest<'static> {
     ConditionalRenameRequest {
-        space: "drive-1",
+        space: "storage$space",
         remote_root_path: "/",
-        expected_root_id: "root",
+        expected_root_id: ROOT_ID,
         source_relative_path: "source.txt",
         destination_relative_path: "renamed.txt",
-        expected_source_id: "file-id",
+        expected_source_id: SOURCE_ID,
         expected_source_size: 4,
         expected_source_etag: "\"source-etag\"",
         context: RangeReadContext {
@@ -136,26 +137,30 @@ fn dynamic_fixture(
                             "200 OK",
                             &GRAPH.replace("127.0.0.1:PORT", &authority),
                         );
-                    } else if method == "PROPFIND" && path == "/dav/personal/" {
+                    } else if method == "PROPFIND" && path == "/dav/spaces/storage%24space/" {
                         root_calls = root_calls.saturating_add(1);
                         let root_id =
                             if options.wrong_root_id || options.wrong_root_call == root_calls {
-                                "replacement-root"
+                                "storage$space!replacement-root"
                             } else {
-                                "root"
+                                ROOT_ID
                             };
                         write_response(&mut stream, "207 Multi-Status", &root_xml(root_id));
-                    } else if method == "PROPFIND" && path == "/dav/personal/source.txt" {
+                    } else if method == "PROPFIND"
+                        && path == "/dav/spaces/storage%24space/source.txt"
+                    {
                         source_calls = source_calls.saturating_add(1);
                         let source_id = if options.wrong_source_id
                             || options.wrong_source_call == source_calls
                         {
-                            "replacement-file"
+                            "storage$space!replacement-file"
                         } else {
-                            "file-id"
+                            SOURCE_ID
                         };
                         write_response(&mut stream, "207 Multi-Status", &source_xml(source_id));
-                    } else if method == "PROPFIND" && path == "/dav/personal/renamed.txt" {
+                    } else if method == "PROPFIND"
+                        && path == "/dav/spaces/storage%24space/renamed.txt"
+                    {
                         destination_calls = destination_calls.saturating_add(1);
                         if options.destination_exists {
                             write_response(&mut stream, "207 Multi-Status", &destination_xml());
@@ -231,18 +236,18 @@ fn write_response(stream: &mut std::net::TcpStream, status: &str, body: &str) {
 
 fn root_xml(id: &str) -> String {
     format!(
-        r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/personal/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:getcontentlength>0</d:getcontentlength><d:getetag>"root-etag"</d:getetag><oc:fileid>{id}</oc:fileid><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#
+        r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/spaces/storage%24space/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><d:getcontentlength>0</d:getcontentlength><d:getetag>"root-etag"</d:getetag><oc:fileid>{id}</oc:fileid><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#
     )
 }
 
 fn source_xml(id: &str) -> String {
     format!(
-        r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/personal/source.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>4</d:getcontentlength><d:getetag>"source-etag"</d:getetag><oc:fileid>{id}</oc:fileid><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#
+        r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/spaces/storage%24space/source.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>4</d:getcontentlength><d:getetag>"source-etag"</d:getetag><oc:fileid>{id}</oc:fileid><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#
     )
 }
 
 fn destination_xml() -> String {
-    r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/personal/renamed.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>4</d:getcontentlength><d:getetag>"destination-etag"</d:getetag><oc:fileid>destination-id</oc:fileid><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#.to_owned()
+    r#"<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:response><d:href>/dav/spaces/storage%24space/renamed.txt</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>4</d:getcontentlength><d:getetag>"destination-etag"</d:getetag><oc:fileid>storage$space!destination</oc:fileid><oc:permissions>RDNVW</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#.to_owned()
 }
 
 fn finish(stop: Sender<()>, worker: thread::JoinHandle<Vec<String>>) -> Vec<String> {
@@ -328,11 +333,19 @@ fn one_move_uses_if_match_overwrite_false_and_treats_post_send_statuses_as_uncer
             1,
             "outcome={outcome}; request_lines={request_lines:?}"
         );
-        assert!(moves[0].starts_with("MOVE /dav/personal/source.txt "));
-        let headers = moves[0].to_ascii_lowercase();
-        assert!(headers.contains("if-match: \"source-etag\""));
-        assert!(headers.contains("overwrite: f"));
-        assert!(headers.contains(&format!("destination: {server}/dav/personal/renamed.txt")));
+        assert!(moves[0].starts_with("MOVE /dav/spaces/storage%24space%21source/ "));
+        let header = |wanted: &str| {
+            moves[0].lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case(wanted).then(|| value.trim())
+            })
+        };
+        assert_eq!(header("If-Match"), Some("\"source-etag\""));
+        assert_eq!(header("Overwrite"), Some("F"));
+        assert_eq!(
+            header("Destination"),
+            Some(format!("{server}/dav/spaces/storage%24space/renamed.txt").as_str())
+        );
         assert_eq!(
             seen.last().map(|line| line.starts_with("MOVE ")),
             Some(true)
@@ -429,7 +442,8 @@ fn final_destination_checks_require_wire_404_not_empty_or_other_success_response
         if call == 3 {
             assert_eq!(
                 seen.iter()
-                    .filter(|line| line.starts_with("PROPFIND /dav/personal/renamed.txt "))
+                    .filter(|line| line
+                        .starts_with("PROPFIND /dav/spaces/storage%24space/renamed.txt "))
                     .count(),
                 3
             );
@@ -445,7 +459,7 @@ fn final_destination_checks_require_wire_404_not_empty_or_other_success_response
     assert!(matches!(result, Ok(ConditionalRenameResponse::Renamed)));
     assert_eq!(
         seen.iter()
-            .filter(|line| line.starts_with("PROPFIND /dav/personal/renamed.txt "))
+            .filter(|line| line.starts_with("PROPFIND /dav/spaces/storage%24space/renamed.txt "))
             .count(),
         3
     );
@@ -458,12 +472,15 @@ fn final_destination_checks_require_wire_404_not_empty_or_other_success_response
 #[test]
 fn graph_dav_url_query_or_userinfo_fails_before_move() {
     for hostile_url in [
-        "http://127.0.0.1:PORT/dav/personal/?selector=1",
-        "http://user@127.0.0.1:PORT/dav/personal/",
+        "http://127.0.0.1:PORT/dav/spaces/storage%24space/?selector=1",
+        "http://user@127.0.0.1:PORT/dav/spaces/storage%24space/",
     ] {
         let (server, worker) = fixture(vec![(
             "200 OK",
-            GRAPH.replace("http://127.0.0.1:PORT/dav/personal/", hostile_url),
+            GRAPH.replace(
+                "http://127.0.0.1:PORT/dav/spaces/storage%24space/",
+                hostile_url,
+            ),
         )]);
         let client = OpenCloudClient::new_with_proxy(
             &server,
@@ -497,14 +514,14 @@ fn r55_pre_send_claim_rejection_occurs_after_proofs_and_sends_no_move() {
     assert_eq!(calls.get(), 1);
     assert_eq!(
         seen.iter()
-            .filter(|line| line.starts_with("PROPFIND /dav/personal/source.txt "))
+            .filter(|line| line.starts_with("PROPFIND /dav/spaces/storage%24space/source.txt "))
             .count(),
         3,
         "the callback runs only after both source proofs"
     );
     assert_eq!(
         seen.iter()
-            .filter(|line| line.starts_with("PROPFIND /dav/personal/renamed.txt "))
+            .filter(|line| line.starts_with("PROPFIND /dav/spaces/storage%24space/renamed.txt "))
             .count(),
         3,
         "the callback runs only after both destination absence proofs"
@@ -512,7 +529,7 @@ fn r55_pre_send_claim_rejection_occurs_after_proofs_and_sends_no_move() {
     assert!(seen.iter().all(|line| !line.starts_with("MOVE ")));
 }
 
-fn assert_final_proof_refused(options: FixtureOptions) -> Vec<String> {
+fn assert_final_proof_refused(options: FixtureOptions, expected_error: &str) -> Vec<String> {
     let (client, _server, stop, worker) = dynamic_fixture(options, FinalAction::Drop);
     let called = std::cell::Cell::new(false);
     let result = client.conditional_rename_with_context_before_send(request(&client), || {
@@ -520,7 +537,11 @@ fn assert_final_proof_refused(options: FixtureOptions) -> Vec<String> {
         Ok(())
     });
     let seen = finish(stop, worker);
-    assert!(matches!(result, Err(error) if error.kind == ErrorKind::Conflict));
+    let Err(error) = result else {
+        panic!("invalid final proof must refuse the rename");
+    };
+    assert_eq!(error.kind, ErrorKind::Conflict);
+    assert_eq!(error.message, expected_error);
     assert!(
         !called.get(),
         "invalid final proof must precede the send claim"
@@ -531,21 +552,24 @@ fn assert_final_proof_refused(options: FixtureOptions) -> Vec<String> {
 
 #[test]
 fn r56_final_root_identity_proof_refuses_before_send_claim() {
-    // Root check 6 is only the missing-destination writable-parent fallback.
-    // Check 7 is the second explicit configured-root identity validation.
-    let seen = assert_final_proof_refused(FixtureOptions {
-        wrong_root_call: 7,
-        ..FixtureOptions::default()
-    });
-    assert_eq!(
-        seen.iter()
-            .filter(|line| line.starts_with("PROPFIND /dav/personal/ "))
-            .count(),
-        7
+    // Destination admission reuses its freshly observed parent. The next
+    // root read is the final explicit configured-root identity check.
+    let seen = assert_final_proof_refused(
+        FixtureOptions {
+            wrong_root_call: 6,
+            ..FixtureOptions::default()
+        },
+        "configured remote root identity changed",
     );
     assert_eq!(
         seen.iter()
-            .filter(|line| line.starts_with("PROPFIND /dav/personal/source.txt "))
+            .filter(|line| line.starts_with("PROPFIND /dav/spaces/storage%24space/ "))
+            .count(),
+        6
+    );
+    assert_eq!(
+        seen.iter()
+            .filter(|line| line.starts_with("PROPFIND /dav/spaces/storage%24space/source.txt "))
             .count(),
         2
     );
@@ -553,21 +577,24 @@ fn r56_final_root_identity_proof_refuses_before_send_claim() {
 
 #[test]
 fn r56_final_source_identity_proof_refuses_before_send_claim() {
-    let seen = assert_final_proof_refused(FixtureOptions {
-        wrong_source_call: 3,
-        ..FixtureOptions::default()
-    });
+    let seen = assert_final_proof_refused(
+        FixtureOptions {
+            wrong_source_call: 3,
+            ..FixtureOptions::default()
+        },
+        "source changed before conditional MOVE",
+    );
     assert_eq!(
         seen.iter()
-            .filter(|line| line.starts_with("PROPFIND /dav/personal/source.txt "))
+            .filter(|line| line.starts_with("PROPFIND /dav/spaces/storage%24space/source.txt "))
             .count(),
         3
     );
     assert_eq!(
         seen.iter()
-            .filter(|line| line.starts_with("PROPFIND /dav/personal/ "))
+            .filter(|line| line.starts_with("PROPFIND /dav/spaces/storage%24space/ "))
             .count(),
-        7
+        6
     );
 }
 

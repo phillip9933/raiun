@@ -1,6 +1,6 @@
 [package]
 name = "raiun-desktop-shell"
-version = "0.7.5"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.90"
 publish = false

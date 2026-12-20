@@ -9,6 +9,10 @@ const moduleUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString(
 const { transferPresentation, transferTabSummary, transferCounts } = await import(moduleUrl);
 
 test('known transfer states keep incomplete work out of history', () => {
+  assert.equal(transferPresentation('uploading').tab, 'active');
+  assert.equal(transferPresentation('uploading').label, 'Uploading');
+  assert.equal(transferPresentation('confirming_upload').tab, 'active');
+  assert.equal(transferPresentation('confirming_upload').label, 'Confirming cloud copy');
   assert.equal(transferPresentation('verifying').tab, 'active');
   assert.equal(transferPresentation('verifying').label, 'Checking cloud copy');
   assert.equal(transferPresentation('verifying').tone, 'info');
@@ -44,9 +48,9 @@ test('counts partition every input record once and do not mutate inputs', () => 
   assert.deepEqual(items, before);
 });
 
-test('tab summaries scope empty states to folder sync and keep saved edits separate', () => {
+test('tab summaries include provider activity and keep saved edits separate', () => {
   const history = transferTabSummary('history');
-  assert.match(history.description, /folder-sync/);
+  assert.match(history.description, /provider activity/);
   assert.match(history.emptyHelp, /Saved edits and recovery records are listed separately/);
   assert.doesNotMatch(history.emptyHelp, /No saved edits/);
 });

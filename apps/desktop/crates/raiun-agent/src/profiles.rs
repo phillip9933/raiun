@@ -17,7 +17,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -50,6 +50,56 @@ struct ManagerState {
     runtimes: BTreeMap<String, Arc<Runtime>>,
 }
 
+// The socket pool is shared by every profile. Bound simultaneous requests
+// that can wait behind sync, before they take even the profile mutation gate.
+// Leave a slot for locking a vault and another for ordinary control traffic.
+// A rejected request has not started and must never be queued for later replay.
+#[derive(Default)]
+struct SyncAdmissions(AtomicUsize);
+
+struct SyncPermit<'a>(&'a AtomicUsize);
+
+impl SyncAdmissions {
+    fn admit(&self, action: &str) -> Result<Option<SyncPermit<'_>>, String> {
+        let limit = match action {
+            "vault_reconcile_edits_latest" => return Ok(None),
+            "vault_lock" => super::CONTROL_WORKERS - 1,
+            "media_job_set" | "media_job_run" | "media_job_remove" | "media_job_verify_upload" => {
+                super::CONTROL_WORKERS - 2
+            }
+            _ if action.starts_with("vault_") => super::CONTROL_WORKERS - 2,
+            _ => return Ok(None),
+        };
+        // The counter only limits capacity. The existing locks and epochs
+        // still provide all ordering and authorization for the operation.
+        let mut count = self.0.load(Ordering::Relaxed);
+        loop {
+            if count >= limit {
+                return Err(
+                    "The agent is busy with encrypted files or media backups. Try again shortly."
+                        .into(),
+                );
+            }
+            match self.0.compare_exchange_weak(
+                count,
+                count + 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => break,
+                Err(current) => count = current,
+            }
+        }
+        Ok(Some(SyncPermit(&self.0)))
+    }
+}
+
+impl Drop for SyncPermit<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Owns the selected profile and each profile's independent engine runtime.
 pub struct ProfileManager {
     mode: RuntimeMode,
@@ -58,6 +108,7 @@ pub struct ProfileManager {
     state: Mutex<ManagerState>,
     /// Serialize changes that can create cross-profile path overlaps.
     mutation_gate: Mutex<()>,
+    sync_admissions: SyncAdmissions,
     shutdown_requested: AtomicBool,
 }
 
@@ -103,6 +154,7 @@ impl ProfileManager {
             vaults,
             state: Mutex::new(ManagerState { registry, runtimes }),
             mutation_gate: Mutex::new(()),
+            sync_admissions: SyncAdmissions::default(),
             shutdown_requested: AtomicBool::new(false),
         });
         let runtimes = manager
@@ -132,7 +184,12 @@ impl ProfileManager {
         if self.mode == RuntimeMode::MountOnly && password.is_some() {
             return Err("Passwords are unavailable in the mount-only client".into());
         }
-        if request.get("action").and_then(Value::as_str) == Some("auth_app_token") {
+        let action = request
+            .get("action")
+            .and_then(Value::as_str)
+            .ok_or("Missing action")?;
+        let _permit = self.sync_admissions.admit(action)?;
+        if action == "auth_app_token" {
             if password.is_some() {
                 return Err("Password is not accepted for app-token login".into());
             }
@@ -143,21 +200,20 @@ impl ProfileManager {
         if app_token.is_some() {
             return Err("App tokens are only accepted by app-token login".into());
         }
-        if request.get("action").and_then(Value::as_str) == Some("sharing_link_create") {
+        if action == "sharing_link_create" {
             let sharing = crate::sharing_wire::Request::parse(&request)?
                 .with_public_link_password(password)?;
             return self.execute_sharing(sharing);
         }
-        if request
-            .get("action")
-            .and_then(Value::as_str)
-            .is_some_and(|a| matches!(a, "vault_unlock" | "vault_unlock_offline" | "vault_create"))
-        {
+        if matches!(
+            action,
+            "vault_unlock" | "vault_unlock_offline" | "vault_create"
+        ) {
             self.ensure_running()?;
             let (_, runtime) = self.resolve_runtime(&request)?;
             return runtime.handle_vault(strip_profile_id(request), password);
         }
-        if request.get("action").and_then(Value::as_str) == Some("vault_resolve_unlock_target") {
+        if action == "vault_resolve_unlock_target" {
             self.ensure_running()?;
             if password.is_some() {
                 return Err("Password is not accepted by the unlock target resolver".into());
@@ -176,10 +232,6 @@ impl ProfileManager {
         if password.is_some() {
             return Err("Password is only accepted by a vault operation".into());
         }
-        let action = request
-            .get("action")
-            .and_then(Value::as_str)
-            .ok_or("Missing action")?;
         match action {
             "accounts" => self.accounts(),
             "diagnostics" => {
@@ -1549,9 +1601,81 @@ mod tests {
                 runtimes: BTreeMap::from([(DEFAULT_ID.into(), runtime)]),
             }),
             mutation_gate: Mutex::new(()),
+            sync_admissions: SyncAdmissions::default(),
             shutdown_requested: AtomicBool::new(false),
         });
         (manager, removed)
+    }
+
+    #[test]
+    fn saturated_sync_requests_leave_control_and_vault_lock_capacity() {
+        use std::time::{Duration, Instant};
+
+        let temp = tempdir().unwrap();
+        let (manager, _) = removal_fixture(temp.path(), false);
+        let runtime = manager.state.lock().unwrap().runtimes[DEFAULT_ID].clone();
+        runtime.settings.lock().unwrap().account_id = Some("abcd".into());
+        let held = runtime.sync_gate.lock().unwrap();
+        let vault =
+            |action: &str| json!({"action":action,"space_id":"space","root_resource_id":"root"});
+        let spawn = |request| {
+            let manager = manager.clone();
+            std::thread::spawn(move || manager.handle(request))
+        };
+        let wait_for_admission = |count| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while manager.sync_admissions.0.load(Ordering::Relaxed) != count {
+                assert!(Instant::now() < deadline, "requests did not reach the gate");
+                std::thread::yield_now();
+            }
+        };
+        let roots = spawn(vault("vault_unlocked_roots"));
+        let media = spawn(json!({"action":"media_job_remove", "job_id":"missing",
+            "expected_revision":1, "expected_account_id":"abcd"}));
+        wait_for_admission(2);
+        let lock = spawn(vault("vault_lock"));
+        wait_for_admission(3);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let control = {
+            let manager = manager.clone();
+            std::thread::spawn(move || {
+                for action in [
+                    "vault_operations",
+                    "vault_unlock_offline",
+                    "media_job_run",
+                    "media_job_set",
+                    "media_job_verify_upload",
+                    "vault_lock",
+                ] {
+                    assert!(manager.handle(vault(action)).unwrap_err().contains("busy"));
+                }
+                assert_eq!(
+                    manager.handle(json!({"action":"status"})).unwrap()["profile_id"],
+                    DEFAULT_ID
+                );
+                assert_eq!(
+                    manager.handle(json!({"action":"transfers"})).unwrap_err(),
+                    "Sign in first"
+                );
+                assert_eq!(
+                    manager
+                        .handle(vault("vault_reconcile_edits_latest"))
+                        .unwrap()["available"],
+                    false
+                );
+                tx.send(()).unwrap();
+            })
+        };
+        let responsive = rx.recv_timeout(Duration::from_secs(3));
+        assert!(!lock.is_finished());
+        drop(held);
+        control.join().unwrap();
+        responsive.unwrap();
+        assert!(roots.join().unwrap().is_ok());
+        assert!(media.join().unwrap().unwrap_err().contains("not found"));
+        assert_eq!(lock.join().unwrap().unwrap()["unlocked"], false);
+        assert_eq!(manager.sync_admissions.0.load(Ordering::Relaxed), 0);
+        assert!(manager.handle(json!({"action":"shutdown"})).is_ok());
     }
 
     #[test]

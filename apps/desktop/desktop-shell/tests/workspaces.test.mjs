@@ -35,7 +35,7 @@ test('workspace navigation uses guarded loaders and avoids replacing identical r
   assert.match(main, /if \(page === 'encrypted'\) \{ leaveWorkspacePage\(page\); void openEncryptedAccess\(\); return; \}/);
   assert.match(main, /if \(!isCurrentAccount\(epoch\) \|\| !state\.pickerOpen \|\| state\.pickerPurpose !== 'offline'\) return;/);
   assert.match(main, /if \(!isCurrentAccount\(epoch\) \|\| !state\.vaultAccessOpen\) return;/);
-  assert.match(main, /if \(markup !== lastRenderedMarkup\) \{\s*app\.innerHTML = markup;/);
+  assert.match(main, /if \(markup !== lastRenderedMarkup\) \{\s*const canPatchTransfers = sameView && state\.page === 'transfers'\s*&& renderedAccountEpoch === state\.accountEpoch\s*&& renderedAuthGeneration === \(state\.status\?\.auth_generation \?\? null\);\s*if \(!canPatchTransfers \|\| !patchRenderRegions\(app, lastRenderedMarkup, markup, bind\)\) \{\s*app\.innerHTML = markup;/);
   assert.match(main, /main\.scrollTop = previousMainScroll/);
   assert.match(main, /replacement\.focus\(\{ preventScroll: true \}\)/);
   assert.doesNotMatch(main, /data-action="manage-windows-offline-files"/);
@@ -45,8 +45,9 @@ test('workspace navigation uses guarded loaders and avoids replacing identical r
 });
 
 test('changed passive-refresh markup restores stable button focus only in the same account epoch', () => {
-  assert.match(main, /const stableButtonFocusKeys = \['action', 'page'/);
+  assert.match(main, /const stableButtonFocusKeys = \[[^\]\n]*'restoreAllActivityIssues'[^\]\n]*'rescanTransferId'/);
+  assert.match(main, /data-action="sync-now" data-rescan-transfer-id="\$\{esc\(String\(item\.id\)\)\}"/);
   assert.match(main, /focusedButton\.accountEpoch === state\.accountEpoch && focusedButton\.profileId === state\.selectedAccount/);
   assert.match(main, /replacement\.focus\(\{ preventScroll: true \}\)/);
-  assert.match(main, /if \(markup !== lastRenderedMarkup\) \{\s*app\.innerHTML = markup;/);
+  assert.match(main, /Object\.entries\(focusedButton\.dataset\)\.every\(\(\[key, value\]\) => button\.dataset\[key\] === value\)/);
 });

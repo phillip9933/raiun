@@ -1580,7 +1580,7 @@ impl VaultOfflineCache {
         envelope
             .write_all(&body_len.to_be_bytes())
             .map_err(io_error)?;
-        envelope.write_all(&metadata).map_err(io_error)?;
+        envelope.write_all(metadata).map_err(io_error)?;
         source.seek(SeekFrom::Start(0)).map_err(io_error)?;
         copy_exact_bounded(source, &mut envelope, body_len)?;
         let mut extra = [0u8; 1];

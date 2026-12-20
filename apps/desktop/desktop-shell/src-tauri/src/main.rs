@@ -9,8 +9,8 @@ use lifecycle::agent_start_action;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use lifecycle::sibling_agent_path;
 use lifecycle::{
-    agent_action_waits_for_completion, agent_response_timeout, has_background_argument,
-    should_prevent_exit, should_show_initial_window, tray_status_label,
+    agent_response_timeout, has_background_argument, should_prevent_exit,
+    should_show_initial_window, tray_status_label,
 };
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use raiun_control::{encode_json_line, read_json_line};
@@ -53,6 +53,7 @@ struct ShellState {
     tray: Mutex<Option<tauri::tray::TrayIcon<tauri::Wry>>>,
     tray_available: AtomicBool,
     main_window_open: AtomicBool,
+    pending_window_save: Mutex<Option<(std::time::Instant, WindowPreferences)>>,
     tray_status_revision: AtomicU64,
     pause_action_busy: AtomicBool,
     sync_action_busy: AtomicBool,
@@ -1313,16 +1314,9 @@ fn request_agent_guarded(mut message: AgentRequest) -> Result<Value, String> {
                 socket.display()
             )
         })?;
-        let action = message.get("action").and_then(Value::as_str).unwrap_or("");
+        let completion = lifecycle::agent_action_waits_for_completion(action);
         stream
-            .set_read_timeout(if agent_action_waits_for_completion(action) {
-                // Shutdown drains writes and unmounts; Space pause waits for an
-                // active folder sync to finish before acknowledging the pause.
-                // A short IPC timeout could report failure while either continues.
-                None
-            } else {
-                Some(agent_response_timeout(action))
-            })
+            .set_read_timeout(Some(agent_response_timeout(action)))
             .map_err(|error| format!("Could not set agent response timeout: {error}"))?;
         stream
             .set_write_timeout(Some(Duration::from_secs(10)))
@@ -1336,21 +1330,30 @@ fn request_agent_guarded(mut message: AgentRequest) -> Result<Value, String> {
         if contains_secret {
             encoded.zeroize();
         }
-        let response = read_json_line(&mut stream)
-            .map_err(|error| format!("Could not read Raiun agent response: {error}"))?;
+        let response = read_json_line(&mut stream).map_err(|error| {
+            if completion {
+                format!("Could not confirm completion. The operation may still be running. Check its status before retrying. ({error})")
+            } else {
+                format!("Could not read Raiun agent response: {error}")
+            }
+        })?;
         serde_json::from_slice(&response)
             .map_err(|error| format!("Raiun agent returned invalid JSON: {error}"))
     }
     #[cfg(target_os = "windows")]
     {
         use raiun_control_windows::connect_current_user;
-        let timeout = if agent_action_waits_for_completion(action) {
-            Duration::from_secs(300)
+        let cloud_copy_check = action == "windows_recovery_check_cloud";
+        let timeout = if cloud_copy_check {
+            Duration::from_secs(30)
         } else {
             agent_response_timeout(action)
         };
         let mut stream = connect_current_user(timeout)
             .map_err(|error| format!("Could not connect to the Raiun agent pipe: {error}"))?;
+        if cloud_copy_check {
+            stream.set_io_timeout(Duration::from_secs(10));
+        }
         let mut encoded = Zeroizing::new(
             encode_json_line(&message.value)
                 .map_err(|error| format!("Could not encode agent request: {error}"))?,
@@ -1361,6 +1364,11 @@ fn request_agent_guarded(mut message: AgentRequest) -> Result<Value, String> {
             .map_err(|error| format!("Could not send request to Raiun agent: {error}"))?;
         if !contains_secret {
             encoded.zeroize();
+        }
+        if cloud_copy_check {
+            // Keep connection and request-write waits ordinary and bounded;
+            // only this read-only check's response can use its full allowance.
+            stream.set_io_timeout(agent_response_timeout("windows_recovery_check_cloud"));
         }
         let response = read_json_line(&mut stream)
             .map_err(|error| format!("Could not read Raiun agent response: {error}"))?;
@@ -1402,6 +1410,7 @@ fn show_window(app: &AppHandle) {
     let (width, height) = restored_window_size(&preferences);
     if tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
         .title("Raiun Desktop")
+        .decorations(false)
         .inner_size(width as f64, height as f64)
         .min_inner_size(MIN_WINDOW_SIZE.0 as f64, MIN_WINDOW_SIZE.1 as f64)
         .center()
@@ -1429,7 +1438,11 @@ fn window_preferences_path(app: &AppHandle) -> Option<std::path::PathBuf> {
 }
 
 fn load_window_preferences(app: &AppHandle) -> Option<WindowPreferences> {
-    let bytes = std::fs::read(window_preferences_path(app)?).ok()?;
+    read_window_preferences(&window_preferences_path(app)?)
+}
+
+fn read_window_preferences(path: &std::path::Path) -> Option<WindowPreferences> {
+    let bytes = std::fs::read(path).ok()?;
     let value: Value = serde_json::from_slice(&bytes).ok()?;
     Some(WindowPreferences {
         width: value
@@ -1447,29 +1460,85 @@ fn load_window_preferences(app: &AppHandle) -> Option<WindowPreferences> {
     })
 }
 
-fn save_window_preferences(window: &tauri::Window) {
-    let Some(path) = window_preferences_path(window.app_handle()) else {
+impl WindowPreferences {
+    fn resized(&mut self, width: u32, height: u32, maximized: bool) {
+        self.maximized = maximized;
+        if !maximized {
+            self.width = Some(width);
+            self.height = Some(height);
+        }
+    }
+}
+
+// Keep one pending size per burst. The worker only touches captured data,
+// never the native window, and closing flushes before a tray reopen.
+fn save_window_preferences(window: &tauri::Window, flush: bool) {
+    let app = window.app_handle();
+    let Some(state) = app.try_state::<ShellState>() else {
         return;
     };
     let Ok(size) = window.inner_size() else {
         return;
     };
-    let scale_factor = window.scale_factor().unwrap_or(1.0);
+    let scale = window.scale_factor().unwrap_or(1.0);
     let maximized = window.is_maximized().unwrap_or(false);
-    let existing = load_window_preferences(window.app_handle()).unwrap_or_default();
-    let preferences = WindowPreferences {
-        width: if maximized {
-            existing.width
-        } else {
-            Some((size.width as f64 / scale_factor).round() as u32)
-        },
-        height: if maximized {
-            existing.height
-        } else {
-            Some((size.height as f64 / scale_factor).round() as u32)
-        },
-        maximized,
+    let Ok(mut pending) = state.pending_window_save.lock() else {
+        return;
     };
+    let start_worker = pending.is_none();
+    let deadline = std::time::Instant::now() + Duration::from_millis(350);
+    let (due, preferences) =
+        pending.get_or_insert_with(|| (deadline, WindowPreferences::default()));
+    *due = deadline;
+    preferences.resized(
+        (size.width as f64 / scale).round() as u32,
+        (size.height as f64 / scale).round() as u32,
+        maximized,
+    );
+    if !flush && !start_worker {
+        return;
+    }
+    let Some(path) = window_preferences_path(app) else {
+        *pending = None;
+        return;
+    };
+    if flush {
+        if let Some((_, preferences)) = pending.take() {
+            write_window_preferences(&path, preferences);
+        }
+        return;
+    }
+    drop(pending);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<ShellState>();
+        let mut next = deadline;
+        loop {
+            std::thread::sleep(next.saturating_duration_since(std::time::Instant::now()));
+            let Ok(mut pending) = state.pending_window_save.lock() else {
+                return;
+            };
+            let Some((due, _)) = pending.as_ref() else {
+                return;
+            };
+            if *due > std::time::Instant::now() {
+                next = *due;
+                continue;
+            }
+            if let Some((_, preferences)) = pending.take() {
+                write_window_preferences(&path, preferences);
+            }
+            return;
+        }
+    });
+}
+
+fn write_window_preferences(path: &std::path::Path, mut preferences: WindowPreferences) {
+    if preferences.maximized && preferences.width.is_none() {
+        let existing = read_window_preferences(path).unwrap_or_default();
+        preferences.width = existing.width;
+        preferences.height = existing.height;
+    }
     let Some(parent) = path.parent() else {
         return;
     };
@@ -1482,9 +1551,9 @@ fn save_window_preferences(window: &tauri::Window) {
         "height": preferences.height,
         "maximized": preferences.maximized,
     })) && std::fs::write(&temporary, bytes).is_ok()
-        && std::fs::rename(&temporary, &path).is_err()
+        && std::fs::rename(&temporary, path).is_err()
     {
-        let _ = std::fs::copy(&temporary, &path);
+        let _ = std::fs::copy(&temporary, path);
         let _ = std::fs::remove_file(temporary);
     }
 }
@@ -1519,7 +1588,7 @@ fn restored_window_size(preferences: &WindowPreferences) -> (u32, u32) {
 fn close_window_to_tray(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let webview: &tauri::Webview = window.as_ref();
-        save_window_preferences(&webview.window());
+        save_window_preferences(&webview.window(), true);
         // Release the WebView when no window is visible. The tray and agent
         // remain alive; reopening restores the saved window geometry.
         let _ = window.destroy();
@@ -1547,6 +1616,24 @@ fn tray_action(action: &str, args: Value) -> Result<Value, String> {
             .to_owned());
     }
     Ok(response.get("data").cloned().unwrap_or(Value::Null))
+}
+
+// Linux's GTK tray exporter drops custom icon children. A text-presentation
+// glyph travels with the native menu label and follows the panel's foreground.
+fn tray_pause_action_label(paused: bool) -> String {
+    #[cfg(target_os = "linux")]
+    let icon = if paused { "▶︎  " } else { "⏸︎  " };
+    #[cfg(not(target_os = "linux"))]
+    let icon = "";
+    format!("{icon}{}", lifecycle::tray_pause_menu_label(paused))
+}
+
+fn tray_force_sync_label() -> String {
+    #[cfg(target_os = "linux")]
+    let icon = "⟳  ";
+    #[cfg(not(target_os = "linux"))]
+    let icon = "";
+    format!("{icon}{}", lifecycle::TRAY_SYNC_IDLE_LABEL)
 }
 
 fn update_tray_status(app: &AppHandle, notify_ui: bool) {
@@ -1602,10 +1689,11 @@ fn update_tray_status(app: &AppHandle, notify_ui: bool) {
                     )
                 })
                 .unwrap_or_default();
+            let pause_label = tray_pause_action_label(paused);
             let _ = items.pause.set_text(if pause_busy {
                 "Updating sync…"
             } else {
-                lifecycle::tray_pause_menu_label(paused)
+                &pause_label
             });
             let _ = items
                 .pause
@@ -1755,7 +1843,7 @@ fn run_sync_action(app: &AppHandle) {
             update_tray_status(&app, true);
             std::thread::sleep(Duration::from_secs(3));
             if let Some(items) = app.try_state::<TrayMenuState>() {
-                let _ = items.sync.set_text(lifecycle::TRAY_SYNC_IDLE_LABEL);
+                let _ = items.sync.set_text(tray_force_sync_label());
             }
         }
         if let Some(state) = app.try_state::<ShellState>() {
@@ -1818,7 +1906,6 @@ fn run_quit_action(app: &AppHandle) {
                 }
                 emit_tray_action(&app, "quit", "failed");
                 report_tray_error(&app, error);
-                update_tray_status(&app, true);
                 start_tray_status_poller(&app);
             }
         }
@@ -2038,7 +2125,7 @@ fn main() {
                         run_quit_action(window.app_handle());
                     }
                 }
-                tauri::WindowEvent::Resized(_) => save_window_preferences(window),
+                tauri::WindowEvent::Resized(_) => save_window_preferences(window, false),
                 tauri::WindowEvent::Destroyed => {
                     if let Some(state) = window.app_handle().try_state::<ShellState>() {
                         state.main_window_open.store(false, Ordering::Release);
@@ -2069,11 +2156,11 @@ fn main() {
             let open = IconMenuItem::with_id(app, "open", "Open Raiun", true, Some(tray_logo_image()), None::<&str>)?;
             let folders = IconMenuItem::with_id(app, "folders", "Synced Folders", true, Some(tray_item_icon(TrayGlyph::Folder, [81, 129, 73, 255])), None::<&str>)?;
             let transfers = IconMenuItem::with_id(app, "transfers", "Transfers", true, Some(tray_item_icon(TrayGlyph::Transfers, [92, 111, 168, 255])), None::<&str>)?;
-            let pause = MenuItem::with_id(app, "pause", "Pause sync", true, None::<&str>)?;
+            let pause = MenuItem::with_id(app, "pause", tray_pause_action_label(false), true, None::<&str>)?;
             let sync = MenuItem::with_id(
                 app,
                 "sync",
-                lifecycle::TRAY_SYNC_IDLE_LABEL,
+                tray_force_sync_label(),
                 true,
                 None::<&str>,
             )?;
@@ -2096,14 +2183,15 @@ fn main() {
                 .menu(&menu)
                 .on_menu_event(move |app, event| {
                     match event.id().as_ref() {
-                        "status" => update_tray_status(app, true),
+                        "status" => {},
                         "open" => show_window(app),
                         "folders" => navigate_window(app, "folders"),
                         "transfers" => navigate_window(app, "transfers"),
-                        "pause" => run_pause_action(app),
-                        "sync" => run_sync_action(app),
-                        "quit" => run_quit_action(app),
-                        _ => {}
+                        // These actions own their refresh or stop the poller.
+                        "pause" => return run_pause_action(app),
+                        "sync" => return run_sync_action(app),
+                        "quit" => return run_quit_action(app),
+                        _ => return,
                     }
                     update_tray_status(app, true);
                 })
@@ -2159,12 +2247,10 @@ fn main() {
     }
 }
 
-fn tray_pixels() -> Vec<u8> {
-    include_bytes!("../icons/tray.rgba").to_vec()
-}
-
 fn tray_logo_image() -> tauri::image::Image<'static> {
-    tauri::image::Image::new_owned(tray_pixels(), 32, 32)
+    const SIZE: u32 = 64;
+    const PIXELS: &[u8; (SIZE * SIZE * 4) as usize] = include_bytes!("../icons/tray.rgba");
+    tauri::image::Image::new(PIXELS, SIZE, SIZE)
 }
 
 #[cfg(test)]
@@ -2471,11 +2557,10 @@ mod shell_tests {
 
     #[test]
     fn reopened_window_uses_saved_size_and_preserves_maximized_state() {
-        let prefs = WindowPreferences {
-            width: Some(1280),
-            height: Some(840),
-            maximized: true,
-        };
+        let mut prefs = WindowPreferences::default();
+        prefs.resized(1100, 800, false);
+        prefs.resized(1280, 840, false);
+        prefs.resized(1920, 1080, true);
         assert_eq!(restored_window_size(&prefs), (1280, 840));
         assert!(prefs.maximized);
     }

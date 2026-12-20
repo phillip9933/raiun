@@ -74,6 +74,10 @@ impl VaultVerifiedFileRename {
             && g.load(Ordering::Acquire) == v
     }
 }
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Keep the owned proof type in the public file rename result"
+)]
 pub enum VaultFileRenameOutcome {
     Verified(VaultVerifiedFileRename),
     NeedsReconciliation,
@@ -388,6 +392,10 @@ impl VaultVerifiedDirectoryRename {
         &self.entries
     }
 }
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Keep the owned proof type in the public directory rename result"
+)]
 pub enum VaultDirectoryRenameOutcome {
     Verified(VaultVerifiedDirectoryRename),
     NeedsReconciliation,

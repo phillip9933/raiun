@@ -10,29 +10,23 @@ OpenCloud/
     Team space/
 ```
 
-**Desktop 0.7.4 Beta for Linux and Windows x86_64.** Source is in the Raiun monorepo at `apps/desktop`, alongside Android at `apps/android`; each app has its own version and build. Linux and Windows share the Desktop version. Download the AppImage or Windows setup installer from the [Desktop 0.7.4 Beta page](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.7.4). macOS is not released.
+**Desktop 1.0.0 beta candidate** targets Linux and Windows x86-64. This branch contains source for review. For published downloads, use [Linux 0.8.0 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.8.0) or [Windows 0.7.5 Beta](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.7.5).
 
-The 0.7.4 numeric version remains on the Beta update channel. Compatible installed clients can check for releases and explicitly download/install verified updates; see [Desktop updates](docs/DESKTOP-UPDATES.md) for channels and trust.
+See [Desktop updates](docs/DESKTOP-UPDATES.md) for update channels and trust, [authentication](docs/AUTHENTICATION.md) for sign-in, and [feature comparison](docs/GUI-PARITY.md) for platform differences.
 
-See [authentication and compatibility](docs/AUTHENTICATION.md) for GUI and
-headless CLI authentication and the unpublished validation candidate.
+## Features
 
-The app provides an OpenCloud drive, folder sync, offline caching, encrypted file access, account controls, transfers and recovery. The Sync Folders workspace presents ordinary sync folders and upload-only media folders together; Sync Folders supports two-way and one-way directions, Photos/Videos filters and editable exclusions. Settings include Light/Dark/System themes, per-account colors, account rename/removal/restore and grouped storage, network and security controls. Windows uses an in-place installer upgrade by default. Media import runs remain bounded by documented stability, file-size and conflict rules; source files stay in place and older cloud versions are not automatically retained. See the [beta changelog](CHANGELOG.md), [Sync Folders guide](docs/SYNC-FOLDERS.md) and [acceptance records](docs/MVP-ACCEPTANCE.md).
+The app provides an OpenCloud drive, folder sync, offline caching, encrypted file access, account controls, transfers and recovery. The Sync Folders workspace presents ordinary sync folders and upload-only media folders together; Sync Folders supports two-way and one-way directions, Photos/Videos filters and editable exclusions. Settings include Light/Dark/System themes, six color palettes, text sizes, per-account colors, account rename/removal/restore and grouped storage, network and security controls. Windows uses an in-place installer upgrade by default. Media import runs remain bounded by documented stability, file-size and conflict rules; source files stay in place and older cloud versions are not automatically retained. See the [beta changelog](CHANGELOG.md), [Sync Folders guide](docs/SYNC-FOLDERS.md) and [acceptance records](docs/MVP-ACCEPTANCE.md).
 
 ## Screenshots
 
-Browser layout previews of the Desktop interface; no account connected. These show the themes, not a running native connection.
+These browser previews show the earlier interface. The 1.0.0 candidate includes the Storm design and an integrated title bar.
 
 | Light | Dark |
 | --- | --- |
 | <img src="https://raw.githubusercontent.com/phillip9933/raiun/main/docs/screenshots/desktop-light.png" alt="Desktop light interface" width="420"> | <img src="https://raw.githubusercontent.com/phillip9933/raiun/main/docs/screenshots/desktop-dark.png" alt="Desktop dark interface" width="420"> |
 
 ## Headless CLI candidate
-
-The unpublished **0.7.5 source candidate** now keeps GUI and headless CLI code in
-one Desktop checkout and Cargo workspace. The earlier CLI checkout is a frozen
-reference, not a second active implementation. This consolidation does not publish
-a new release or change the GUI's saved sign-in, account storage or startup defaults.
 
 `raiun drive` controls a separate mount-only agent with isolated state and account
 routing. Its package contains only the Rust CLI and agent; see [Linux setup](docs/HEADLESS.md),
@@ -76,7 +70,8 @@ capture guard and the later connected-owner integration.
 
 ## Shared visual design
 
-The [Raiun design reference](../../design/raiun/DESIGN-SYSTEM.md) defines neutral
+The [desktop design guide](docs/design.md) describes the Storm appearance and shared
+Overview and Transfers workflows. The [Raiun design reference](../../design/raiun/DESIGN-SYSTEM.md) defines neutral
 information panels, semantic status colors, account identity, light/dark tokens
 and a per-platform review scorecard. Use its [component catalog](../../design/raiun/reference.html)
 for comparison. Run `python3 scripts/design-tokens.py --check` from this directory;
@@ -114,7 +109,7 @@ Commit plus dirty status is not a reproducible identity for uncommitted source.
 
 ## AppImage
 
-An x86_64 AppImage is provided with the [Desktop 0.7.4 Beta release](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.7.4). It targets Ubuntu 24.04-era systems (glibc 2.39 or newer), bundles the interface and background agent, and uses the same existing account/settings locations. Cloud-drive mounting still needs system FUSE 3; persistent sign-in needs a desktop keyring. See [AppImage setup](docs/APPIMAGE.md) for launch, startup and integration details.
+An x86_64 AppImage is provided with the [Linux 0.8.0 Beta release](https://github.com/phillip9933/raiun/releases/tag/desktop-v0.8.0). It targets Ubuntu 24.04-era systems (glibc 2.39 or newer), bundles the interface and background agent, and uses the same existing account/settings locations. Cloud-drive mounting still needs system FUSE 3; persistent sign-in needs a desktop keyring. See [AppImage setup](docs/APPIMAGE.md) for launch, startup and integration details.
 
 ## Development operation
 
@@ -137,7 +132,7 @@ See the [desktop feature roadmap](docs/DESKTOP-FEATURE-ROADMAP.md),
 [encryption interoperability limits](docs/ENCRYPTION-INTEROP.md) for planned work.
 
 
-### Desktop 0.7.4 Beta
+### Earlier release — Desktop 0.7.4 Beta
 
 This numeric `0.7.4` release is a Beta for Linux and Windows. The release includes
 Windows in-place upgrades, dedicated Offline files and Encrypted files

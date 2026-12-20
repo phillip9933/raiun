@@ -14,9 +14,9 @@
   },
   "gaps": [],
   "lock_sha256": {
-    "Cargo.lock": "f36510a206ea6fb2559695994162e9f1146538f73876dba36e6adc625547fb93",
-    "desktop-shell/package-lock.json": "d0965d09c758ed7e5f3d1dcc1b1d869d5113f836fdf30c0915ddc850d3387932",
-    "desktop-shell/src-tauri/Cargo.lock": "35a639be4853ce1fdf6fbcd5cdcd860e4dd34e24062b3b4bbeaf891cd93aa9cd",
+    "Cargo.lock": "b3bd8bdb8d6efdd497719fe95f901c4363654e99d08baab2970a3a1d574348b5",
+    "desktop-shell/package-lock.json": "31c2b0d9e598f3731ffb47423eae96cab74fe711ce3043cd6c78f9bfef328aa4",
+    "desktop-shell/src-tauri/Cargo.lock": "6b64b48428b596c573f056b9f29784ccf7d81a6e84010bcfe7f19cabf40b7f19",
     "package-lock.json": "fc694dd4b238d9f55909d1a8229f1cfb8f063f042f2bb0256c20c73495dad64d"
   },
   "production_ui_packages": [
@@ -3737,6 +3737,25 @@
       "version": "0.18.2"
     },
     {
+      "declared_license": "MIT",
+      "description": "An HTTP/2 client and server",
+      "ecosystem": "cargo",
+      "graphs": [
+        "Cargo.toml"
+      ],
+      "name": "h2",
+      "notice_files": [
+        {
+          "bytes": 1054,
+          "path": "legal/rust/h2-0.4.20/LICENSE",
+          "sha256": "b21623012e6c453d944b0342c515b631cfcbf30704c2621b291526b69c10724d"
+        }
+      ],
+      "repository": "https://github.com/hyperium/h2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.4.20"
+    },
+    {
       "declared_license": "MIT OR Apache-2.0",
       "description": "A Rust port of Google's SwissTable hash map",
       "ecosystem": "cargo",
@@ -6547,7 +6566,6 @@
       "description": "High performance xml reader and writer",
       "ecosystem": "cargo",
       "graphs": [
-        "Cargo.toml",
         "desktop-shell/src-tauri/Cargo.toml"
       ],
       "name": "quick-xml",
@@ -6567,6 +6585,7 @@
       "description": "High performance xml reader and writer",
       "ecosystem": "cargo",
       "graphs": [
+        "Cargo.toml",
         "desktop-shell/src-tauri/Cargo.toml"
       ],
       "name": "quick-xml",
@@ -7477,25 +7496,7 @@
       "description": "Web PKI X.509 Certificate Verification.",
       "ecosystem": "cargo",
       "graphs": [
-        "Cargo.toml"
-      ],
-      "name": "rustls-webpki",
-      "notice_files": [
-        {
-          "bytes": 916,
-          "path": "legal/rust/rustls-webpki-0.103.15/LICENSE",
-          "sha256": "5b698ca13897be3afdb7174256fa1574f8c6892b8bea1a66dd6469d3fe27885a"
-        }
-      ],
-      "repository": "https://github.com/rustls/webpki",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "0.103.15"
-    },
-    {
-      "declared_license": "ISC",
-      "description": "Web PKI X.509 Certificate Verification.",
-      "ecosystem": "cargo",
-      "graphs": [
+        "Cargo.toml",
         "desktop-shell/src-tauri/Cargo.toml"
       ],
       "name": "rustls-webpki",
@@ -9001,10 +9002,16 @@
           "bytes": 1112,
           "path": "legal/rust/tauri-plugin-single-instance-2.4.5/LICENSE_MIT",
           "sha256": "b7f455413bfe5f9d7da501a4468d4c5f866a432c325947e98cc9535e8b26cd6d"
+        },
+        {
+          "bytes": 1200,
+          "path": "legal/rust/tauri-plugin-single-instance-2.4.5/RAIUN-VENDOR.md",
+          "sha256": "465beae049c25a05bd666a9a77e112d7180437143906684ce675508d32f0b471"
         }
       ],
       "repository": "https://github.com/tauri-apps/plugins-workspace",
-      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "source": "vendored:tauri-plugin-single-instance-2.4.5",
+      "vendored_path": "desktop-shell/src-tauri/vendor/tauri-plugin-single-instance-2.4.5",
       "version": "2.4.5"
     },
     {
@@ -10524,13 +10531,13 @@
       "notice_files": [
         {
           "bytes": 2371,
-          "path": "legal/rust/webpki-roots-1.0.9/LICENSE",
+          "path": "legal/rust/webpki-roots-1.0.10/LICENSE",
           "sha256": "e271993808fec50ab29350b39539cdec611a9103f827e0aa26d61da70e2d33f8"
         }
       ],
       "repository": "https://github.com/rustls/webpki-roots",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "1.0.9"
+      "version": "1.0.10"
     },
     {
       "declared_license": "MIT",

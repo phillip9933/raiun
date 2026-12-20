@@ -322,7 +322,12 @@ async fn check_or_download(
             .map(|status| status.clone())
             .map_err(|_| "Desktop update status is unavailable".to_string());
     };
-    let (preferences, settings_revision) = {
+    // Keep the transition lock, durable preference write and busy guard
+    // together on a blocking worker, even if the caller is cancelled.
+    let worker_app = app.clone();
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
+        let app = &worker_app;
+        let state = app.state::<DesktopUpdateState>();
         let _transition = state.lock_transition()?;
         let mut preferences = state
             .preferences
@@ -337,7 +342,7 @@ async fn check_or_download(
             preferences.last_check_unix,
             now,
         ) {
-            return desktop_update_status(app.clone());
+            return Ok(None);
         }
         preferences.last_check_unix = Some(now);
         persist_preferences(app, &preferences)?;
@@ -347,7 +352,16 @@ async fn check_or_download(
         if resumed_dismissal {
             state.settings_revision.fetch_add(1, Ordering::AcqRel);
         }
-        (preferences, state.settings_revision.load(Ordering::Acquire))
+        Ok::<_, String>(Some((
+            preferences,
+            state.settings_revision.load(Ordering::Acquire),
+            _busy,
+        )))
+    })
+    .await
+    .map_err(|_| "Desktop update settings worker stopped unexpectedly".to_string())??;
+    let Some((preferences, settings_revision, _busy)) = prepared else {
+        return desktop_update_status(app.clone());
     };
 
     let result = check_inner(app, &preferences, download, expected_tag.as_deref()).await;

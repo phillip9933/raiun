@@ -1,5 +1,35 @@
 # Desktop implementation status
 
+## Desktop 1.0.0 beta candidate
+
+The desktop shell uses the same navigation and appearance settings on Linux and
+Windows. The title bar follows the palette. Account colors identify profiles
+independently. Activity, Saved files and Encrypted separate recent operations
+from retained local data. A dismissed activity issue remains in history.
+Checking a saved upload compares cloud data without retrying the upload.
+Discarding an eligible stopped copy requires confirmation and only affects
+local recovery data.
+
+Linux groups ordinary creates into bounded work queues. It checks the original
+location and revision at each sensitive step. When server confirmation is
+enabled, a fresh post-upload observation verifies the target and strong
+acknowledged ETag. An ambiguous result keeps the local copy for review.
+Folder sync uses its own verification path. The Linux agent limits simultaneous
+encrypted and media work so other control requests can still be handled.
+
+Windows uses the Cloud Files adapter. Its Explorer observations are separate
+from Sync Folder history. The activity display handles up to eight worker
+lanes, including idle entries. Pending hints, active workers and concurrent
+network writes are different counts. An upload may need further local work
+after remote verification. A completed cloud comparison alone cannot mark a
+placeholder in sync or authorize a retry.
+
+The headless packages use the same platform adapters with a separate mount-only
+agent. Startup registration and saved sign-in are independently configured.
+See the [platform comparison](GUI-PARITY.md), [CLI guide](HEADLESS.md),
+[Windows guide](HEADLESS-WINDOWS.md) and [startup guide](HEADLESS-STARTUP.md).
+The following sections are historical implementation notes.
+
 ## Current candidate — 3 November 2026
 
 The canonical Linux/Windows GUI and headless CLI source is consolidated in the

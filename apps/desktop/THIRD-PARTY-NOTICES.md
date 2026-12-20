@@ -4,31 +4,52 @@ This inventory accompanies the Linux x86_64 beta. Third-party copyrights and lic
 
 ## Headless CLI source notices
 
-The consolidated, unpublished GUI/CLI source also retains the separate
+The consolidated GUI/CLI candidate retains a separate
 [headless dependency inventory](legal/headless-dependency-inventory.json) and its
-complete license texts. That frozen inventory describes 231 external crate
-versions across the Linux and Windows headless dependency closures, including
-build/proc-macro dependencies and excluding dev-only edges. It is a source/notice
-inventory, not a linked-binary SBOM or a newly verified combined-package inventory.
-Its embedded lock hash identifies the earlier CLI snapshot; the consolidated
-workspace lock and both package inventories need final consistency validation
-before packaging. The earlier GUI inventory and full notice tree below remain
-preserved with their own scope.
+complete license texts. The GUI and headless inventories are regenerated offline
+from the current locked dependency graphs and existing cached source archives.
+Each records its exact lock hashes and scope; neither is a linked-binary SBOM.
+System FUSE and Windows APIs remain platform prerequisites. Notice collection
+does not change Desktop's version or publish a release.
 
-Hidden token input uses `rpassword 7.5.4` and `rtoolbox 0.0.6`, both declared
-Apache-2.0; see their retained [rpassword license](legal/rust/rpassword-7.5.4/LICENSE-APACHE)
-and [rtoolbox license](legal/rust/rtoolbox-0.0.6/LICENSE-APACHE). All version,
-repository, target membership and notice hashes are recorded in the inventory.
-The headless notice collector at `scripts/collect-headless-notices.py` works from
-existing cached archives, verifies their locked checksums and does not download
-missing license text. No collector or package build was executed by this
-reconciliation. System FUSE and Windows APIs remain platform prerequisites.
-Consolidating these source notices does not change Desktop's version or publish
-a release.
+<!-- BEGIN HEADLESS CLI NOTICES -->
+## Headless CLI MVP notices
+
+The unpublished headless agent/CLI candidate has a separate offline inventory:
+[legal/headless-dependency-inventory.json](legal/headless-dependency-inventory.json).
+It covers **232 distinct external crate versions**, with 212 in the
+Linux x86_64 closure and 208 in the Windows x86_64 GNULLVM closure. The
+closure excludes dev-only edges and conservatively includes build/proc-macro
+dependencies. It is a source/notice inventory, **not a linked-binary SBOM**.
+
+The exact workspace `Cargo.lock` SHA-256 is
+`b3bd8bdb8d6efdd497719fe95f901c4363654e99d08baab2970a3a1d574348b5`. Generate/check the
+inventory entirely offline with `python3 scripts/collect-headless-notices.py`.
+Each cached registry archive is verified against its locked checksum before
+license text is read. Existing notice files are verified and preserved; only
+missing cached texts are copied. Any applied upstream supplement must match
+the retained registry checksum, VCS commit and notice hashes. The collector
+fails when required text is missing and never downloads it.
+
+The hidden token prompt adds `rpassword 7.5.4` and `rtoolbox 0.0.6`, both declared
+Apache-2.0. Their complete cached texts are retained as
+[rpassword LICENSE-APACHE](legal/rust/rpassword-7.5.4/LICENSE-APACHE) and
+[rtoolbox LICENSE-APACHE](legal/rust/rtoolbox-0.0.6/LICENSE-APACHE). All package
+versions, declared expressions, repositories, target membership and text hashes
+are in the headless inventory. Retained Rust toolchain/EME notices and any
+candidate-specific cross-toolchain notices accompany packaging. Linux FUSE and
+Windows OS APIs remain platform prerequisites, not copies made by this collector.
+
+The earlier GUI/Linux inventory and its full notice tree below are preserved
+independently. This headless collection does not change the app version,
+publish a release or certify exact binary linkage.
+<!-- END HEADLESS CLI NOTICES -->
 
 ## Scope and retained texts
 
-The offline collector traverses the two locked Linux Cargo graphs from the shipped agent, CLI and Tauri shell, excluding dev-only edges and conservatively retaining build/proc-macro dependencies. It records 464 distinct crate versions and the two production UI packages. This is a source/notice inventory, not a claim that every listed crate is linked into every binary. Development npm build tools are outside the shipped UI runtime inventory.
+The offline collector traverses the two locked Linux Cargo graphs from the shipped agent, CLI and Tauri shell, excluding dev-only edges and conservatively retaining build/proc-macro dependencies. It records 466 distinct crate versions and the two production UI packages. This is a source/notice inventory, not a claim that every listed crate is linked into every binary. Development npm build tools are outside the shipped UI runtime inventory.
+
+The single-instance plugin uses the retained local vendor source; its [vendor provenance](legal/rust/tauri-plugin-single-instance-2.4.5/RAIUN-VENDOR.md) accompanies its upstream license texts.
 
 Exact lock hashes, declared license expressions, source repositories and retained text hashes are in [legal/dependency-inventory.json](legal/dependency-inventory.json). All available cached nested LICENSE/COPYING/NOTICE/COPYRIGHT files are retained. Upstream declarations with `/` are reproduced verbatim rather than silently normalized. Retaining alternative license texts does not replace combined-license requirements.
 
@@ -393,7 +414,6 @@ materials and corresponding source availability.
 | rustls-native-certs | 0.8.5 | Apache-2.0 OR ISC OR MIT | [LICENSE](legal/rust/rustls-native-certs-0.8.5/LICENSE), [LICENSE-APACHE](legal/rust/rustls-native-certs-0.8.5/LICENSE-APACHE), [LICENSE-ISC](legal/rust/rustls-native-certs-0.8.5/LICENSE-ISC), [LICENSE-MIT](legal/rust/rustls-native-certs-0.8.5/LICENSE-MIT) |
 | rustls-pki-types | 1.15.1 | MIT OR Apache-2.0 | [LICENSE-APACHE](legal/rust/rustls-pki-types-1.15.1/LICENSE-APACHE), [LICENSE-MIT](legal/rust/rustls-pki-types-1.15.1/LICENSE-MIT) |
 | rustls-platform-verifier | 0.7.1 | MIT OR Apache-2.0 | [LICENSE-APACHE](legal/rust/rustls-platform-verifier-0.7.1/LICENSE-APACHE), [LICENSE-MIT](legal/rust/rustls-platform-verifier-0.7.1/LICENSE-MIT) |
-| rustls-webpki | 0.103.15 | ISC | [LICENSE](legal/rust/rustls-webpki-0.103.15/LICENSE) |
 | rustls-webpki | 0.103.16 | ISC | [LICENSE](legal/rust/rustls-webpki-0.103.16/LICENSE) |
 | rustversion | 1.0.23 | MIT OR Apache-2.0 | [LICENSE-APACHE](legal/rust/rustversion-1.0.23/LICENSE-APACHE), [LICENSE-MIT](legal/rust/rustversion-1.0.23/LICENSE-MIT) |
 | ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 | [LICENSE-APACHE](legal/rust/ryu-1.0.23/LICENSE-APACHE), [LICENSE-BOOST](legal/rust/ryu-1.0.23/LICENSE-BOOST) |
@@ -522,7 +542,7 @@ materials and corresponding source availability.
 | web_atoms | 0.2.6 | MIT OR Apache-2.0 | [LICENSE-APACHE](legal/rust/web_atoms-0.2.6/LICENSE-APACHE), [LICENSE-MIT](legal/rust/web_atoms-0.2.6/LICENSE-MIT) |
 | webkit2gtk | 2.0.2 | MIT | [LICENSE](legal/rust/webkit2gtk-2.0.2/LICENSE) |
 | webkit2gtk-sys | 2.0.2 | MIT | [LICENSE](legal/rust/webkit2gtk-sys-2.0.2/LICENSE) |
-| webpki-roots | 1.0.9 | CDLA-Permissive-2.0 | [LICENSE](legal/rust/webpki-roots-1.0.9/LICENSE) |
+| webpki-roots | 1.0.10 | CDLA-Permissive-2.0 | [LICENSE](legal/rust/webpki-roots-1.0.10/LICENSE) |
 | winnow | 0.5.40 | MIT | [LICENSE-MIT](legal/rust/winnow-0.5.40/LICENSE-MIT) |
 | winnow | 0.7.15 | MIT | [LICENSE-MIT](legal/rust/winnow-0.7.15/LICENSE-MIT) |
 | winnow | 1.0.4 | MIT | [LICENSE-MIT](legal/rust/winnow-1.0.4/LICENSE-MIT) |

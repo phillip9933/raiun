@@ -1054,6 +1054,25 @@ impl Runtime {
         } else {
             self.vault_context()?
         };
+        // The UI polls up to 100 scopes concurrently. This projection reads
+        // only the generation-bound job registry under its own locks. It never
+        // opens a vault, returns decoded paths, or changes job state.
+        if action == "vault_reconcile_edits_latest" {
+            self.check_vault_generation(generation)?;
+            let scope = self.vault_scope(&origin, space, text("root_resource_id")?)?;
+            let latest = self.vault_edit_reconcile_jobs.latest(&scope, generation)?;
+            let latest = latest.filter(|status| {
+                !matches!(
+                    status.operation.as_deref(),
+                    Some("copy_verify" | "copy_file")
+                )
+            });
+            self.check_vault_generation(generation)?;
+            if self.retiring.load(Ordering::Acquire) {
+                return Err("This account is being removed or has been removed".into());
+            }
+            return Ok(json!({"available":latest.is_some(),"status":latest}));
+        }
         // Release auth before taking the sync gate, which logout acquires before
         // settings/auth. Holding this gate makes lock wait for an active pair's
         // conditional transfer.
@@ -2122,17 +2141,6 @@ impl Runtime {
             }
             return serde_json::to_value(status)
                 .map_err(|_| "Encrypted edit job status could not be encoded".into());
-        }
-        if action == "vault_reconcile_edits_latest" {
-            let scope = self.vault_scope(&origin, space, text("root_resource_id")?)?;
-            let latest = self.vault_edit_reconcile_jobs.latest(&scope, generation)?;
-            let latest = latest.filter(|status| {
-                !matches!(
-                    status.operation.as_deref(),
-                    Some("copy_verify" | "copy_file")
-                )
-            });
-            return Ok(json!({"available":latest.is_some(),"status":latest}));
         }
         if matches!(action, "vault_pin_status" | "vault_pin_cancel") {
             let scope = self.vault_scope(&origin, space, text("root_resource_id")?)?;

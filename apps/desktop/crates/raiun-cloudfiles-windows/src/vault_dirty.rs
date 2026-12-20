@@ -64,12 +64,14 @@ impl VaultDirtyFiles {
         }
         self.files.get(identity).cloned().ok_or(())
     }
+    #[cfg(windows)]
     pub fn snapshot_optional(&self, identity: &[u8; 16]) -> Result<Option<Observation>, ()> {
         if self.unknown {
             return Err(());
         }
         Ok(self.files.get(identity).cloned())
     }
+    #[cfg(windows)]
     pub fn snapshot_all(&self) -> Result<Vec<Observation>, ()> {
         if self.unknown {
             return Err(());

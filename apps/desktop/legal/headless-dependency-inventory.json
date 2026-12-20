@@ -6,7 +6,7 @@
   },
   "gaps": [],
   "lock_sha256": {
-    "Cargo.lock": "eab7cb009b29e9bc205001b4c3eb964b5a5e59cfa19a1eb4aabd939ad5b811d8"
+    "Cargo.lock": "b3bd8bdb8d6efdd497719fe95f901c4363654e99d08baab2970a3a1d574348b5"
   },
   "roots": [
     "raiun-agent",
@@ -1080,7 +1080,8 @@
       "repository": "https://github.com/indexmap-rs/equivalent",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "targets": [
-        "x86_64-unknown-linux-gnu"
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-gnullvm"
       ],
       "version": "1.0.2"
     },
@@ -1583,6 +1584,26 @@
       "version": "0.4.3"
     },
     {
+      "declared_license": "MIT",
+      "ecosystem": "cargo",
+      "name": "h2",
+      "notice_files": [
+        {
+          "bytes": 1054,
+          "path": "legal/rust/h2-0.4.20/LICENSE",
+          "sha256": "b21623012e6c453d944b0342c515b631cfcbf30704c2621b291526b69c10724d"
+        }
+      ],
+      "registry_crate_sha256": "7d29020232d6aa3fb1daca64c1127cf662cf97f254ae16c18c05b8ab635fc118",
+      "repository": "https://github.com/hyperium/h2",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "targets": [
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-gnullvm"
+      ],
+      "version": "0.4.20"
+    },
+    {
       "declared_license": "MIT OR Apache-2.0",
       "ecosystem": "cargo",
       "name": "hashbrown",
@@ -1627,7 +1648,8 @@
       "repository": "https://github.com/rust-lang/hashbrown",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "targets": [
-        "x86_64-unknown-linux-gnu"
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-gnullvm"
       ],
       "version": "0.17.1"
     },
@@ -2076,7 +2098,8 @@
       "repository": "https://github.com/indexmap-rs/indexmap",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "targets": [
-        "x86_64-unknown-linux-gnu"
+        "x86_64-unknown-linux-gnu",
+        "x86_64-pc-windows-gnullvm"
       ],
       "version": "2.14.2"
     },
@@ -3076,18 +3099,18 @@
       "notice_files": [
         {
           "bytes": 1105,
-          "path": "legal/rust/quick-xml-0.38.4/LICENSE-MIT.md",
+          "path": "legal/rust/quick-xml-0.41.0/LICENSE-MIT.md",
           "sha256": "5b2c207dcf571267ebe0bbdd5bf321f561ddc22ff597e7b363e96f4539507a29"
         }
       ],
-      "registry_crate_sha256": "b66c2058c55a409d601666cffe35f04333cf1013010882cec174a7467cd4e21c",
+      "registry_crate_sha256": "e660451e55124f798a69a5af3f49ccfbefbd41910eefd25caf2393e1f3473ec1",
       "repository": "https://github.com/tafia/quick-xml",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "targets": [
         "x86_64-unknown-linux-gnu",
         "x86_64-pc-windows-gnullvm"
       ],
-      "version": "0.38.4"
+      "version": "0.41.0"
     },
     {
       "declared_license": "MIT OR Apache-2.0",
@@ -3642,18 +3665,18 @@
       "notice_files": [
         {
           "bytes": 916,
-          "path": "legal/rust/rustls-webpki-0.103.15/LICENSE",
+          "path": "legal/rust/rustls-webpki-0.103.16/LICENSE",
           "sha256": "5b698ca13897be3afdb7174256fa1574f8c6892b8bea1a66dd6469d3fe27885a"
         }
       ],
-      "registry_crate_sha256": "f3c3cf1d8b1e7d4927e2d154c3fcb02979afb9939629c62cd9048d4f07b60ac2",
+      "registry_crate_sha256": "4443b1b6d39d7c663139942cc4558262562d2c84123bb6282ef177009ca8b281",
       "repository": "https://github.com/rustls/webpki",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "targets": [
         "x86_64-unknown-linux-gnu",
         "x86_64-pc-windows-gnullvm"
       ],
-      "version": "0.103.15"
+      "version": "0.103.16"
     },
     {
       "declared_license": "MIT OR Apache-2.0",
@@ -4952,18 +4975,18 @@
       "notice_files": [
         {
           "bytes": 2371,
-          "path": "legal/rust/webpki-roots-1.0.9/LICENSE",
+          "path": "legal/rust/webpki-roots-1.0.10/LICENSE",
           "sha256": "e271993808fec50ab29350b39539cdec611a9103f827e0aa26d61da70e2d33f8"
         }
       ],
-      "registry_crate_sha256": "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a",
+      "registry_crate_sha256": "1c1c8e20c8a38fc7d65abfe74eb7280e4aa667e8eec8bc84996d2874810748d9",
       "repository": "https://github.com/rustls/webpki-roots",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "targets": [
         "x86_64-unknown-linux-gnu",
         "x86_64-pc-windows-gnullvm"
       ],
-      "version": "1.0.9"
+      "version": "1.0.10"
     },
     {
       "declared_license": "MIT/Apache-2.0",

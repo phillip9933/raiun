@@ -70,6 +70,10 @@ impl VaultVerifiedChildFile {
             && generation.load(Ordering::Acquire) == expected
     }
 }
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Keep the owned proof type in the public child file creation result"
+)]
 pub enum VaultChildFileCreateOutcome {
     Verified(VaultVerifiedChildFile),
     NeedsReconciliation { reason: ErrorKind },
@@ -77,7 +81,9 @@ pub enum VaultChildFileCreateOutcome {
 fn local(backend: &VaultBackend, r: &VaultChildFileCreateRequest<'_>) -> Result<(), CloudError> {
     if (r.cancelled)()
         || Instant::now() >= r.deadline
-        || backend.client.token_generation() != r.expected_token_generation
+        || !backend
+            .client
+            .provider_generation_is_current(r.expected_token_generation)
         || r.provider_generation.load(Ordering::Acquire) != r.expected_provider_generation
     {
         return Err(conflict("encrypted file create admission changed"));
@@ -308,13 +314,14 @@ impl VaultBackend {
         before_send()?;
         self.check_child_file_context(r)?;
         let watchdog_cancellation = cancellation.clone();
-        let body_tokens = self.client.token_generation.clone();
+        let body_tokens = self.client.context_generation_fence();
         let body_provider = r.provider_generation.clone();
         let expected_token = r.expected_token_generation;
         let expected_provider = r.expected_provider_generation;
         let deadline = r.deadline;
         let result = (|| {
             crate::async_body::run_body_operation_cancellable(
+                &self.client.body_runtime,
                 self.client.body_idle_timeout(),
                 timeout,
                 || {
@@ -328,7 +335,7 @@ impl VaultBackend {
                         budget,
                         move || {
                             Instant::now() >= deadline
-                                || body_tokens.load(Ordering::Acquire) != expected_token
+                                || !body_tokens.matches(expected_token)
                                 || body_provider.load(Ordering::Acquire) != expected_provider
                                 || cancellation.is_cancelled()
                         },
@@ -428,6 +435,7 @@ impl VaultBackend {
                 .request_async_with_context(Method::GET, &url, Some(context))?;
         let watchdog_cancellation = cancellation.clone();
         let copied = crate::async_body::run_body_operation_cancellable(
+            &self.client.body_runtime,
             self.client.body_idle_timeout(),
             timeout,
             || self.check_child_file_context(r).is_err() || watchdog_cancellation.is_cancelled(),

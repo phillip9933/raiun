@@ -112,6 +112,7 @@ The exact target lock hashes, declared license expressions, source references, r
 - `getrandom 0.3.4` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/getrandom-0.3.4/LICENSE-APACHE`, `legal/windows-gnullvm/rust/getrandom-0.3.4/LICENSE-MIT`
 - `getrandom 0.4.3` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/getrandom-0.4.3/LICENSE-APACHE`, `legal/windows-gnullvm/rust/getrandom-0.4.3/LICENSE-MIT`
 - `glob 0.3.4` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/glob-0.3.4/LICENSE-APACHE`, `legal/windows-gnullvm/rust/glob-0.3.4/LICENSE-MIT`
+- `h2 0.4.20` — MIT; `legal/windows-gnullvm/rust/h2-0.4.20/LICENSE`
 - `hashbrown 0.12.3` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/hashbrown-0.12.3/LICENSE-APACHE`, `legal/windows-gnullvm/rust/hashbrown-0.12.3/LICENSE-MIT`
 - `hashbrown 0.14.5` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/hashbrown-0.14.5/LICENSE-APACHE`, `legal/windows-gnullvm/rust/hashbrown-0.14.5/LICENSE-MIT`
 - `hashbrown 0.17.1` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/hashbrown-0.17.1/LICENSE-APACHE`, `legal/windows-gnullvm/rust/hashbrown-0.17.1/LICENSE-MIT`
@@ -204,6 +205,7 @@ The exact target lock hashes, declared license expressions, source references, r
 - `precomputed-hash 0.1.1` — MIT; `legal/windows-gnullvm/rust/precomputed-hash-0.1.1/LICENSE`
 - `proc-macro2 1.0.107` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/proc-macro2-1.0.107/LICENSE-APACHE`, `legal/windows-gnullvm/rust/proc-macro2-1.0.107/LICENSE-MIT`
 - `quick-xml 0.38.4` — MIT; `legal/windows-gnullvm/rust/quick-xml-0.38.4/LICENSE-MIT.md`
+- `quick-xml 0.41.0` — MIT; `legal/windows-gnullvm/rust/quick-xml-0.41.0/LICENSE-MIT.md`
 - `quinn 0.11.12` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/quinn-0.11.12/LICENSE-APACHE`, `legal/windows-gnullvm/rust/quinn-0.11.12/LICENSE-MIT`
 - `quinn-proto 0.11.19` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/quinn-proto-0.11.19/LICENSE-APACHE`, `legal/windows-gnullvm/rust/quinn-proto-0.11.19/LICENSE-MIT`
 - `quinn-udp 0.5.16` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/quinn-udp-0.5.16/LICENSE-APACHE`, `legal/windows-gnullvm/rust/quinn-udp-0.5.16/LICENSE-MIT`
@@ -222,6 +224,8 @@ The exact target lock hashes, declared license expressions, source references, r
 - `reqwest 0.13.5` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/reqwest-0.13.5/LICENSE-APACHE`, `legal/windows-gnullvm/rust/reqwest-0.13.5/LICENSE-MIT`
 - `rfd 0.16.0` — MIT; `legal/windows-gnullvm/rust/rfd-0.16.0/LICENSE`
 - `ring 0.17.14` — Apache-2.0 AND ISC; `legal/windows-gnullvm/rust/ring-0.17.14/LICENSE`, `legal/windows-gnullvm/rust/ring-0.17.14/LICENSE-BoringSSL`, `legal/windows-gnullvm/rust/ring-0.17.14/LICENSE-other-bits`, `legal/windows-gnullvm/rust/ring-0.17.14/src/polyfill/once_cell/LICENSE-APACHE`, `legal/windows-gnullvm/rust/ring-0.17.14/src/polyfill/once_cell/LICENSE-MIT`, `legal/windows-gnullvm/rust/ring-0.17.14/third_party/fiat/LICENSE`
+- `rpassword 7.5.4` — Apache-2.0; `legal/windows-gnullvm/rust/rpassword-7.5.4/LICENSE-APACHE`
+- `rtoolbox 0.0.6` — Apache-2.0; `legal/windows-gnullvm/rust/rtoolbox-0.0.6/LICENSE-APACHE`
 - `rusqlite 0.32.1` — MIT; `legal/windows-gnullvm/rust/rusqlite-0.32.1/LICENSE`
 - `rustc-hash 2.1.3` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/rustc-hash-2.1.3/LICENSE-APACHE`, `legal/windows-gnullvm/rust/rustc-hash-2.1.3/LICENSE-MIT`
 - `rustc_version 0.4.1` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/rustc_version-0.4.1/LICENSE-APACHE`, `legal/windows-gnullvm/rust/rustc_version-0.4.1/LICENSE-MIT`
@@ -229,7 +233,6 @@ The exact target lock hashes, declared license expressions, source references, r
 - `rustls 0.23.46` — Apache-2.0 OR ISC OR MIT; `legal/windows-gnullvm/rust/rustls-0.23.46/LICENSE-APACHE`, `legal/windows-gnullvm/rust/rustls-0.23.46/LICENSE-ISC`, `legal/windows-gnullvm/rust/rustls-0.23.46/LICENSE-MIT`
 - `rustls-pki-types 1.15.1` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/rustls-pki-types-1.15.1/LICENSE-APACHE`, `legal/windows-gnullvm/rust/rustls-pki-types-1.15.1/LICENSE-MIT`
 - `rustls-platform-verifier 0.7.1` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/rustls-platform-verifier-0.7.1/LICENSE-APACHE`, `legal/windows-gnullvm/rust/rustls-platform-verifier-0.7.1/LICENSE-MIT`
-- `rustls-webpki 0.103.15` — ISC; `legal/windows-gnullvm/rust/rustls-webpki-0.103.15/LICENSE`
 - `rustls-webpki 0.103.16` — ISC; `legal/windows-gnullvm/rust/rustls-webpki-0.103.16/LICENSE`
 - `ryu 1.0.23` — Apache-2.0 OR BSL-1.0; `legal/windows-gnullvm/rust/ryu-1.0.23/LICENSE-APACHE`, `legal/windows-gnullvm/rust/ryu-1.0.23/LICENSE-BOOST`
 - `salsa20 0.10.2` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/salsa20-0.10.2/LICENSE-APACHE`, `legal/windows-gnullvm/rust/salsa20-0.10.2/LICENSE-MIT`
@@ -283,7 +286,7 @@ The exact target lock hashes, declared license expressions, source references, r
 - `tauri-plugin-dialog 2.7.3` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-plugin-dialog-2.7.3/LICENSE.spdx`, `legal/windows-gnullvm/rust/tauri-plugin-dialog-2.7.3/LICENSE_APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-plugin-dialog-2.7.3/LICENSE_MIT`
 - `tauri-plugin-fs 2.5.2` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-plugin-fs-2.5.2/LICENSE.spdx`, `legal/windows-gnullvm/rust/tauri-plugin-fs-2.5.2/LICENSE_APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-plugin-fs-2.5.2/LICENSE_MIT`
 - `tauri-plugin-opener 2.5.5` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-plugin-opener-2.5.5/LICENSE.spdx`, `legal/windows-gnullvm/rust/tauri-plugin-opener-2.5.5/LICENSE_APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-plugin-opener-2.5.5/LICENSE_MIT`
-- `tauri-plugin-single-instance 2.4.5` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-plugin-single-instance-2.4.5/LICENSE.spdx`, `legal/windows-gnullvm/rust/tauri-plugin-single-instance-2.4.5/LICENSE_APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-plugin-single-instance-2.4.5/LICENSE_MIT`
+- `tauri-plugin-single-instance 2.4.5` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-plugin-single-instance-2.4.5/LICENSE.spdx`, `legal/windows-gnullvm/rust/tauri-plugin-single-instance-2.4.5/LICENSE_APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-plugin-single-instance-2.4.5/LICENSE_MIT`, `legal/windows-gnullvm/rust/tauri-plugin-single-instance-2.4.5/RAIUN-VENDOR.md`
 - `tauri-plugin-updater 2.14.0` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-plugin-updater-2.14.0/LICENSE.spdx`, `legal/windows-gnullvm/rust/tauri-plugin-updater-2.14.0/LICENSE_APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-plugin-updater-2.14.0/LICENSE_MIT`
 - `tauri-runtime 2.12.2` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-runtime-2.12.2/LICENSE-APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-runtime-2.12.2/LICENSE-MIT`
 - `tauri-runtime-wry 2.12.3` — Apache-2.0 OR MIT; `legal/windows-gnullvm/rust/tauri-runtime-wry-2.12.3/LICENSE-APACHE-2.0`, `legal/windows-gnullvm/rust/tauri-runtime-wry-2.12.3/LICENSE-MIT`
@@ -334,7 +337,7 @@ The exact target lock hashes, declared license expressions, source references, r
 - `want 0.3.2` — MIT; `legal/windows-gnullvm/rust/want-0.3.2/LICENSE`
 - `web-time 1.1.0` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/web-time-1.1.0/LICENSE-APACHE`, `legal/windows-gnullvm/rust/web-time-1.1.0/LICENSE-MIT`
 - `web_atoms 0.2.6` — MIT OR Apache-2.0; `legal/windows-gnullvm/rust/web_atoms-0.2.6/LICENSE-APACHE`, `legal/windows-gnullvm/rust/web_atoms-0.2.6/LICENSE-MIT`
-- `webpki-roots 1.0.9` — CDLA-Permissive-2.0; `legal/windows-gnullvm/rust/webpki-roots-1.0.9/LICENSE`
+- `webpki-roots 1.0.10` — CDLA-Permissive-2.0; `legal/windows-gnullvm/rust/webpki-roots-1.0.10/LICENSE`
 - `webview2-com 0.39.1` — MIT; `legal/windows-gnullvm/webview2-rs/LICENSE-MIT.txt`
 - `webview2-com-macros 0.8.1` — MIT; `legal/windows-gnullvm/webview2-rs/LICENSE-MIT.txt`
 - `webview2-com-sys 0.39.1` — MIT; `legal/windows-gnullvm/webview2-rs/LICENSE-MIT.txt`

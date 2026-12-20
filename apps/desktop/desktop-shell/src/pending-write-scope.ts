@@ -112,12 +112,14 @@ export function pendingWritePresentation(item: PendingOfflineWrite): { label: st
       staged: { label: 'Saved locally', help: 'A local copy is saved. It has not been queued for upload.' },
       ready: { label: 'Queued for upload', help: 'The file is queued. Cloud delivery is not confirmed.' },
       claimed: { label: 'Uploading', help: 'An upload attempt is in progress. Cloud delivery is not confirmed.' },
-      uncertain: { label: 'Outcome uncertain', help: 'The upload may have reached the cloud. The local copy is retained for review; it will not be retried automatically.' },
-      conflict: { label: 'Needs review', help: 'The local copy is retained for review. This create will not be retried automatically.' }
+      uncertain: { label: 'Stopped · needs review', help: 'This upload is already stopped and will not retry automatically. Cloud delivery is unknown. Check whether the cloud copy matches, or save a backup outside Raiun. The saved file and its parent folders remain protected from deletion until resolved.' },
+      conflict: { label: 'Stopped · needs review', help: 'This upload is stopped and will not retry automatically. Compare the cloud copy or save a separate backup. Cancelling cannot undo a file that may already have reached the cloud; the saved copy remains protected.' }
     };
     const status = presentation[item.create_state];
-    const acceptance = item.local_handoff_acknowledged ? 'Local acceptance is recorded.' : 'Local acceptance has not been confirmed.';
-    return { label: status.label, help: `${status.help} ${acceptance}` };
+    if (item.create_state === 'claimed' && item.local_handoff_acknowledged === false) {
+      return { ...status, help: 'Local acceptance is still unconfirmed. ' + status.help };
+    }
+    return status;
   }
   return item.state === 'conflict'
     ? { label: 'Needs review', help: 'The local copy is retained for review.' }

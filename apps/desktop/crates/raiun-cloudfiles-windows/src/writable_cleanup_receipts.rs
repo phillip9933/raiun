@@ -208,6 +208,7 @@ impl<T> Receipts<T> {
     }
     /// Factual native deletion + verified conditional cloud absence only.
     /// Never consume a pending/unknown receipt or any protected body/history.
+    #[cfg(windows)]
     pub(crate) fn retire_deleted(
         &mut self,
         identity: &[u8; 16],

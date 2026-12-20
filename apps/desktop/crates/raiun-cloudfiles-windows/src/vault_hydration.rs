@@ -10,7 +10,7 @@ pub(crate) fn bounded_stage_sha(
     reader: &mut impl Read,
     expected: u64,
 ) -> Result<[u8; 32], BackendError> {
-    if expected > crate::vault_custody::MAX_STREAMED_VAULT_EDIT_BYTES {
+    if expected > crate::backend::MAX_STREAMED_VAULT_EDIT_BYTES {
         return Err(BackendError::Unavailable);
     }
     let mut bytes = Zeroizing::new(vec![0u8; MAX_RANGE_BYTES]);
@@ -54,7 +54,7 @@ pub(crate) fn same_original(
 }
 
 pub(crate) fn ranges_cover_file(ranges: impl IntoIterator<Item = (i64, i64)>, length: u64) -> bool {
-    if length == 0 || length > crate::vault_custody::MAX_STREAMED_VAULT_EDIT_BYTES {
+    if length == 0 || length > crate::backend::MAX_STREAMED_VAULT_EDIT_BYTES {
         return false;
     }
     let mut end = 0u64;

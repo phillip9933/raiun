@@ -535,6 +535,26 @@ impl Session {
     }
 }
 
+// Server-provided IDs are opaque attributes, even if they start with '-'.
+#[cfg(unix)]
+fn session_command(action: &str, service: &str, server: &str, client_id: &str) -> Command {
+    let mut command = Command::new("secret-tool");
+    command.arg(action);
+    if action == "store" {
+        command.arg("--label=Raiun Desktop session");
+    }
+    command.args([
+        "--",
+        "service",
+        service,
+        "server",
+        server,
+        "client_id",
+        client_id,
+    ]);
+    command
+}
+
 /// Save a session to the user's Secret Service via `secret-tool`.
 /// The serialized session is sent through stdin, never an argument or log.
 #[cfg(unix)]
@@ -551,17 +571,7 @@ pub fn save_session_scoped(session: &Session, scope: Option<&str>) -> Result<(),
     if secret.len() > MAX_SECRET {
         return Err("Session exceeds the secure storage size limit".into());
     }
-    let mut child = Command::new("secret-tool")
-        .args([
-            "store",
-            "--label=Raiun Desktop session",
-            "service",
-            &service,
-            "server",
-            &session.server,
-            "client_id",
-            &session.client_id,
-        ])
+    let mut child = session_command("store", &service, &session.server, &session.client_id)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -612,16 +622,7 @@ pub fn load_session_scoped_classified(
         ));
     }
     let server = normalize_server(&server_url);
-    let child = Command::new("secret-tool")
-        .args([
-            "lookup",
-            "service",
-            &service,
-            "server",
-            &server,
-            "client_id",
-            client_id,
-        ])
+    let child = session_command("lookup", &service, &server, client_id)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -674,16 +675,7 @@ pub fn remove_session_scoped(
         return Err("OAuth client ID is empty or too long".into());
     }
     let server = normalize_server(&server_url);
-    let child = Command::new("secret-tool")
-        .args([
-            "clear",
-            "service",
-            &service,
-            "server",
-            &server,
-            "client_id",
-            client_id,
-        ])
+    let child = session_command("clear", &service, &server, client_id)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1465,6 +1457,30 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
+
+    #[cfg(unix)]
+    #[test]
+    fn session_commands_keep_opaque_ids_after_the_option_terminator() {
+        for action in ["store", "lookup", "clear"] {
+            let client_id = "--label=synthetic";
+            validate_client_id(client_id).unwrap();
+            let command = session_command(action, "service-id", "https://example.test", client_id);
+            let mut expected = vec![action];
+            if action == "store" {
+                expected.push("--label=Raiun Desktop session");
+            }
+            expected.extend([
+                "--",
+                "service",
+                "service-id",
+                "server",
+                "https://example.test",
+                "client_id",
+                client_id,
+            ]);
+            assert!(command.get_args().eq(expected));
+        }
+    }
 
     #[test]
     fn oauth_session_serialization_preserves_legacy_field_shape() {

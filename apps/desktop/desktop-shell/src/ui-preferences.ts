@@ -16,6 +16,15 @@ export const ACCENT_COLORS: Record<AccentName, string> = {
 
 const PREFIX = 'raiun.ui-preferences.v1:';
 const THEME_KEY = `${PREFIX}theme`;
+const TEXT_SIZE_KEY = `${PREFIX}text-size`;
+export const TEXT_SIZES = [
+  { id: 'default', label: 'Default', zoom: 1 },
+  { id: 'large', label: 'Large', zoom: 1.125 },
+  { id: 'extra-large', label: 'Extra large', zoom: 1.25 }
+] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
+let sessionTextSize: TextSize | null = null;
+
 const themes = new Set<AppearanceTheme>(['system', 'light', 'dark']);
 const accents = new Set<AccentName>(Object.keys(ACCENT_COLORS) as AccentName[]);
 let sessionTheme: AppearanceTheme | null = null;
@@ -27,6 +36,21 @@ export function appearanceStorageKey(profileId: string): string | null {
 
 export function themeStorageKey(): string {
   return THEME_KEY;
+}
+
+export function readTextSize(storage: Pick<Storage, 'getItem'>): TextSize {
+  if (sessionTextSize) return sessionTextSize;
+  try {
+    const value = storage.getItem(TEXT_SIZE_KEY);
+    return TEXT_SIZES.find(size => size.id === value) ?? TEXT_SIZES[0];
+  } catch {
+    return TEXT_SIZES[0];
+  }
+}
+
+export function writeTextSize(storage: Pick<Storage, 'setItem'>, size: TextSize) {
+  sessionTextSize = size;
+  try { storage.setItem(TEXT_SIZE_KEY, size.id); } catch { /* Keep the size for this session. */ }
 }
 
 function readTheme(storage: Pick<Storage, 'getItem'>): AppearanceTheme {

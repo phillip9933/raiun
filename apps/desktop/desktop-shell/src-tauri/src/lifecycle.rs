@@ -34,11 +34,28 @@ pub(crate) fn agent_action_waits_for_completion(action: &str) -> bool {
             | "vault_lock"
             | "vault_create"
             | "cache_saved_write_export"
+            | "cache_saved_upload_discard"
             | "cache_conflict_export"
     )
 }
 
 pub(crate) fn agent_response_timeout(action: &str) -> Duration {
+    // A drain or export may outlast ordinary requests. Missing its reply
+    // never constitutes confirmation and must not trigger automatic replay.
+    if agent_action_waits_for_completion(action) {
+        return Duration::from_secs(300);
+    }
+    #[cfg(windows)]
+    if action == "diagnostics" {
+        // Support metadata uses a bounded 25-second owner wait. Keep the UI
+        // response budget aligned with the existing 30-second Agent client.
+        return Duration::from_secs(30);
+    }
+    if action == "windows_recovery_check_cloud" {
+        // The configured read-only check is capped at 24 hours; allow its
+        // bounded metadata work and result to finish without an early IPC error.
+        return Duration::from_secs(24 * 60 * 60 + 30);
+    }
     if action == "auth_begin"
         || matches!(
             action,
@@ -185,7 +202,9 @@ mod tests {
     }
 
     #[test]
-    fn long_lived_mutations_wait_for_completion_without_an_ipc_timeout() {
+    fn long_lived_mutations_have_a_bounded_completion_wait() {
+        assert_eq!(agent_response_timeout("shutdown").as_secs(), 300);
+        assert_eq!(agent_response_timeout("space_pause").as_secs(), 300);
         assert!(agent_action_waits_for_completion("shutdown"));
         assert!(agent_action_waits_for_completion("space_pause"));
         assert!(agent_action_waits_for_completion("space_disconnect"));

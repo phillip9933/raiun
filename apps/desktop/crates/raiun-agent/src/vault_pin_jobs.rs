@@ -332,6 +332,7 @@ impl VaultPinJobs {
     /// Run bounded metadata work only when no remote maintenance operation is
     /// active. RPC readers must not wait behind a network transfer: callers
     /// can return an explicit busy result and retain the existing job handle.
+    #[cfg(windows)]
     pub fn try_run_serialized<T>(
         &self,
         cancelled: &AtomicBool,

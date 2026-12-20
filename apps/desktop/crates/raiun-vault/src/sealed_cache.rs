@@ -4,24 +4,21 @@
 //! vault name components). It never accepts or emits decoded filenames, and it
 //! does not provide a cache database, listing-completeness proof, or offline
 //! refresh policy. All fields are encrypted with the existing verified vault
-//! session for the exact `VaultSessionScope`. The temporary plaintext staging
-//! file is removed on normal completion, but this is not secure erasure and
-//! cannot prevent crash residue, operating-system paging, or backups.
+//! session for the exact `VaultSessionScope`. Serialized plaintext stays in
+//! bounded, zeroizing memory. This does not prevent operating-system paging
+//! or erase the caller's in-memory snapshot.
 
 use std::{
     collections::HashSet,
-    fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
 };
-
-use tempfile::tempdir;
 
 use crate::{
     VaultCipher, VaultError, invalid,
     session::{VaultSessionCoordinator, VaultSessionScope},
 };
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 const MAGIC: [u8; 8] = *b"RAIUNVC\0";
 const VERSION: u16 = 1;
@@ -122,7 +119,7 @@ pub struct SealedVaultBlobInfo {
 }
 
 /// Encrypt one complete metadata snapshot to a new no-clobber destination.
-/// Plaintext staging is private and temporary; the destination contains only
+/// Only ciphertext is staged on disk. The destination contains
 /// the vault's standard authenticated-block ciphertext format.
 pub fn seal_snapshot(
     sessions: &VaultSessionCoordinator,
@@ -141,21 +138,16 @@ pub fn seal_snapshot(
         return Err(invalid("sealed vault metadata exceeds its size limit"));
     }
 
-    let private = tempdir()?;
-    let plaintext_path = private.path().join("metadata.tmp");
-    let mut plaintext = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&plaintext_path)?;
-    write_snapshot(&mut plaintext, scope, snapshot, plaintext_bytes)?;
-    plaintext.flush()?;
-    plaintext.sync_all()?;
-    drop(plaintext);
-
-    let mut plaintext = File::open(&plaintext_path)?;
+    let mut plaintext = staging_buffer(plaintext_bytes)?;
+    write_snapshot(&mut *plaintext, scope, snapshot, plaintext_bytes)?;
+    if plaintext.len() as u64 != plaintext_bytes {
+        return Err(invalid(
+            "sealed vault metadata length does not match its envelope",
+        ));
+    }
     let encrypted_plaintext_bytes = sessions.encrypt_file_transactional(
         scope,
-        &mut plaintext,
+        &mut plaintext.as_slice(),
         destination,
         plaintext_bytes,
         MAX_PLAINTEXT_BYTES,
@@ -187,40 +179,12 @@ pub fn open_snapshot<R: Read>(
     if maximum_ciphertext_bytes == 0 || maximum_ciphertext_bytes > MAX_CIPHERTEXT_BYTES {
         return Err(invalid("invalid sealed vault ciphertext limit"));
     }
-    let mut bounded = input.take(maximum_ciphertext_bytes.saturating_add(1));
-    let private = tempdir()?;
-    let plaintext_path = private.path().join("metadata.tmp");
-    let plaintext_bytes = sessions.decrypt_file_transactional(
-        scope,
-        &mut bounded,
-        &plaintext_path,
-        MAX_PLAINTEXT_BYTES,
-        None,
-    )?;
-    if plaintext_bytes > MAX_PLAINTEXT_BYTES {
-        return Err(invalid("sealed vault metadata exceeds its size limit"));
-    }
-    // Read `take`'s consumed byte count without requiring a seekable source.
-    // The wrapper's remaining limit equals max+1 minus bytes consumed.
-    let consumed = maximum_ciphertext_bytes
-        .saturating_add(1)
-        .saturating_sub(bounded.limit());
-    if consumed > maximum_ciphertext_bytes {
-        return Err(invalid("sealed vault ciphertext exceeds its size limit"));
-    }
-    if consumed != ciphertext_len(plaintext_bytes)? {
-        return Err(invalid(
-            "sealed vault ciphertext length does not match its envelope",
-        ));
-    }
-
-    let mut plaintext = File::open(&plaintext_path)?;
-    let (snapshot, declared_len) = read_snapshot(&mut plaintext, scope)?;
-    if declared_len != plaintext_bytes || plaintext_bytes != fs::metadata(&plaintext_path)?.len() {
-        return Err(invalid(
-            "sealed vault metadata length does not match its envelope",
-        ));
-    }
+    let (plaintext, consumed) = sessions.with_unlocked_session(scope, |session| {
+        decrypt_envelope(&session.cipher, input, maximum_ciphertext_bytes)
+    })??;
+    let plaintext_bytes = plaintext.len() as u64;
+    let snapshot = parse_envelope(&plaintext, scope)?;
+    drop(plaintext);
     if !sessions.verify_integrity_token(scope, &snapshot.integrity_token)? {
         return Err(invalid(
             "sealed vault snapshot token does not match the unlocked scope",
@@ -236,6 +200,54 @@ pub fn open_snapshot<R: Read>(
             entry_count,
         },
     ))
+}
+
+// Reserve the full bound up front so growth cannot leave an old allocation
+// containing plaintext. The serialized envelope is at most 8 MiB.
+fn staging_buffer(limit: u64) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+    let mut buffer = Zeroizing::new(Vec::new());
+    buffer
+        .try_reserve_exact(limit as usize)
+        .map_err(|_| invalid("vault metadata buffer allocation failed"))?;
+    Ok(buffer)
+}
+
+fn decrypt_envelope<R: Read>(
+    cipher: &VaultCipher,
+    input: &mut R,
+    maximum_ciphertext_bytes: u64,
+) -> Result<(Zeroizing<Vec<u8>>, u64), VaultError> {
+    // Many callers only know the format ceiling. Measure the bounded
+    // ciphertext first so even tiny listings don't wipe 8 MiB on every read.
+    let mut ciphertext = Vec::new();
+    input
+        .take(maximum_ciphertext_bytes + 1)
+        .read_to_end(&mut ciphertext)?;
+    let consumed = ciphertext.len() as u64;
+    if consumed > maximum_ciphertext_bytes {
+        return Err(invalid("sealed vault ciphertext exceeds its size limit"));
+    }
+    let limit = consumed.min(MAX_PLAINTEXT_BYTES);
+    let mut plaintext = staging_buffer(limit)?;
+    let written = cipher.decrypt_bytes(&mut ciphertext.as_slice(), &mut *plaintext, limit, None)?;
+    if consumed != ciphertext_len(written)? {
+        return Err(invalid("sealed vault ciphertext length is invalid"));
+    }
+    Ok((plaintext, consumed))
+}
+
+fn parse_envelope(
+    mut bytes: &[u8],
+    scope: &VaultSessionScope,
+) -> Result<SealedVaultSnapshot, VaultError> {
+    let length = bytes.len() as u64;
+    let (snapshot, declared_len) = read_snapshot(&mut bytes, scope)?;
+    if declared_len != length {
+        return Err(invalid(
+            "sealed vault metadata length does not match its envelope",
+        ));
+    }
+    Ok(snapshot)
 }
 
 fn encoded_size(
@@ -667,7 +679,7 @@ fn read_bool(input: &mut impl Read) -> Result<bool, VaultError> {
 
 /// Unlock from a previously sealed envelope without storing the public root
 /// token outside ciphertext. A candidate cipher decrypts only to private
-/// temporary storage; it is inserted into the coordinator only after the
+/// zeroizing memory; it is inserted into the coordinator only after the
 /// embedded exact scope and root token verify. The input must be seekable
 /// because the envelope is reopened through the now-verified coordinator
 /// before any metadata is returned.
@@ -684,33 +696,9 @@ pub fn unlock_from_snapshot<R: Read + Seek>(
     }
     sessions.unlock_with_deriver(scope, password, |password| {
         let cipher = VaultCipher::from_password(password)?;
-        let mut bounded = input.take(maximum_ciphertext_bytes.saturating_add(1));
-        let private = tempdir()?;
-        let plaintext_path = private.path().join("metadata.tmp");
-        let plaintext_bytes = cipher.decrypt_file_transactional(
-            &mut bounded,
-            &plaintext_path,
-            MAX_PLAINTEXT_BYTES,
-            None,
-        )?;
-        let consumed = maximum_ciphertext_bytes
-            .saturating_add(1)
-            .saturating_sub(bounded.limit());
-        if consumed > maximum_ciphertext_bytes
-            || consumed != ciphertext_len(plaintext_bytes)?
-            || plaintext_bytes > MAX_PLAINTEXT_BYTES
-        {
-            return Err(invalid("sealed vault ciphertext length is invalid"));
-        }
-        let mut plaintext = File::open(&plaintext_path)?;
-        let (snapshot, declared_len) = read_snapshot(&mut plaintext, scope)?;
-        if declared_len != plaintext_bytes
-            || plaintext_bytes != fs::metadata(&plaintext_path)?.len()
-        {
-            return Err(invalid(
-                "sealed vault metadata length does not match its envelope",
-            ));
-        }
+        let (plaintext, _) = decrypt_envelope(&cipher, input, maximum_ciphertext_bytes)?;
+        let snapshot = parse_envelope(&plaintext, scope)?;
+        drop(plaintext);
         if !cipher.verify_integrity_token(&snapshot.integrity_token) {
             return Err(invalid(
                 "vault password did not verify the cached root token",
@@ -906,6 +894,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("opaque-cache-key");
         let (_, ciphertext) = roundtrip(&sessions, &scope, &value, &path);
+        assert!(
+            open_snapshot(
+                &sessions,
+                &scope,
+                &mut Cursor::new(&ciphertext),
+                ciphertext.len() as u64 - 1,
+            )
+            .is_err()
+        );
         let mut damaged = ciphertext.clone();
         damaged[40] ^= 0x80;
         assert!(

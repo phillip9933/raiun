@@ -97,8 +97,8 @@ const { pendingWritePresentation, canRetryLegacyPendingWrites } = await import(
 const pendingItem = { space_id: 'space-a', root_resource_id: 'root-one', write_id: '1', path: '/file', state: 'pending', bytes: 4, created_at_unix: 1 };
 const pendingPage = items => ({ items, pending_count: items.filter(item => item.state === 'pending').length, conflict_count: items.filter(item => item.state === 'conflict').length });
 
-test('new-create states retain distinct local and uncertain labels without claiming completion', () => {
-  const states = { staged: 'Saved locally', ready: 'Queued for upload', claimed: 'Uploading', uncertain: 'Outcome uncertain', conflict: 'Needs review' };
+test('new-create states explain stopped uploads without claiming completion', () => {
+  const states = { staged: 'Saved locally', ready: 'Queued for upload', claimed: 'Uploading', uncertain: 'Stopped · needs review', conflict: 'Stopped · needs review' };
   for (const [create_state, label] of Object.entries(states)) {
     const state = ['uncertain', 'conflict'].includes(create_state) ? 'conflict' : 'pending';
     const local_handoff_acknowledged = create_state !== 'staged';
@@ -108,11 +108,19 @@ test('new-create states retain distinct local and uncertain labels without claim
     const presentation = pendingWritePresentation(page.items[0]);
     assert.equal(presentation.label, label);
     assert.doesNotMatch(presentation.label, /complete|synced|delivered|uploaded/i);
-    if (create_state === 'uncertain') assert.match(presentation.help, /may have reached the cloud.*not be retried automatically/i);
+    if (create_state === 'uncertain' || create_state === 'conflict') {
+      assert.match(presentation.help, /will not retry automatically/i);
+      assert.match(presentation.help, /protected/i);
+    }
+    if (create_state === 'uncertain') assert.match(presentation.help, /cloud delivery is unknown/i);
+    if (create_state === 'conflict') assert.match(presentation.help, /may already have reached the cloud/i);
   }
   const unacknowledged = pendingWritePresentation({ ...pendingItem, create_state: 'claimed', local_handoff_acknowledged: false });
   assert.equal(unacknowledged.label, 'Uploading');
-  assert.match(unacknowledged.help, /acceptance has not been confirmed/i);
+  assert.match(unacknowledged.help, /local acceptance is still unconfirmed/i);
+  const acknowledged = pendingWritePresentation({ ...pendingItem, create_state: 'claimed', local_handoff_acknowledged: true });
+  assert.doesNotMatch(acknowledged.help, /local acceptance is still unconfirmed/i);
+  assert.match(unacknowledged.help, /cloud delivery is not confirmed/i);
 });
 
 test('optional create fields are paired, typed and consistent or reject the whole page', () => {

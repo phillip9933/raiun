@@ -4,21 +4,28 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
 const source=await readFile(new URL('../src/main.ts',import.meta.url),'utf8');
+const operationSource = await readFile(new URL('../src/native-vault-operations.ts', import.meta.url), 'utf8');
+const operationModule = ts.transpileModule(operationSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
+const { nativeVaultOperationMessage } = await import(`data:text/javascript;base64,${Buffer.from(operationModule).toString('base64')}`);
 const parsed=ts.createSourceFile('main.ts',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TS);
-const names=['nativeVaultBrowseAvailable','clearVaultBrowse','invalidateUnavailableNativeVaultBrowse','vaultDirectoryRows','isStrongVaultEtag','nativeExistingFileSaveMessage','nativeVaultLockIncomplete','nativeVaultAccess','vaultAppFeaturesAvailable','nativeVaultActionAllowed','request','vaultSecretRequest','openEncryptedAccess','loadCachedVaultRoots','loadVaultPath','loadVaultPins','startVaultOfflinePin','startVaultEditRetry','createEncryptedVault','useVaultFolder','savePair','nativeVaultDrivePanel','openNativeVaultDrive','vaultOfflinePinPanel','vaultEditRetryPanel','encryptedEditRecoveryCard','copyVerifyBindingCurrent','interruptedCreateRetryContextCurrent','currentCopyProducerContext','verifyCopyOperation','pollCopyVerification','checkCopyVerificationStatus','cancelCopyVerification','retryInterruptedFileCreate','pollInterruptedCreateRetry','pollCopyProducer','scheduleCopyVerifyPoll','scheduleInterruptedCreateRetryPoll','scheduleCopyProducerPoll'];
+const names=['nativeVaultBrowseAvailable','clearVaultBrowse','invalidateUnavailableNativeVaultBrowse','vaultDirectoryRows','isStrongVaultEtag','nativeExistingFileSaveMessage','nativeVaultLockIncomplete','nativeVaultAccess','nativeVaultOfflineAvailable','nativeVaultOfflineWriteAvailable','vaultPendingFeaturesAvailable','vaultCreateAvailable','copyProducerFeatureAvailable','copyVerificationAvailable','vaultAppFeaturesAvailable','nativeVaultActionAllowed','request','vaultSecretRequest','openEncryptedAccess','loadCachedVaultRoots','loadVaultPath','loadVaultPins','startVaultOfflinePin','startVaultEditRetry','createEncryptedVault','useVaultFolder','savePair','nativeVaultDrivePanel','openNativeVaultDrive','vaultOfflinePinPanel','vaultEditRetryPanel','encryptedEditRecoveryCard','copyVerifyBindingCurrent','interruptedCreateRetryContextCurrent','currentCopyProducerContext','verifyCopyOperation','pollCopyVerification','checkCopyVerificationStatus','cancelCopyVerification','retryInterruptedFileCreate','pollInterruptedCreateRetry','pollCopyProducer','scheduleCopyVerifyPoll','scheduleInterruptedCreateRetryPoll','scheduleCopyProducerPoll'];
+const capabilitySets = ['windowsVaultPendingActions', 'windowsVaultOfflineActions'];
+const declarations = parsed.statements.filter(n => ts.isVariableStatement(n) && n.declarationList.declarations.some(d => capabilitySets.includes(d.name.getText(parsed)))).map(n => n.getText(parsed));
+assert.equal(declarations.length, capabilitySets.length);
 const functions=parsed.statements.filter(n=>ts.isFunctionDeclaration(n)&&names.includes(n.name?.text)).map(n=>n.getFullText(parsed)).join('\n');
-const compiled=ts.transpileModule(functions,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
+const compiled=ts.transpileModule([...declarations, functions].join('\n'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.None}}).outputText;
 function harness(native=true){
   const calls=[];
   const state={status:{connected:true,mounted:true,...(native?{vault_access_mode:'native_read_only'}:{})},accountEpoch:1,selectedAccount:'profile-a',vaultGeneration:2,accountSwitching:false,agentReachable:true,pickerGeneration:0,vaultDialog:{unlocked:true,statusUnknown:false,vaultMountReady:true,loading:false,accountEpoch:1,generation:2}};
-  const context={state,StaleAccountRequest:class extends Error{},featureAvailable:()=>true,isTauri:()=>true,profileIndependentActions:new Set(),invoke:async(command,args)=>{calls.push({command,...args});return[];},isCurrentAccount:(epoch,id=state.selectedAccount)=>epoch===state.accountEpoch&&id===state.selectedAccount,accountSwitchDisabled:()=>false,render:()=>{},isStaleAccountRequest:error=>error instanceof context.StaleAccountRequest,messageOf:error=>error.message,esc:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\"','&quot;'),svg:()=>'',lastPath:value=>value.split('/').at(-1),parentPath:value=>value.slice(0,value.lastIndexOf('/'))||'/',formatBytes:value=>`${value} bytes`,canStartVaultCopyFrom:()=>false,copyProducerUi:{source:null},cachedVaultRootsUi:{generation:0,roots:[]},loadSpaces:async()=>calls.push({command:'spaces'}),openAccountFolder:async command=>calls.push({command})};
+  const context={state,StaleAccountRequest:class extends Error{},featureAvailable:()=>true,providerAvailable: value=>value!==false,isWindowsAgentStatus:()=>native,isTauri:()=>true,profileIndependentActions:new Set(),invoke:async(command,args)=>{calls.push({command,...args});return[];},isCurrentAccount:(epoch,id=state.selectedAccount)=>epoch===state.accountEpoch&&id===state.selectedAccount,accountSwitchDisabled:()=>false,render:()=>{},isStaleAccountRequest:error=>error instanceof context.StaleAccountRequest,messageOf:error=>error.message,esc:value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\"','&quot;'),svg:()=>'',lastPath:value=>value.split('/').at(-1),parentPath:value=>value.slice(0,value.lastIndexOf('/'))||'/',formatBytes:value=>`${value} bytes`,canStartVaultCopyFrom:()=>false,copyProducerUi:{source:null},cachedVaultRootsUi:{generation:0,roots:[]},loadSpaces:async()=>calls.push({command:'spaces'}),openAccountFolder:async command=>calls.push({command})};
+  context.nativeVaultOperationMessage = nativeVaultOperationMessage;
   vm.createContext(context);vm.runInContext(compiled,context);return{context,state,calls};
 }
 test('native picker only loads metadata, direct unsupported handlers do no work, ordinary requests still run',async()=>{
   const h=harness();await h.context.openEncryptedAccess();assert.deepEqual(h.calls,[{command:'spaces'}]);
   for(const name of ['loadCachedVaultRoots','loadVaultPath','loadVaultPins','startVaultOfflinePin','startVaultEditRetry','createEncryptedVault','useVaultFolder'])await h.context[name]();
   assert.equal(h.calls.length,1);
-  h.state.spaces=[{id:'encrypted',encrypted:true,writable:true}];h.state.spaceId='encrypted';await h.context.savePair();assert.match(h.state.error,/not sync folders/);assert.equal(h.calls.length,1);
+  h.state.spaces=[{id:'encrypted',encrypted:true,writable:true}];h.state.spaceId='encrypted';await h.context.savePair();assert.match(h.state.error,/Unlock and select this encrypted location before adding folder sync/);assert.equal(h.calls.length,1);
   for(const action of ['vault_list','vault_pins','vault_cached_roots','vault_unlocked_roots','vault_reconcile_edits_start','encrypted_edit_recoveries','vault_create'])await assert.rejects(h.context.request(action),/unavailable/);
   assert.equal(h.calls.length,1);
   for(const action of ['vault_inspect','vault_lock','vault_forget','spaces','pairs'])await h.context.request(action);
@@ -53,25 +60,24 @@ test('native mode suppresses stale/programmatic copy and retry handlers and time
 });
 
 
-test('limited native saves never enable namespace actions or stale capability copy',async()=>{
+test('in-place-only native capability never offers other operations or stale save guidance',async()=>{
   const h=harness();const flow=h.state.vaultDialog;
   flow.vaultMountExistingFileInPlace=true;
+  flow.vaultNativeOperations=['save_in_place'];
   const panel=h.context.nativeVaultDrivePanel(flow,false);
-  assert.match(panel,/supported file saves/);
-  assert.match(panel,/512 KiB/);
-  assert.match(panel,/Editors that replace files/);
-  assert.match(panel,/offline edits are not supported/);
-  assert.doesNotMatch(panel,/can queue supported file edits/);
+  assert.match(panel,/While connected, you can save files in place/);
+  assert.match(panel,/1 GiB/);
+  assert.doesNotMatch(panel,/you can .*add files|create folders|rename clean|replacement-style editors|Changes stay on this device/);
   await assert.rejects(h.context.request('vault_create'),/unavailable/);
   await assert.rejects(h.context.request('vault_move'),/unavailable/);
   flow.statusUnknown=true;
-  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/512 KiB/);
+  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/save files in place|1 GiB/);
   flow.statusUnknown=false;flow.unlocked=false;
-  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/512 KiB/);
+  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/save files in place|1 GiB/);
   flow.unlocked=true;h.state.status.connected=false;
-  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/512 KiB/);
+  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/save files in place|1 GiB/);
   h.state.status.connected=true;h.state.status.mounted=false;
-  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/512 KiB/);
+  assert.doesNotMatch(h.context.nativeVaultDrivePanel(flow,false),/save files in place|1 GiB/);
   h.state.status.mounted=true;flow.vaultMountExistingFileInPlace=false;
   assert.match(h.context.nativeVaultDrivePanel(flow,false),/Files cannot be edited here/);
   assert.deepEqual(h.calls,[]);
@@ -82,18 +88,28 @@ function enableBrowse(h) {
   Object.assign(h.state.vaultDialog,{rootResourceId:'root-id',rootPath:'/private.vault',spaceId:'space-a',rootEtag:'"root"',path:'/',entries:[],directoryBindings:new Map(),currentDirectoryBinding:null,offlineUnlockOnly:false});
   return h.state.vaultDialog;
 }
-test('Windows browsing capability only admits online current ready vault_list',async()=>{
+test('Windows browsing requires a current ready scope and a connected or explicitly saved namespace',async()=>{
   const h=harness();const flow=enableBrowse(h);
   assert.equal(h.context.nativeVaultBrowseAvailable(flow),true);
   assert.equal(h.context.vaultAppFeaturesAvailable(),false);
   for(const action of ['vault_create','vault_move','vault_pins','vault_reconcile_edits_start','vault_cached_roots','encrypted_edit_recoveries'])await assert.rejects(h.context.request(action),/unavailable/);
-  for(const [object,key,value] of [[h.state.status,'vault_in_app_browse_supported',false],[h.state.status,'connected',false],[h.state.status,'offline',true],[h.state.status,'mounted',false],[h.state.status,'auth_generation',NaN],[h.state.status,'auth_generation',-1],[h.state,'accountSwitching',true],[flow,'offlineUnlockOnly',true],[flow,'statusUnknown',true],[flow,'unlocked',false],[flow,'vaultMountReady',false],[flow,'accountEpoch',0],[flow,'generation',1]]) {
+  for(const [object,key,value] of [[h.state.status,'vault_in_app_browse_supported',false],[h.state.status,'connected',false],[h.state.status,'mounted',false],[h.state.status,'auth_generation',NaN],[h.state.status,'auth_generation',-1],[h.state,'accountSwitching',true],[flow,'statusUnknown',true],[flow,'unlocked',false],[flow,'vaultMountReady',false],[flow,'accountEpoch',0],[flow,'generation',1]]) {
     const prior=object[key];object[key]=value;
     assert.equal(h.context.nativeVaultBrowseAvailable(flow),false,key);
     await assert.rejects(h.context.request('vault_list'),/unavailable/,key);
     object[key]=prior;
   }
   assert.deepEqual(h.calls,[]);
+  Object.assign(h.state.status, {connected:false, offline:true, offline_namespace:true});
+  await assert.rejects(h.context.request('vault_list'), /unavailable/);
+  assert.deepEqual(h.calls, []);
+  flow.offlineUnlockOnly=true;
+  await h.context.loadVaultPath(flow, '/');
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual({...h.calls[0].message}, {
+    action:'vault_list', space_id:'space-a', root_path:'/private.vault', root_resource_id:'root-id',
+    path:'/', offline:true, expected_auth_generation:7, profile_id:'profile-a'
+  });
 });
 test('actual list controller navigates root and subfolders with Windows generation only',async()=>{
   for(const native of [true,false]){

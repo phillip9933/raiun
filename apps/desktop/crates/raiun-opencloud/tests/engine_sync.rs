@@ -598,6 +598,24 @@ fn engine_reconciles_through_graph_and_webdav_and_preserves_etag_conflicts() {
         b"remote-v1"
     );
     assert_eq!(fixture.remote_bytes(&format!("/{local_name}")), b"local-v1");
+    // The upload and baseline each need their own complete conditional GET.
+    let requests = fixture.requests();
+    let reads: Vec<_> = requests
+        .iter()
+        .filter(|request| {
+            request.method == "GET" && request.target.contains("caf%C3%A9%20notes.txt")
+        })
+        .collect();
+    assert_eq!(reads.len(), 2);
+    let revision = reads[0].headers.get("if-match").unwrap();
+    assert!(!revision.is_empty());
+    #[cfg(target_os = "linux")]
+    assert!(reads.iter().all(|request| {
+        request.headers.get("cache-control").map(String::as_str) == Some("no-cache")
+    }));
+    assert!(reads.iter().all(|request| {
+        request.headers.get("if-match") == Some(revision) && !request.headers.contains_key("range")
+    }));
 
     fixture.put_remote(&format!("/{remote_name}"), b"remote-v2");
     let remote_update = engine.sync_pair(&pair).unwrap();

@@ -202,7 +202,7 @@ fn eligible_existing_file(entry: &RemoteEntry) -> bool {
         && !entry.writable
         && !entry.id.is_empty()
         && entry.id.len() <= 4096
-        && entry.size <= crate::vault_custody::MAX_STREAMED_VAULT_EDIT_BYTES
+        && entry.size <= crate::backend::MAX_STREAMED_VAULT_EDIT_BYTES
         && entry.path != "/"
         && entry.path.len() <= 4096
         && raiun_core::validate_remote_path(&entry.path).is_ok()

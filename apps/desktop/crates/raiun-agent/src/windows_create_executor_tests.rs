@@ -1,5 +1,5 @@
 use super::*;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 struct Work {
     started: mpsc::Sender<()>,
     release: mpsc::Receiver<()>,
@@ -30,35 +30,49 @@ fn job() -> (Work, mpsc::Receiver<()>, mpsc::Sender<()>, Arc<AtomicBool>) {
         d,
     )
 }
-#[test]
-fn two_actual_workers_hold_and_completed_results_keep_capacity() {
-    let mut pool = Executor::start(held).unwrap();
-    let (a, sa, ra, da) = job();
-    let (b, sb, rb, db) = job();
-    assert_eq!(pool.submit(a).ok(), Some(1));
-    assert_eq!(pool.submit(b).ok(), Some(2));
-    sa.recv_timeout(Duration::from_secs(2)).unwrap();
-    sb.recv_timeout(Duration::from_secs(2)).unwrap();
-    let (c, _, _, dc) = job();
-    let c = pool.submit(c).err().unwrap();
-    assert!(!dc.load(Ordering::Acquire));
-    ra.send(()).unwrap();
-    rb.send(()).unwrap();
-    while !(da.load(Ordering::Acquire) && db.load(Ordering::Acquire)) {
+fn wait_for_full_completion_buffer<T: Send + 'static, R: Send + 'static>(
+    pool: &mut Executor<T, R>,
+) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        pool.collect();
+        if pool.ready.len() == WORKERS {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "worker completions did not arrive"
+        );
         thread::yield_now();
     }
-    let c = pool.submit(c).err().unwrap();
-    drop(c);
-    assert!(dc.load(Ordering::Acquire));
-    let mut done = Vec::new();
-    while done.len() < 2 {
-        if let Some(c) = pool.poll() {
-            done.push(c.result.unwrap());
-        } else {
-            thread::yield_now();
-        }
+}
+
+#[test]
+fn workers_hold_and_completed_results_keep_capacity() {
+    let mut pool = Executor::start(held).unwrap();
+    let mut releases = Vec::new();
+    for id in 1..=WORKERS {
+        let (work, started, release, _) = job();
+        assert_eq!(pool.submit(work).ok(), Some(id as u64));
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        releases.push(release);
     }
-    assert_eq!(done, vec![7, 7]);
+
+    let (overflow, _, _, dropped) = job();
+    let overflow = pool.submit(overflow).err().unwrap();
+    assert!(!dropped.load(Ordering::Acquire));
+    for release in releases {
+        release.send(()).unwrap();
+    }
+    wait_for_full_completion_buffer(&mut pool);
+
+    let overflow = pool.submit(overflow).err().unwrap();
+    drop(overflow);
+    assert!(dropped.load(Ordering::Acquire));
+    for _ in 0..WORKERS {
+        assert_eq!(pool.poll().unwrap().result, Ok(7));
+    }
+    assert!(pool.poll().is_none());
     pool.stop_and_join();
 }
 #[test]
@@ -185,12 +199,12 @@ fn owner_unwind_cancels_before_joining_actual_worker() {
 }
 
 #[test]
-fn mixed_kinds_share_two_workers_and_backpressure_preserves_original_task() {
+fn mixed_kinds_share_workers_and_backpressure_preserves_original_task() {
     use super::super::windows_namespace_dispatcher::{CreateKind, matching_create_completion};
     struct Tagged {
         kind: CreateKind,
         original: Arc<()>,
-        deadline: std::time::Instant,
+        deadline: Instant,
         work: Work,
     }
     fn execute(task: Tagged) -> CreateKind {
@@ -198,97 +212,83 @@ fn mixed_kinds_share_two_workers_and_backpressure_preserves_original_task() {
         task.kind
     }
     let mut pool = Executor::start(execute).unwrap();
-    let (file, file_started, release_file, file_dropped) = job();
-    let (directory, directory_started, release_directory, directory_dropped) = job();
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let file_id = pool
-        .submit(Tagged {
-            kind: CreateKind::File,
-            original: Arc::new(()),
-            deadline,
-            work: file,
-        })
-        .ok()
-        .unwrap();
-    let directory_id = pool
-        .submit(Tagged {
-            kind: CreateKind::Directory,
-            original: Arc::new(()),
-            deadline,
-            work: directory,
-        })
-        .ok()
-        .unwrap();
-    file_started.recv_timeout(Duration::from_secs(2)).unwrap();
-    directory_started
-        .recv_timeout(Duration::from_secs(2))
-        .unwrap();
-    let (third, _, _, third_dropped) = job();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut releases = Vec::new();
+    let mut submitted = Vec::new();
+    for kind in [CreateKind::File, CreateKind::Directory]
+        .into_iter()
+        .cycle()
+        .take(WORKERS)
+    {
+        let (work, started, release, _) = job();
+        let id = pool
+            .submit(Tagged {
+                kind,
+                original: Arc::new(()),
+                deadline,
+                work,
+            })
+            .ok()
+            .unwrap();
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        releases.push(release);
+        submitted.push((id, kind));
+    }
+
+    let (overflow, _, _, dropped) = job();
     let original = Arc::new(());
-    let third = pool
+    let overflow = pool
         .submit(Tagged {
             kind: CreateKind::Directory,
             original: original.clone(),
             deadline,
-            work: third,
+            work: overflow,
         })
         .err()
         .unwrap();
-    assert!(Arc::ptr_eq(&third.original, &original));
-    assert_eq!(third.deadline, deadline);
-    assert!(!third_dropped.load(Ordering::Acquire));
-    release_file.send(()).unwrap();
-    release_directory.send(()).unwrap();
-    let wait_until = std::time::Instant::now() + Duration::from_secs(2);
-    while !(file_dropped.load(Ordering::Acquire) && directory_dropped.load(Ordering::Acquire)) {
-        assert!(std::time::Instant::now() < wait_until);
-        thread::yield_now();
+    assert!(Arc::ptr_eq(&overflow.original, &original));
+    assert_eq!(overflow.deadline, deadline);
+    assert!(!dropped.load(Ordering::Acquire));
+    for release in releases {
+        release.send(()).unwrap();
     }
-    // Replies retain both permits until owner polling; the same unexecuted
-    // directory task and its original deadline return under backpressure.
-    let third = pool.submit(third).err().unwrap();
-    assert!(Arc::ptr_eq(&third.original, &original));
-    assert_eq!(third.deadline, deadline);
-    drop(third);
-    assert!(third_dropped.load(Ordering::Acquire));
-    let mut completed = 0;
-    while completed < 2 {
-        assert!(std::time::Instant::now() < wait_until);
-        if let Some(reply) = pool.poll() {
-            let kind = reply.result.unwrap();
-            let expected_id = if kind == CreateKind::File {
-                file_id
-            } else {
-                directory_id
-            };
-            assert!(matching_create_completion(
-                kind,
-                expected_id,
-                kind,
-                reply.id
-            ));
-            let wrong = if kind == CreateKind::File {
-                CreateKind::Directory
-            } else {
-                CreateKind::File
-            };
-            assert!(!matching_create_completion(
-                wrong,
-                expected_id,
-                kind,
-                reply.id
-            ));
-            assert!(!matching_create_completion(
-                kind,
-                expected_id + 2,
-                kind,
-                reply.id
-            ));
-            completed += 1;
+    wait_for_full_completion_buffer(&mut pool);
+
+    // Every reply retains its permit until owner polling. Backpressure returns
+    // the original unexecuted directory task with its original deadline.
+    let overflow = pool.submit(overflow).err().unwrap();
+    assert!(Arc::ptr_eq(&overflow.original, &original));
+    assert_eq!(overflow.deadline, deadline);
+    drop(overflow);
+    assert!(dropped.load(Ordering::Acquire));
+    for _ in 0..WORKERS {
+        let reply = pool.poll().unwrap();
+        let kind = reply.result.unwrap();
+        let index = submitted
+            .iter()
+            .position(|(id, _)| *id == reply.id)
+            .unwrap();
+        let (id, expected_kind) = submitted.swap_remove(index);
+        assert!(matching_create_completion(
+            expected_kind,
+            id,
+            kind,
+            reply.id
+        ));
+        let wrong = if kind == CreateKind::File {
+            CreateKind::Directory
         } else {
-            thread::yield_now();
-        }
+            CreateKind::File
+        };
+        assert!(!matching_create_completion(wrong, id, kind, reply.id));
+        assert!(!matching_create_completion(
+            expected_kind,
+            id + 1,
+            kind,
+            reply.id
+        ));
     }
+    assert!(submitted.is_empty());
     pool.stop_and_join();
 }
 

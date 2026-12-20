@@ -238,8 +238,7 @@ pub struct ExistingVaultEditPayload {
     pub bytes: Zeroizing<Vec<u8>>,
 }
 
-/// Additive streaming ceiling. Legacy vector payloads and records retain512KiB.
-pub const MAX_STREAMED_VAULT_EDIT_BYTES: u64 = 1 << 30;
+pub use crate::backend::MAX_STREAMED_VAULT_EDIT_BYTES;
 /// Metadata from the SAME original native source, never whole plaintext bytes.
 /// The borrowed reader/post-source proof remain lexical and cannot escape.
 pub struct ExistingVaultStreamedEditPayload {
