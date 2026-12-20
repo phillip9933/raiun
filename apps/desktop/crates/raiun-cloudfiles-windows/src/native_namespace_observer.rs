@@ -65,7 +65,6 @@ impl OwnedConfiguredRoot {
         // The complete no-follow root/ancestor lease stays in the connection.
         let borrowed = unsafe { BorrowedHandle::borrow_raw(self.root_handle()?) };
         let current_backend = binding.backend.clone();
-        let composite = binding.composite;
         let terminal_backend = binding.backend.clone();
         let terminal = Arc::clone(&binding.terminal);
         let observer = DirectoryObserverPump::from_borrowed_directory(
@@ -74,7 +73,7 @@ impl OwnedConfiguredRoot {
             Arc::new(move || {
                 current_backend
                     .upgrade()
-                    .is_some_and(|backend| backend.owns_composite_root_identity(composite))
+                    .is_some_and(|backend| backend.namespace_notification_transport_is_live())
             }),
             Arc::new(move |reason| {
                 // The fixed reason belongs to this original connection and
@@ -752,5 +751,269 @@ impl ConfiguredRootConnection {
             }
         };
         Ok((copied(1), copied(2)))
+    }
+}
+
+/// One actual plain-file observation, not a notification, dispatch or capture
+/// permit. A later accepted capture must independently match these facts and
+/// every original SDK/native/custody/CAS guard. No scalar constructor/Serde/Clone.
+pub struct NativeObservedStorageFile {
+    components: Vec<String>,
+    local_file: crate::LocalFileIdentity,
+    positive_usn: i64,
+    byte_len: u64,
+}
+impl NativeObservedStorageFile {
+    pub fn components(&self) -> &[String] {
+        &self.components
+    }
+    pub fn local_file(&self) -> crate::LocalFileIdentity {
+        self.local_file
+    }
+    pub fn positive_usn(&self) -> i64 {
+        self.positive_usn
+    }
+    pub fn byte_len(&self) -> u64 {
+        self.byte_len
+    }
+}
+
+/// Finite actual native resource observations under ONE real connection's
+/// current ProviderScope and CF root. This grants no Space/account-currentness,
+/// capture, upload, native publication, replay or inventory-completeness proof.
+/// Sequential observations are not an atomic content snapshot. Later capture
+/// must match every selected ID/USN/length, or obtain a NEW correct grant.
+pub struct NativeObservedStorageRound {
+    provider: crate::ProviderScope,
+    root: crate::ConfiguredRootIdentity,
+    policy: crate::streamed_store::StorePolicy,
+    files: Vec<NativeObservedStorageFile>,
+}
+impl NativeObservedStorageRound {
+    pub fn provider_scope(&self) -> &crate::ProviderScope {
+        &self.provider
+    }
+    pub fn root(&self) -> crate::ConfiguredRootIdentity {
+        self.root
+    }
+    pub fn policy(&self) -> crate::streamed_store::StorePolicy {
+        self.policy
+    }
+    pub fn files(&self) -> &[NativeObservedStorageFile] {
+        &self.files
+    }
+}
+
+struct StorageRoundPins {
+    components: Vec<String>,
+    ancestors: Vec<(RawOwnedHandle, RootSnapshot)>,
+    leaf: RawOwnedHandle,
+    snapshot: RootSnapshot,
+    usn: i64,
+}
+
+fn plain_round_snapshot(snapshot: RootSnapshot, links: u32, volume: u32) -> bool {
+    links == 1
+        && snapshot.identity.volume_serial == volume
+        && snapshot.identity.file_index != 0
+        && snapshot.file_attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == 0
+        && snapshot.reparse_tag == 0
+        && snapshot.placeholder_state == 0
+}
+
+impl ConfiguredRootConnection {
+    // Any error ONLY refuses this resource plan. It is not a root-health
+    // observation, a file count, an accepted job or permission for a retry.
+    pub(crate) fn observe_storage_round(
+        &self,
+        candidates: &[Vec<String>],
+        policy: crate::streamed_store::StorePolicy,
+    ) -> Result<NativeObservedStorageRound, Error> {
+        policy
+            .validate()
+            .map_err(|_| Error::EditRecoveryUnavailable)?;
+        let maximum = raiun_control_windows::directory_notifications::MAX_NOTIFICATION_HINTS;
+        if candidates.is_empty() || candidates.len() > maximum {
+            return Err(Error::InvalidConfiguredRoot);
+        }
+        // Check the whole finite input BEFORE native IO or retaining its pins.
+        // Full component count bounds retained native handles by the ORIGINAL
+        // entry policy; path copies stay within the original metadata allowance.
+        let mut component_count = 0usize;
+        let mut path_bytes = 0u64;
+        let mut names = HashSet::new();
+        for parts in candidates {
+            // Reject excessive depth before allocating the borrowed-name view.
+            if !(2..=256).contains(&parts.len()) {
+                return Err(Error::InvalidConfiguredRoot);
+            }
+            let refs = parts.iter().map(String::as_str).collect::<Vec<_>>();
+            if !crate::namespace_entry_observation::observation_namespace(&refs)
+                || refs.iter().any(|part| !valid_component(part))
+                || !names.insert(parts)
+            {
+                return Err(Error::InvalidConfiguredRoot);
+            }
+            let bytes = parts
+                .iter()
+                .try_fold(0usize, |n, part| n.checked_add(part.len())?.checked_add(1))
+                .ok_or(Error::InvalidConfiguredRoot)?;
+            if bytes > 32_768 {
+                return Err(Error::InvalidConfiguredRoot);
+            }
+            component_count = component_count
+                .checked_add(parts.len())
+                .ok_or(Error::EditRecoveryUnavailable)?;
+            path_bytes = path_bytes
+                .checked_add(bytes as u64)
+                .ok_or(Error::EditRecoveryUnavailable)?;
+            if component_count > policy.max_entries
+                || path_bytes > policy.max_metadata_bytes_per_scan
+            {
+                return Err(Error::EditRecoveryUnavailable);
+            }
+        }
+        let context = self.namespace_observation_context()?;
+        let root = self.root.as_ref().ok_or(Error::ConfiguredRootChanged)?;
+        let mut pinned = Vec::with_capacity(candidates.len());
+        let mut ids = HashSet::new();
+        let mut total_bytes = 0u64;
+        for components in candidates {
+            if self.namespace_observation_context()? != context {
+                return Err(Error::ProviderUnavailable);
+            }
+            let mut path = root.path.clone();
+            let mut ancestors = Vec::with_capacity(components.len() - 1);
+            for component in &components[..components.len() - 1] {
+                path.push(component);
+                let handle = open_root(
+                    &path,
+                    FILE_READ_ATTRIBUTES,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                )?;
+                let snapshot = root_snapshot(handle.0)?;
+                if snapshot.identity.volume_serial != context.0.volume_serial
+                    || snapshot.identity.file_index == 0
+                    || snapshot.file_attributes & FILE_ATTRIBUTE_DIRECTORY == 0
+                    || !valid_callback_directory_snapshot(snapshot)
+                    || !windows_paths_equal(
+                        &final_path_for_handle(handle.0)
+                            .map_err(|_| Error::ConfiguredRootChanged)?,
+                        &path,
+                    )
+                {
+                    return Err(Error::ConfiguredRootChanged);
+                }
+                ancestors.push((handle, snapshot));
+            }
+            path.push(components.last().ok_or(Error::InvalidConfiguredRoot)?);
+            let leaf = native_fresh_create_inspection::open_storage_round_leaf(&path)?;
+            let (snapshot, links) = root_snapshot_with_links(leaf.0)?;
+            if !plain_round_snapshot(snapshot, links, context.0.volume_serial)
+                || snapshot.file_size > policy.max_content_bytes
+                || snapshot.file_size > MAX_FILE_BYTES
+                || !ids.insert((
+                    snapshot.identity.volume_serial,
+                    snapshot.identity.file_index,
+                ))
+                || !windows_paths_equal(
+                    &final_path_for_handle(leaf.0).map_err(|_| Error::ConfiguredRootChanged)?,
+                    &path,
+                )
+            {
+                return Err(Error::ConfiguredRootChanged);
+            }
+            let usn = completion_usn(leaf.0, snapshot.identity.file_index)?;
+            if usn <= 0 {
+                return Err(Error::EditRecoveryUnavailable);
+            }
+            total_bytes = total_bytes
+                .checked_add(snapshot.file_size)
+                .ok_or(Error::EditRecoveryUnavailable)?;
+            if total_bytes > policy.max_state_bytes {
+                return Err(Error::EditRecoveryUnavailable);
+            }
+            pinned.push(StorageRoundPins {
+                components: components.clone(),
+                ancestors,
+                leaf,
+                snapshot,
+                usn,
+            });
+        }
+        // Recheck EVERY actual candidate while ALL original no-delete pins
+        // remain held. Any missing/busy/changed object refuses the entire plan;
+        // no failed observation is counted, adopted or silently retried.
+        for entry in &pinned {
+            if self.namespace_observation_context()? != context {
+                return Err(Error::ProviderUnavailable);
+            }
+            let mut path = root.path.clone();
+            for ((handle, before), component) in entry.ancestors.iter().zip(&entry.components) {
+                path.push(component);
+                let now = root_snapshot(handle.0)?;
+                if now.identity != before.identity
+                    || now.file_attributes != before.file_attributes
+                    || now.reparse_tag != before.reparse_tag
+                    || now.placeholder_state != before.placeholder_state
+                    || now.file_attributes & FILE_ATTRIBUTE_DIRECTORY == 0
+                    || !valid_callback_directory_snapshot(now)
+                    || !windows_paths_equal(
+                        &final_path_for_handle(handle.0)
+                            .map_err(|_| Error::ConfiguredRootChanged)?,
+                        &path,
+                    )
+                {
+                    return Err(Error::ConfiguredRootChanged);
+                }
+            }
+            path.push(
+                entry
+                    .components
+                    .last()
+                    .ok_or(Error::InvalidConfiguredRoot)?,
+            );
+            let (now, links) = root_snapshot_with_links(entry.leaf.0)?;
+            if !plain_round_snapshot(now, links, context.0.volume_serial)
+                || !same_edit_snapshot(now, entry.snapshot)
+                || completion_usn(entry.leaf.0, now.identity.file_index)? != entry.usn
+                || !windows_paths_equal(
+                    &final_path_for_handle(entry.leaf.0)
+                        .map_err(|_| Error::ConfiguredRootChanged)?,
+                    &path,
+                )
+            {
+                return Err(Error::ConfiguredRootChanged);
+            }
+            let (after, links) = root_snapshot_with_links(entry.leaf.0)?;
+            if !plain_round_snapshot(after, links, context.0.volume_serial)
+                || !same_edit_snapshot(after, entry.snapshot)
+            {
+                return Err(Error::ConfiguredRootChanged);
+            }
+        }
+        if self.namespace_observation_context()? != context {
+            return Err(Error::ProviderUnavailable);
+        }
+        let files = pinned
+            .into_iter()
+            .map(|entry| NativeObservedStorageFile {
+                components: entry.components,
+                local_file: crate::LocalFileIdentity {
+                    volume_serial: entry.snapshot.identity.volume_serial,
+                    file_index: entry.snapshot.identity.file_index,
+                },
+                positive_usn: entry.usn,
+                byte_len: entry.snapshot.file_size,
+            })
+            .collect();
+        // Pins may now drop: subsequent capture must MATCH, not trust this old
+        // observation as permission. No body byte or native handle escapes.
+        Ok(NativeObservedStorageRound {
+            provider: context.1,
+            root: context.0,
+            policy,
+            files,
+        })
     }
 }

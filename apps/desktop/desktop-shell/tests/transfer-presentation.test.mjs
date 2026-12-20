@@ -44,9 +44,9 @@ test('counts partition every input record once and do not mutate inputs', () => 
   assert.deepEqual(items, before);
 });
 
-test('tab summaries scope empty states to folder sync and keep saved edits separate', () => {
+test('tab summaries scope empty states to provider activity and keep saved edits separate', () => {
   const history = transferTabSummary('history');
-  assert.match(history.description, /folder-sync/);
+  assert.match(history.description, /completed or cancelled provider activity/);
   assert.match(history.emptyHelp, /Saved edits and recovery records are listed separately/);
   assert.doesNotMatch(history.emptyHelp, /No saved edits/);
 });

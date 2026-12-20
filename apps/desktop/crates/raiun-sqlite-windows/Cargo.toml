@@ -11,6 +11,8 @@ default = []
 trusted-cache-integration = []
 # Internal engine bridge; fixed engine filename, same rollback-only policy.
 trusted-engine-integration = []
+# Internal recovery bridge; fixed recovery filename, same rollback-only policy.
+trusted-recovery-integration = []
 
 [dependencies]
 

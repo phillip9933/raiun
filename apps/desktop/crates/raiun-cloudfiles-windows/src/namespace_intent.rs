@@ -193,6 +193,12 @@ pub enum NamespaceEventKind {
     Conflict,
     Deferred,
     Uncertain,
+    /// Terminal closure of a CreateDirectory intent that provably never left
+    /// this machine: recorded only as the FIRST event (sequence 1) of an
+    /// intent still remote-Pending. RemoteSubmitted is always appended
+    /// durably BEFORE any create request is sent, so its absence is recorded
+    /// evidence that nothing was sent. Older binaries refuse this unknown tag.
+    AbandonedBeforeDispatch,
 }
 #[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -212,6 +218,8 @@ pub enum NamespaceAttention {
     Conflict,
     Deferred,
     Uncertain,
+    /// Closed, never sent (see NamespaceEventKind::AbandonedBeforeDispatch).
+    AbandonedBeforeDispatch,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NamespaceProgressSnapshot {
@@ -634,6 +642,18 @@ impl NamespaceIntentProgress {
             E::Conflict => self.attention = Some(NamespaceAttention::Conflict),
             E::Deferred => self.attention = Some(NamespaceAttention::Deferred),
             E::Uncertain => self.attention = Some(NamespaceAttention::Uncertain),
+            E::AbandonedBeforeDispatch
+                if self.sequence == 0
+                    && self.remote == NamespacePhase::Pending
+                    && !self.local_completed
+                    && !self.continued
+                    && matches!(
+                        self.intent.operation,
+                        NamespaceOperation::CreateDirectory { .. }
+                    ) =>
+            {
+                self.attention = Some(NamespaceAttention::AbandonedBeforeDispatch)
+            }
             E::RemoteSubmitted if self.remote == NamespacePhase::Pending => {
                 self.remote = NamespacePhase::Submitted
             }

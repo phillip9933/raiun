@@ -62,8 +62,10 @@ pub(super) mod native_vault_file_rename;
 mod native_vault_pending_history;
 #[path = "native_vault_rename_driver.rs"]
 mod native_vault_rename_driver;
-pub(crate) use native_file_create::NativeFileCreateCompletion;
 pub(crate) use native_file_create::NativeFileCreateContinuation;
+pub(crate) use native_file_create::{
+    HistoricalNativeFileCreateCompletion, NativeFileCreateCompletion,
+};
 #[path = "native_file_rename.rs"]
 pub(super) mod native_file_rename;
 #[path = "native_fresh_create_inspection.rs"]
@@ -72,6 +74,7 @@ pub(super) mod native_fresh_create_inspection;
 pub(super) mod native_namespace_directory;
 #[path = "native_namespace_observer.rs"]
 mod native_namespace_observer;
+pub use native_namespace_observer::{NativeObservedStorageFile, NativeObservedStorageRound};
 #[path = "native_namespace_scan.rs"]
 pub(super) mod native_namespace_scan;
 #[path = "native_plain_file_capture.rs"]
@@ -6069,7 +6072,7 @@ struct CallbackState {
     fixture_dirty_close_entries: AtomicU64,
     modified_placeholder_closes: AtomicUsize,
     non_vault_modified_closes: AtomicUsize,
-    vault_dirty: Mutex<crate::vault_dirty::VaultDirtyFiles>,
+    vault_dirty: crate::vault_dirty::VaultDirtyState,
     known_cached_pending: Mutex<std::collections::BTreeMap<[u8; 16], (String, u64, u64)>>,
     journaled_placeholder_closes: AtomicUsize,
     unverifiable_placeholder_closes: AtomicUsize,
@@ -6192,7 +6195,7 @@ impl CallbackState {
             fixture_dirty_close_entries: AtomicU64::new(0),
             modified_placeholder_closes: AtomicUsize::new(0),
             non_vault_modified_closes: AtomicUsize::new(0),
-            vault_dirty: Mutex::new(crate::vault_dirty::VaultDirtyFiles::default()),
+            vault_dirty: crate::vault_dirty::VaultDirtyState::default(),
             known_cached_pending: Mutex::new(std::collections::BTreeMap::new()),
             journaled_placeholder_closes: AtomicUsize::new(0),
             unverifiable_placeholder_closes: AtomicUsize::new(0),
@@ -10583,6 +10586,12 @@ fn completion_basic_info(handle: Handle) -> Result<FileBasicInfo, Error> {
 }
 
 fn root_snapshot(handle: Handle) -> Result<RootSnapshot, Error> {
+    root_snapshot_with_links(handle).map(|(snapshot, _)| snapshot)
+}
+
+// Same original native observation, also retaining its existing link count.
+// No new FFI/unsafe operation or extra metadata query is introduced.
+fn root_snapshot_with_links(handle: Handle) -> Result<(RootSnapshot, u32), Error> {
     let mut info: ByHandleFileInformation = unsafe { zeroed() };
     // SAFETY: valid owned handle and writable output structure.
     if unsafe { GetFileInformationByHandle(handle, &mut info) } == 0 {
@@ -10605,18 +10614,22 @@ fn root_snapshot(handle: Handle) -> Result<RootSnapshot, Error> {
     let placeholder_state = unsafe {
         CfGetPlaceholderStateFromAttributeTag(tag_info.file_attributes, tag_info.reparse_tag)
     };
-    Ok(RootSnapshot {
-        identity: RootIdentity {
-            volume_serial: info.volume_serial_number,
-            file_index: (u64::from(info.file_index_high) << 32) | u64::from(info.file_index_low),
+    Ok((
+        RootSnapshot {
+            identity: RootIdentity {
+                volume_serial: info.volume_serial_number,
+                file_index: (u64::from(info.file_index_high) << 32)
+                    | u64::from(info.file_index_low),
+            },
+            file_attributes: tag_info.file_attributes,
+            reparse_tag: tag_info.reparse_tag,
+            placeholder_state,
+            file_size: (u64::from(info.file_size_high) << 32) | u64::from(info.file_size_low),
+            last_write_time: ((i64::from(info.last_write_time.high)) << 32)
+                | i64::from(info.last_write_time.low),
         },
-        file_attributes: tag_info.file_attributes,
-        reparse_tag: tag_info.reparse_tag,
-        placeholder_state,
-        file_size: (u64::from(info.file_size_high) << 32) | u64::from(info.file_size_low),
-        last_write_time: ((i64::from(info.last_write_time.high)) << 32)
-            | i64::from(info.last_write_time.low),
-    })
+        info.number_of_links,
+    ))
 }
 
 fn register_root(path: &Path) -> Result<(), Error> {

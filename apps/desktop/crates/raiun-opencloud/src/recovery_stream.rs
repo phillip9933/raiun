@@ -13,6 +13,54 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 const CHUNK: usize = 64 * 1024;
 
+enum CreateParent<'a> {
+    Captured(&'a RecoveryCreateParent<'a>),
+    // Only the first native send may select its transport revision. The
+    // original intent's path and resource ID are already fixed.
+    Fresh { path: &'a str, resource_id: &'a str },
+}
+
+type Accepted = Box<dyn FnOnce() + Send + 'static>;
+
+/// Extra provider checks within one fresh conditional create. The caller
+/// can veto the SDK's discovery, never supply or substitute its own route.
+/// The hooks run synchronously and are dropped before the send returns.
+pub struct FreshCreateChecks<'a> {
+    pub max_spaces: usize,
+    pub check_spaces: &'a dyn Fn(&[CloudSpace], RangeReadContext) -> Result<(), CloudError>,
+    pub check_root: &'a dyn Fn(&RemoteEntry) -> Result<(), CloudError>,
+    pub reject: &'a dyn Fn(&CloudError),
+    /// Scheduling rendezvous after all mutable checks. No authority to
+    /// modify the selected endpoint, conditions, body or deadline.
+    pub before_put: &'a dyn Fn() -> Result<Box<dyn FnOnce() -> bool + Send>, CloudError>,
+    /// Aggregate HTTP activity only. No identifiers, payload or response.
+    pub observe_http: fn(bool),
+}
+
+struct HttpActivity(fn(bool));
+impl Drop for HttpActivity {
+    fn drop(&mut self) {
+        (self.0)(false);
+    }
+}
+
+enum CreateSchedule<'a> {
+    Active(Accepted),
+    BeforeParent(
+        Box<dyn FnOnce() -> Result<Accepted, CloudError> + 'a>,
+        Option<FreshCreateChecks<'a>>,
+    ),
+}
+
+enum ReadbackPath {
+    Recovery,
+    ParentCreate,
+    SpaceRootCreate {
+        literal_names: bool,
+        initial: Option<(CloudSpace, Url, u64)>,
+    },
+}
+
 /// HTTP 201 plus independent observed metadata/content. The observed ID is
 /// not an atomic server-created-ID receipt, parent CAS, or native authority.
 pub struct RecoveryCreateReadback {
@@ -205,19 +253,53 @@ impl OpenCloudClient {
         size: u64,
     ) -> Result<RemoteEntry, CloudError> {
         let entry = CloudBackend::stat(self, space, path)?;
-        validate_recovery_entry(&entry, path)?;
-        if entry.id != id
-            || entry.etag != etag
-            || entry.size != size
-            || !entry.writable
-            || entry.directory
-            || entry.encrypted
-        {
-            return Err(conflict(
-                "recovery target identity, revision or role changed",
-            ));
-        }
+        validate_stream_entry(&entry, path, id, etag, size)?;
         Ok(entry)
+    }
+
+    fn observe_space_root_create_target(
+        &self,
+        space: &str,
+        path: &str,
+        expected_root_id: &str,
+        context: RangeReadContext,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(CloudSpace, Url, RemoteEntry), CloudError> {
+        validate_recovery_root_input("/", expected_root_id)?;
+        let security = self.security_generation.load(Ordering::Acquire);
+        // Resolve once for this observation. The ordinary walk checks the
+        // root before any child request and stats the same URL returned here.
+        let (selected, url) = {
+            let discovery = stream_metadata_context(context);
+            self.stream_context_current(discovery)?;
+            ensure_not_cancelled(&cancelled)?;
+            let _guard = RangeContextGuard::enter(discovery);
+            let target = self.resolve_dav_with_context(space, path, Some(discovery))?;
+            self.stream_context_current(discovery)?;
+            self.ensure_security_current(security)?;
+            ensure_not_cancelled(&cancelled)?;
+            target
+        };
+        let context = stream_metadata_context(context);
+        let check_root = |_: &CloudSpace, root: &RemoteEntry| {
+            self.stream_context_current(context)?;
+            self.ensure_security_current(security)?;
+            ensure_not_cancelled(&cancelled)?;
+            if root.id != expected_root_id {
+                return Err(conflict("recovery root identity changed"));
+            }
+            Ok(())
+        };
+        let entry = self.stat_discovered_ordinary_observed_with_context(
+            &selected,
+            path,
+            context,
+            Some(&check_root),
+        )?;
+        self.stream_context_current(context)?;
+        self.ensure_security_current(security)?;
+        ensure_not_cancelled(&cancelled)?;
+        Ok((selected, url, entry))
     }
 
     /// Upload a protected blocking reader on a dedicated, demand-driven worker.
@@ -606,11 +688,129 @@ impl OpenCloudClient {
     where
         R: std::io::Read + Send + 'static,
     {
+        self.fresh_create_with_acceptance(
+            space,
+            remote_root_path,
+            expected_root_id,
+            relative_path,
+            parent.map(CreateParent::Captured),
+            reader,
+            content_length,
+            expected_sha256,
+            context,
+            cancelled,
+            CreateSchedule::Active(accepted),
+        )
+    }
+
+    /// Start a new Space-root upload with the original parent identity. Capture
+    /// its transport revision in the same fresh ancestry walk, then check that
+    /// exact revision again before PUT. Never use for a resumed operation.
+    /// The scheduler must grant the write turn before the parent lookup.
+    /// The returned release hook fires only on checked, fully consumed 201.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fresh_create_with_live_parent<R>(
+        &self,
+        space: &str,
+        expected_root_id: &str,
+        relative_path: &str,
+        parent: Option<(&str, &str)>,
+        reader: R,
+        content_length: u64,
+        expected_sha256: [u8; 32],
+        context: RangeReadContext,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        begin_write: impl FnOnce() -> Result<Box<dyn FnOnce() + Send + 'static>, CloudError>,
+    ) -> Result<RecoveryCreateReadback, CloudError>
+    where
+        R: std::io::Read + Send + 'static,
+    {
+        self.fresh_create_with_checked_parent(
+            space,
+            expected_root_id,
+            relative_path,
+            parent,
+            reader,
+            content_length,
+            expected_sha256,
+            context,
+            cancelled,
+            None,
+            begin_write,
+        )
+    }
+
+    /// The provider's checks must succeed on this operation's fresh Space
+    /// list and root before any descendant lookup or write. All independent
+    /// postflight checks remain outside this observation. For a checked
+    /// provider, the scheduling callback runs after the first fresh target
+    /// stat validates the created file and before conditional content GET.
+    #[allow(clippy::too_many_arguments)]
+    pub fn fresh_create_with_checked_parent<R>(
+        &self,
+        space: &str,
+        expected_root_id: &str,
+        relative_path: &str,
+        parent: Option<(&str, &str)>,
+        reader: R,
+        content_length: u64,
+        expected_sha256: [u8; 32],
+        context: RangeReadContext,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        checks: Option<FreshCreateChecks<'_>>,
+        begin_write: impl FnOnce() -> Result<Box<dyn FnOnce() + Send + 'static>, CloudError>,
+    ) -> Result<RecoveryCreateReadback, CloudError>
+    where
+        R: std::io::Read + Send + 'static,
+    {
+        self.fresh_create_with_acceptance(
+            space,
+            "/",
+            expected_root_id,
+            relative_path,
+            parent.map(|(path, resource_id)| CreateParent::Fresh { path, resource_id }),
+            reader,
+            content_length,
+            expected_sha256,
+            context,
+            cancelled,
+            CreateSchedule::BeforeParent(Box::new(begin_write), checks),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fresh_create_with_acceptance<R>(
+        &self,
+        space: &str,
+        remote_root_path: &str,
+        expected_root_id: &str,
+        relative_path: &str,
+        parent: Option<CreateParent<'_>>,
+        reader: R,
+        content_length: u64,
+        expected_sha256: [u8; 32],
+        context: RangeReadContext,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        schedule: CreateSchedule<'_>,
+    ) -> Result<RecoveryCreateReadback, CloudError>
+    where
+        R: std::io::Read + Send + 'static,
+    {
         let original_cancel = self.transfer_budget.cancellation();
         let cancelled: Arc<dyn Fn() -> bool + Send + Sync> =
             Arc::new(move || cancelled() || original_cancel.is_cancelled());
-        let (mut worker, reader) = crate::blocking_reader::start(reader)
+        let (mut worker, mut reader) = crate::blocking_reader::start(reader)
             .map_err(|_| invalid("create source worker could not start"))?;
+        if matches!(&schedule, CreateSchedule::BeforeParent(_, Some(_))) {
+            self.stream_context_current(context)?;
+            ensure_not_cancelled(&|| cancelled())?;
+            if !self.transfer_budget.is_paused() {
+                // This only starts local authenticated decoding. StrictReader
+                // still reserves every byte, checks EOF and digest, and is
+                // the sole path to the conditional HTTP body.
+                reader.pipeline_upload();
+            }
+        }
         let result = self.recovery_create_reader_inner(
             space,
             remote_root_path,
@@ -622,7 +822,7 @@ impl OpenCloudClient {
             context,
             Arc::clone(&cancelled),
             parent,
-            Some(accepted),
+            Some(schedule),
         );
         let completion = worker.cancel_and_join();
         match result {
@@ -709,7 +909,7 @@ impl OpenCloudClient {
             expected_sha256,
             context,
             cancelled,
-            Some(parent),
+            Some(CreateParent::Captured(parent)),
             None,
         )
     }
@@ -726,8 +926,8 @@ impl OpenCloudClient {
         expected_sha256: [u8; 32],
         context: RangeReadContext,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-        parent: Option<&RecoveryCreateParent<'_>>,
-        accepted: Option<Box<dyn FnOnce() + Send + 'static>>,
+        parent: Option<CreateParent<'_>>,
+        schedule: Option<CreateSchedule<'_>>,
     ) -> Result<RecoveryCreateReadback, CloudError>
     where
         R: AsyncRead + Unpin + Send + 'static,
@@ -740,14 +940,39 @@ impl OpenCloudClient {
         self.stream_context_current(context)?;
         ensure_not_cancelled(&|| cancelled())?;
         let _guard = RangeContextGuard::enter(context);
+        set_create_phase("pre_put_metadata");
         let path = if parent.is_some() {
             recovery_parent_create_target_path(remote_root_path, relative_path)?
         } else {
             recovery_target_path(remote_root_path, relative_path)?
         };
-        if let Some(parent) = parent {
-            validate_create_parent(remote_root_path, &path, parent)?;
-        }
+        let (mut parent, live) = match parent {
+            Some(CreateParent::Captured(parent)) => {
+                validate_create_parent(remote_root_path, &path, parent)?;
+                (Some(parent), None)
+            }
+            Some(CreateParent::Fresh {
+                path: folder,
+                resource_id,
+            }) => {
+                if remote_root_path != "/"
+                    || folder != logical_parent(&path)
+                    || folder == "/"
+                    || resource_id.is_empty()
+                {
+                    return Err(invalid("invalid fresh create parent"));
+                }
+                (None, Some((folder, resource_id)))
+            }
+            None => (None, None),
+        };
+        let (mut accepted, mut begin_write, provider) = match schedule {
+            None => (None, None, None),
+            Some(CreateSchedule::Active(release)) => (Some(release), None, None),
+            Some(CreateSchedule::BeforeParent(enter, checks)) => (None, Some(enter), checks),
+        };
+        let transport_revision;
+        let transport_parent;
         let (selected, url, condition) = if remote_root_path == "/" {
             if expected_root_id.is_empty()
                 || expected_root_id.len() > MAX_DAV_ENTRY
@@ -759,16 +984,33 @@ impl OpenCloudClient {
             // observation for THIS preparation only. It cannot authorize a
             // later operation, a replay, or independent postflight readback.
             let observation = stream_metadata_step(self, context, || {
-                self.ordinary_create_metadata(
+                self.scheduled_create_metadata(
                     space,
                     &path,
                     Some(expected_root_id),
-                    parent.map(|parent| parent.resource_id),
+                    parent
+                        .map(|parent| parent.resource_id)
+                        .or_else(|| live.map(|(_, id)| id)),
                     true,
                     &|| !cancelled() && self.stream_context_current(context).is_ok(),
+                    provider.as_ref(),
+                    || {
+                        if let Some(enter) = begin_write.take() {
+                            ensure_not_cancelled(&|| cancelled())?;
+                            set_create_phase("write_turn");
+                            accepted = Some(enter()?);
+                            set_create_phase("pre_put_ancestry");
+                            ensure_not_cancelled(&|| cancelled())?;
+                        }
+                        Ok(())
+                    },
                 )
             })?;
+            if begin_write.is_some() {
+                return Err(invalid("missing conditional create write turn"));
+            }
             if observation.target.is_some() {
+                set_create_phase("pre_put_existing");
                 return Err(conflict("create target already exists"));
             }
             self.stream_context_current(context)?;
@@ -777,6 +1019,20 @@ impl OpenCloudClient {
             let root_url = self.validate_identity_addressed_root(&selected, expected_root_id)?;
             let url = append_logical_path(&root_url, &path)?;
             selected.dav_url = root_url.to_string();
+            if let Some((folder, resource_id)) = live {
+                let observed = observation
+                    .ancestors
+                    .last()
+                    .ok_or_else(|| invalid("missing fresh parent"))?;
+                transport_revision = observed.etag.clone();
+                transport_parent = RecoveryCreateParent {
+                    path: folder,
+                    resource_id,
+                    etag: &transport_revision,
+                };
+                validate_create_parent(remote_root_path, &path, &transport_parent)?;
+                parent = Some(&transport_parent);
+            }
             let parent_condition = if let Some(parent) = parent {
                 if !root_url.username().is_empty() || root_url.password().is_some() {
                     return Err(invalid(
@@ -798,14 +1054,25 @@ impl OpenCloudClient {
                 {
                     return Err(conflict("create parent identity, revision or role changed"));
                 }
-                let parent_url = append_logical_path(&root_url, parent.path)?;
-                Some(format!("<{parent_url}> ([{}])", parent.etag))
+                if live.is_some() {
+                    // The first observation supplies the transport tag. A
+                    // direct re-stat must still match it after the absence check.
+                    ensure_not_cancelled(&|| cancelled())?;
+                    Some(stream_metadata_step(self, context, || {
+                        set_create_phase("pre_put_parent_revision");
+                        self.create_parent_condition(&selected, parent, true)
+                    })?)
+                } else {
+                    let parent_url = append_logical_path(&root_url, parent.path)?;
+                    Some(format!("<{parent_url}> ([{}])", parent.etag))
+                }
             } else {
                 None
             };
             // Keep the separate late root revision observation, even though
             // the rest of the ancestry was already checked in this operation.
             let root_condition = stream_metadata_step(self, context, || {
+                set_create_phase("pre_put_root_revision");
                 self.root_write_condition_after_observation(
                     &selected,
                     &observation.root,
@@ -851,6 +1118,18 @@ impl OpenCloudClient {
         };
         self.stream_context_current(context)?;
         ensure_not_cancelled(&|| cancelled())?;
+        // Never hold metadata admission across the group rendezvous. Validate
+        // cancellation, credential generation and original deadline again after it.
+        let dispatch = if let Some(checks) = provider.as_ref() {
+            let dispatch = (checks.before_put)()?;
+            self.stream_context_current(context)?;
+            ensure_not_cancelled(&|| cancelled())?;
+            Some(dispatch)
+        } else {
+            None
+        };
+        let observe_http = provider.as_ref().map(|checks| checks.observe_http);
+        set_create_phase("put");
         let (request, token) = self.request_async(Method::PUT, &url)?;
         let budget = self.transfer_budget.clone();
         let cancel = budget.cancellation();
@@ -894,6 +1173,15 @@ impl OpenCloudClient {
                 })
                 .await
                 .map_err(|_| invalid("recovery source validation failed"))?;
+                if let Some(dispatch) = dispatch
+                    && !dispatch()
+                {
+                    return Err(conflict("fresh create group closed before dispatch"));
+                }
+                let _activity = observe_http.map(|observe| {
+                    observe(true);
+                    HttpActivity(observe)
+                });
                 let response = request
                     .header(CONTENT_LENGTH, content_length)
                     .header(CONTENT_TYPE, "application/octet-stream")
@@ -916,15 +1204,63 @@ impl OpenCloudClient {
         if !verified.load(Ordering::Acquire) {
             return Err(invalid("recovery source was not completely consumed"));
         }
-        if let Some(accepted) = accepted {
-            accepted();
+        // Existing non-provider callers signal at checked HTTP acceptance.
+        // A concurrent provider group retains its permit through the initial
+        // independent observation below. A failed observation closes the
+        // group by dropping the unused callback, without replaying the PUT.
+        if provider.is_none()
+            && let Some(release) = accepted.take()
+        {
+            release();
         }
-        stream_metadata_step(self, context, || {
-            self.validate_recovery_root(space, remote_root_path, expected_root_id)
-        })?;
-        let after = stream_metadata_step(self, context, || CloudBackend::stat(self, space, &path))?;
-        validate_recovery_entry(&after, &path)?;
-        stream_metadata(&after.id, &after.etag)?;
+        // HTTP 201 was received: the file now exists remotely. Every later
+        // failure is a verification failure, never an unknown create.
+        set_create_phase("post_put_stat");
+        // The just-created file's metadata can be briefly incomplete or
+        // unavailable while the server post-processes it, as for the readback
+        // below. This step only READS: retry the same stat and validation with
+        // the same bounded backoff inside the original context deadline. A
+        // response that stays invalid fails exactly as before.
+        let mut delay = std::time::Duration::from_millis(250);
+        let mut initial = None;
+        let after = loop {
+            let observed = (|| -> Result<RemoteEntry, CloudError> {
+                let entry = if remote_root_path == "/" {
+                    let security = self.security_generation.load(Ordering::Acquire);
+                    let (route, url, entry) = self.observe_space_root_create_target(
+                        space,
+                        &path,
+                        expected_root_id,
+                        context,
+                        cancelled.as_ref(),
+                    )?;
+                    self.ensure_security_current(security)?;
+                    initial = Some((route, url, security));
+                    entry
+                } else {
+                    stream_metadata_step(self, context, || {
+                        self.validate_recovery_root(space, remote_root_path, expected_root_id)
+                    })?;
+                    stream_metadata_step(self, context, || CloudBackend::stat(self, space, &path))?
+                };
+                validate_recovery_entry(&entry, &path)?;
+                stream_metadata(&entry.id, &entry.etag)?;
+                Ok(entry)
+            })();
+            match observed {
+                Err(error)
+                    if post_put_metadata_not_ready(&error)
+                        && !cancelled()
+                        && std::time::Instant::now() + delay < context.deadline =>
+                {
+                    POST_PUT_STAT_RETRIES.fetch_add(1, Ordering::Relaxed);
+                    std::thread::sleep(delay);
+                    delay = (delay * 2).min(std::time::Duration::from_secs(4));
+                    self.stream_context_current(context)?;
+                }
+                result => break result?,
+            }
+        };
         if after.id.starts_with('/')
             || Url::parse(&after.id).is_ok()
             || after.size != content_length
@@ -934,22 +1270,59 @@ impl OpenCloudClient {
         {
             return Err(conflict("recovery upload could not be verified"));
         }
-        let readback = self.recovery_read_digest_inner(
-            space,
-            remote_root_path,
-            expected_root_id,
-            relative_path,
-            &after.id,
-            &after.etag,
-            content_length,
-            expected_sha256,
-            context,
-            Arc::clone(&cancelled),
-            parent.is_some(),
-        )?;
+        validate_stream_entry(&after, &path, &after.id, &after.etag, content_length)?;
+        if let Some(release) = accepted {
+            self.stream_context_current(context)?;
+            ensure_not_cancelled(&|| cancelled())?;
+            release();
+        }
+        set_create_phase("readback");
+        // The created file can be temporarily unreadable while the server
+        // post-processes it (OpenCloud/oCIS: HTTP 425 Too Early, 423 Locked,
+        // 429/503 back-pressure). These answers come from a READ of an
+        // already-created file, so re-reading is idempotent: retry the SAME
+        // conditional GET (exact id/ETag/length/hash) with bounded backoff
+        // inside the original context deadline. Nothing is re-sent or adopted.
+        let mut delay = std::time::Duration::from_millis(250);
+        let readback = loop {
+            match self.recovery_read_digest_inner(
+                space,
+                remote_root_path,
+                expected_root_id,
+                relative_path,
+                &after.id,
+                &after.etag,
+                content_length,
+                expected_sha256,
+                context,
+                Arc::clone(&cancelled),
+                if remote_root_path == "/" {
+                    ReadbackPath::SpaceRootCreate {
+                        literal_names: parent.is_some(),
+                        initial: initial.take(),
+                    }
+                } else if parent.is_some() {
+                    ReadbackPath::ParentCreate
+                } else {
+                    ReadbackPath::Recovery
+                },
+            ) {
+                Err(error)
+                    if readback_not_ready(&error)
+                        && !cancelled()
+                        && std::time::Instant::now() + delay < context.deadline =>
+                {
+                    std::thread::sleep(delay);
+                    delay = (delay * 2).min(std::time::Duration::from_secs(4));
+                    self.stream_context_current(context)?;
+                }
+                result => break result?,
+            }
+        };
         self.stream_context_current(context)?;
         ensure_not_cancelled(&|| cancelled())?;
         ensure_not_cancelled(&|| cancel.is_cancelled())?;
+        set_create_phase("post_parent_check");
         if let Some(parent) = parent {
             stream_metadata_step(self, context, || {
                 self.create_parent_condition(&selected, parent, false)
@@ -1088,7 +1461,7 @@ impl OpenCloudClient {
             expected_sha256,
             context,
             Arc::clone(&cancelled),
-            true,
+            ReadbackPath::ParentCreate,
         );
         check_location()?;
         // The generic full-body helper performs nested metadata checks. Their
@@ -1158,7 +1531,7 @@ impl OpenCloudClient {
             expected_sha256,
             context,
             cancelled,
-            false,
+            ReadbackPath::Recovery,
         )
     }
 
@@ -1175,34 +1548,86 @@ impl OpenCloudClient {
         expected_sha256: [u8; 32],
         context: RangeReadContext,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-        parent_create_literal_names: bool,
+        readback_path: ReadbackPath,
     ) -> Result<RecoveryStreamReadback, CloudError> {
         stream_metadata(expected_resource_id, expected_etag)?;
         self.stream_context_current(context)?;
         ensure_not_cancelled(&|| cancelled())?;
         let _guard = RangeContextGuard::enter(context);
-        let path = if parent_create_literal_names {
+        let path = if matches!(
+            readback_path,
+            ReadbackPath::ParentCreate
+                | ReadbackPath::SpaceRootCreate {
+                    literal_names: true,
+                    ..
+                }
+        ) {
             recovery_parent_create_target_path(remote_root_path, relative_path)?
         } else {
             recovery_target_path(remote_root_path, relative_path)?
         };
-        stream_metadata_step(self, context, || {
-            self.validate_recovery_root(space, remote_root_path, expected_root_id)
-        })?;
-        stream_metadata_step(self, context, || {
-            self.stream_entry(
+        let space_root_create = matches!(readback_path, ReadbackPath::SpaceRootCreate { .. });
+        let observe_exact_create_target = || {
+            let (selected, url, entry) = self.observe_space_root_create_target(
                 space,
+                &path,
+                expected_root_id,
+                context,
+                cancelled.as_ref(),
+            )?;
+            validate_stream_entry(
+                &entry,
                 &path,
                 expected_resource_id,
                 expected_etag,
                 expected_size,
-            )
-        })?;
-        let (selected, url) =
-            stream_metadata_step(self, context, || self.transfer_url(space, &path))?;
-        stream_metadata_step(self, context, || {
-            self.ensure_writable_target(&selected, &url, &path)
-        })?;
+            )?;
+            Ok::<_, CloudError>((selected, url, entry))
+        };
+        let url = if space_root_create {
+            // The completed post-PUT walk just established the exact target
+            // for this conditional GET. Consume it once, never on a retry.
+            // The independent full GET and fresh post-GET walk are mandatory.
+            let (selected, url) = match readback_path {
+                ReadbackPath::SpaceRootCreate {
+                    initial: Some((selected, url, security)),
+                    ..
+                } => {
+                    self.ensure_security_current(security)?;
+                    (selected, url)
+                }
+                _ => {
+                    let (selected, url, _) = observe_exact_create_target()?;
+                    (selected, url)
+                }
+            };
+            if !selected.writable {
+                return Err(CloudError::new(
+                    ErrorKind::Forbidden,
+                    "OpenCloud Space is read only",
+                ));
+            }
+            url
+        } else {
+            stream_metadata_step(self, context, || {
+                self.validate_recovery_root(space, remote_root_path, expected_root_id)
+            })?;
+            stream_metadata_step(self, context, || {
+                self.stream_entry(
+                    space,
+                    &path,
+                    expected_resource_id,
+                    expected_etag,
+                    expected_size,
+                )
+            })?;
+            let (selected, url) =
+                stream_metadata_step(self, context, || self.transfer_url(space, &path))?;
+            stream_metadata_step(self, context, || {
+                self.ensure_writable_target(&selected, &url, &path)
+            })?;
+            url
+        };
         self.stream_context_current(context)?;
         ensure_not_cancelled(&|| cancelled())?;
         let (request, token) = self.request_async(Method::GET, &url)?;
@@ -1294,18 +1719,23 @@ impl OpenCloudClient {
         ensure_not_cancelled(&|| cancelled())?;
         ensure_not_cancelled(&|| cancel.is_cancelled())?;
         result?;
-        stream_metadata_step(self, context, || {
-            self.validate_recovery_root(space, remote_root_path, expected_root_id)
-        })?;
-        let entry = stream_metadata_step(self, context, || {
-            self.stream_entry(
-                space,
-                &path,
-                expected_resource_id,
-                expected_etag,
-                expected_size,
-            )
-        })?;
+        let entry = if space_root_create {
+            let (_, _, entry) = observe_exact_create_target()?;
+            entry
+        } else {
+            stream_metadata_step(self, context, || {
+                self.validate_recovery_root(space, remote_root_path, expected_root_id)
+            })?;
+            stream_metadata_step(self, context, || {
+                self.stream_entry(
+                    space,
+                    &path,
+                    expected_resource_id,
+                    expected_etag,
+                    expected_size,
+                )
+            })?
+        };
         self.stream_context_current(context)?;
         ensure_not_cancelled(&|| cancelled())?;
         ensure_not_cancelled(&|| cancel.is_cancelled())?;
@@ -1315,6 +1745,28 @@ impl OpenCloudClient {
             sha256: expected_sha256,
         })
     }
+}
+
+fn validate_stream_entry(
+    entry: &RemoteEntry,
+    path: &str,
+    id: &str,
+    etag: &str,
+    size: u64,
+) -> Result<(), CloudError> {
+    validate_recovery_entry(entry, path)?;
+    if entry.id != id
+        || entry.etag != etag
+        || entry.size != size
+        || !entry.writable
+        || entry.directory
+        || entry.encrypted
+    {
+        return Err(conflict(
+            "recovery target identity, revision or role changed",
+        ));
+    }
+    Ok(())
 }
 
 fn stream_metadata(id: &str, etag: &str) -> Result<(), CloudError> {
@@ -1332,3 +1784,81 @@ fn stream_metadata(id: &str, etag: &str) -> Result<(), CloudError> {
 #[cfg(test)]
 #[path = "recovery_stream_tests.rs"]
 mod tests;
+
+thread_local! {
+    /// Diagnostic only: the last phase the current worker thread entered in
+    /// a fresh create (fixed labels). Read by the caller after an error.
+    static CREATE_PHASE: std::cell::Cell<&'static str> = const { std::cell::Cell::new("none") };
+}
+
+// Synchronous worker boundaries only. The body runs asynchronously, but
+// this caller waits for its checked response before releasing the turn.
+// No account, path, request or credential is retained.
+#[cfg(windows)]
+thread_local! {
+    static CREATE_BOUNDARIES: std::cell::Cell<[Option<std::time::Instant>; 3]> =
+        const { std::cell::Cell::new([None; 3]) };
+}
+
+fn set_create_phase(phase: &'static str) {
+    CREATE_PHASE.with(|cell| cell.set(phase));
+    #[cfg(windows)]
+    CREATE_BOUNDARIES.with(|cell| {
+        let mut stamps = cell.get();
+        match phase {
+            "pre_put_metadata" => stamps = [None; 3],
+            "pre_put_ancestry" => stamps[0] = Some(std::time::Instant::now()),
+            "put" => stamps[1] = Some(std::time::Instant::now()),
+            "post_put_stat" => stamps[2] = Some(std::time::Instant::now()),
+            _ => return,
+        }
+        cell.set(stamps);
+    });
+}
+
+/// Consume the current worker's last fresh write metadata, PUT and readback
+/// intervals. Read immediately after SDK success. Timing conveys no authority.
+#[cfg(windows)]
+pub fn take_fresh_create_durations() -> Option<[std::time::Duration; 3]> {
+    let [Some(write), Some(put), Some(post)] = CREATE_BOUNDARIES.with(|cell| cell.take()) else {
+        return None;
+    };
+    Some([
+        put.checked_duration_since(write)?,
+        post.checked_duration_since(put)?,
+        post.elapsed(),
+    ])
+}
+
+/// The fixed phase label of the last fresh create on THIS thread
+/// (`pre_put_metadata`, `put`, `post_put_stat`, `readback`, `post_parent_check`).
+pub fn last_recovery_create_phase() -> &'static str {
+    CREATE_PHASE.with(std::cell::Cell::get)
+}
+
+/// HTTP status of a checked-response error, from its fixed message format.
+pub fn cloud_error_http_status(error: &CloudError) -> Option<u16> {
+    let rest = error.message.split("with HTTP ").nth(1)?;
+    rest.get(..3)?.parse().ok()
+}
+
+/// "Not ready yet" answers to a READ of an already-created file.
+fn readback_not_ready(error: &CloudError) -> bool {
+    matches!(cloud_error_http_status(error), Some(423 | 425 | 429 | 503))
+}
+
+/// Post-upload metadata that is not ready yet: the readback's statuses, or an
+/// incomplete/unparseable DAV answer (no HTTP error status) for the file just
+/// created.
+fn post_put_metadata_not_ready(error: &CloudError) -> bool {
+    readback_not_ready(error)
+        || (error.kind == ErrorKind::InvalidResponse && cloud_error_http_status(error).is_none())
+}
+
+/// Retries of the post-upload metadata read, for diagnostics only.
+static POST_PUT_STAT_RETRIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Post-upload metadata retries so far in this process (diagnostic only).
+pub fn post_put_stat_retries() -> u64 {
+    POST_PUT_STAT_RETRIES.load(Ordering::Relaxed)
+}

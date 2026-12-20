@@ -108,6 +108,86 @@ pub use vault_cached_edit::{
 };
 #[cfg(windows)]
 pub(crate) mod recovery_admission;
+#[cfg(windows)]
+#[allow(dead_code)] // Activated only by the complete format-3 cutover owner.
+mod recovery_body_pack;
+#[cfg(windows)]
+#[allow(dead_code)] // Offline compaction S1 (pure plan); inert, nothing calls it yet.
+mod recovery_compaction;
+#[cfg(windows)]
+mod recovery_compaction_executor;
+#[cfg(windows)]
+#[allow(dead_code)] // Offline compaction export + check; inert, nothing calls it yet.
+mod recovery_compaction_export;
+#[cfg(windows)]
+pub use recovery_compaction_executor::{
+    CompactionRequest as RecoveryCompactionRequest, CompactionStop as RecoveryCompactionStop,
+    finish_after_live as finish_recovery_compaction_after_live,
+    record_startup_error as record_recovery_startup_error,
+    run_before_attach as run_recovery_compaction_before_attach,
+};
+#[cfg(windows)]
+mod recovery_compaction_marker;
+#[cfg(windows)]
+pub use recovery_compaction_marker::{
+    COMPACTION_ENABLED as RECOVERY_COMPACTION_ENABLED, RECOVERY_LOOSE_V2_DIRECTORY,
+    RECOVERY_PACK_DIRECTORY, RECOVERY_RETIRED_PARENT, RecoveryCompactionAbortProof,
+    RecoveryCompactionIdentity, RecoveryCompactionMarker, RecoveryCompactionPhase,
+    RecoveryCompactionSummary,
+};
+#[cfg(windows)]
+mod recovery_escrow;
+#[cfg(windows)]
+#[allow(dead_code)] // Storage migration only; Registry Live/runtime factory is separate.
+mod recovery_pack_driver;
+#[cfg(windows)]
+#[allow(dead_code)] // Complete typed namespace is bound by the cutover owner.
+mod recovery_pack_entries;
+#[cfg(windows)]
+#[allow(dead_code)] // Original protected-byte migration is wired only after complete proof.
+mod recovery_pack_migration;
+#[cfg(windows)]
+#[allow(dead_code)] // Closed record dispatcher used only by the cutover owner.
+mod recovery_pack_records;
+#[cfg(windows)]
+#[allow(dead_code)] // Routing stays disabled until the prepaid writer is complete.
+mod recovery_pack_runtime;
+#[cfg(windows)]
+#[allow(dead_code)] // Migration/runtime activation consumes the complete typed proof.
+mod recovery_packed_owner;
+#[cfg(windows)]
+pub use recovery_escrow::{
+    EscrowError as RecoveryEscrowError, PrechargedWitness as RecoveryWitnessWritePermit,
+};
+#[cfg(windows)]
+pub use recovery_pack_driver::VerifiedRecoveryActivation;
+#[cfg(windows)]
+mod owner_step;
+#[cfg(windows)]
+pub use owner_step::{OwnerStepScope, release_step_quota};
+#[cfg(windows)]
+mod recovery_checkpoint_timing;
+#[cfg(windows)]
+pub use recovery_checkpoint_timing::{
+    OwnerCost, OwnerTimer, append_recovery_checkpoint_timing, count_owner, measure_owner,
+    measure_owner_result, owner_timer, record_since,
+};
+#[cfg(windows)]
+pub use recovery_pack_runtime::{
+    PackedRecoveryHandle, PackedRecoveryOpenError, installed_packed_recovery,
+    last_create_failure_label, last_prepare_failure, open_or_migrate_packed_recovery,
+    packed_recovery_open_stage, prepare_empty_v2_predecessor, recent_native_notes,
+};
+#[cfg(windows)]
+pub use streamed_store::{SQLITE_RECOVERY_HEAD_BYTES, SqliteRecoveryWitness};
+#[cfg(windows)]
+#[allow(dead_code)] // Storage foundation; activation requires verified cutover.
+mod recovery_journal;
+#[cfg(windows)]
+pub use recovery_journal::{
+    JournalContext as RecoveryJournalContext,
+    WitnessPersistence as RecoveryJournalWitnessPersistence,
+};
 mod recovery_provider;
 mod recovery_reconcile;
 #[cfg(windows)]
@@ -166,12 +246,12 @@ pub use backend::{
     BackendError, BoundedPermit, BoundedPermitPool, CancellationToken, DEFAULT_FETCH_TIMEOUT,
     DeferredVaultCaptureNotification, EditRecoveryProvider, FetchRange,
     MAX_CONCURRENT_DIRECTORY_ENUMERATIONS, MAX_CONCURRENT_FETCHES, MAX_DIRECTORY_CHILDREN,
-    MAX_FILE_BYTES, MAX_RANGE_BYTES, MAX_REQUEST_BYTES, MAX_STAGED_CALLBACKS,
-    MAX_VAULT_EDIT_CAPTURE_BYTES, PlaceholderBackend, PlaceholderChild, PlaceholderEditBinding,
-    PlaceholderMetadata, PreparedEditBinding, PreparedEditRecovery, PreparedEnumeration,
-    PreparedFetch, PreparedFetchSession, PublishPermit, RequestPublicationGate,
-    RequestPublicationPermit, StreamedRecoveryJob, StreamedRecoveryPolicy, checked_fetch_range,
-    next_chunk_len,
+    MAX_FILE_BYTES, MAX_INDEPENDENT_FILE_CREATES, MAX_RANGE_BYTES, MAX_REQUEST_BYTES,
+    MAX_STAGED_CALLBACKS, MAX_VAULT_EDIT_CAPTURE_BYTES, PlaceholderBackend, PlaceholderChild,
+    PlaceholderEditBinding, PlaceholderMetadata, PreparedEditBinding, PreparedEditRecovery,
+    PreparedEnumeration, PreparedFetch, PreparedFetchSession, PublishPermit,
+    RequestPublicationGate, RequestPublicationPermit, StreamedRecoveryJob, StreamedRecoveryPolicy,
+    checked_fetch_range, next_chunk_len,
 };
 #[cfg(windows)]
 pub use backend::{ExistingVaultEditCapture, VaultCleanupRootLocator};
@@ -222,11 +302,20 @@ pub use vault_custody::{
 #[allow(unsafe_code)]
 mod native;
 #[cfg(windows)]
+#[allow(unsafe_code)]
+mod owner_thread_qos;
+#[cfg(windows)]
 pub use native::native_file_create::{FileCreateReply, FileCreateStep, FileCreateTask};
 #[cfg(windows)]
 pub use native::native_namespace_directory::{
     DirectoryCreateReply, DirectoryCreateStep, DirectoryCreateTask,
 };
+#[cfg(windows)]
+pub use native::{NativeObservedStorageFile, NativeObservedStorageRound};
+#[cfg(windows)]
+pub use owner_thread_qos::{favor_owner_thread, sample_owner_core};
+#[cfg(windows)]
+pub use streamed_store::namespace_file_store::VerifiedOriginalCreate;
 
 /// Fresh native completion is distinct from closing a previously recorded
 /// historical link after an interrupted durable commit.
@@ -312,6 +401,7 @@ pub struct VaultCleanupDiagnostics {
 // SDK helpers also compile on the host; only native workers emit these labels.
 #[cfg_attr(not(windows), allow(dead_code))]
 mod creation_preparation;
+pub use creation_preparation::preparation_stage_times;
 #[cfg(windows)]
 mod file_create_completion_diagnostics;
 #[cfg(windows)]
@@ -936,6 +1026,11 @@ pub enum FreshFileCreateOutcome {
     SubmittedUncertain,
     RemoteVerifiedLocalIncomplete,
     LocallyCompleted,
+    /// The server definitely refused the create PUT (nothing was created).
+    /// Recorded Deferred, not Uncertain; the local file stays pending.
+    RemoteRefused {
+        storage_full: bool,
+    },
 }
 #[cfg(windows)]
 impl NativePlainFileCapture<'_, '_, '_> {
@@ -1234,6 +1329,16 @@ mod personal_create_path_tests {
 #[cfg(windows)]
 #[allow(dead_code)]
 impl ConfiguredRootConnection {
+    /// Finite native resource facts only. Hints are not files; later capture
+    /// still needs its original fresh SDK/native/USN/custody/CAS proof. Any
+    /// error refuses only this plan; it makes no root-health or file-count claim.
+    pub fn observe_storage_round(
+        &self,
+        candidates: &[Vec<String>],
+        policy: crate::streamed_store::StorePolicy,
+    ) -> Result<NativeObservedStorageRound, Error> {
+        self.inner.observe_storage_round(candidates, policy)
+    }
     /// Owner-thread observation only. Each fresh complete batch may supply
     /// rename hints, which still require independent live admission. Neither
     /// the first result nor later hints establish inventory continuity or
@@ -1290,6 +1395,18 @@ impl ConfiguredRootConnection {
         components: &[&str],
     ) -> Result<NamespaceEntryObservation, Error> {
         self.inner.observe_namespace_entry(components)
+    }
+    /// Match a freshly observed file identity to its original ordinary-create
+    /// lane after native publication and while completion is still active.
+    /// This observation grants no admission or completion authority.
+    pub fn is_published_file_create_pending(
+        &self,
+        components: &[&str],
+        generation: u64,
+        local_file: LocalFileIdentity,
+    ) -> bool {
+        self.inner
+            .is_published_file_create_pending(components, generation, local_file)
     }
     /// Read metadata only for an existing Personal file placeholder beneath
     /// this connected root. Returned values never replace the public rename
@@ -1438,6 +1555,54 @@ impl ConfiguredRootConnection {
         )
     }
 
+    /// Complete one retained, already verified create without a cloud write.
+    #[allow(clippy::too_many_arguments)]
+    pub fn finish_verified_file_create(
+        &self,
+        backend: &std::sync::Arc<OpenCloudPlaceholderBackend>,
+        scope: &EditJournalScope,
+        record_id: &str,
+        record_generation: u64,
+        authorization: namespace_intent::CapturedAuthorization,
+        deadline: std::time::Instant,
+        current: std::sync::Arc<
+            dyn Fn(namespace_intent::CapturedAuthorization) -> bool + Send + Sync,
+        >,
+    ) -> Result<(), Error> {
+        self.inner.finish_verified_file_create(
+            backend,
+            scope,
+            record_id,
+            record_generation,
+            authorization,
+            deadline,
+            current,
+        )
+    }
+
+    /// List only explicitly selected, retained verified originals in one Space directory.
+    #[allow(clippy::too_many_arguments)]
+    pub fn list_verified_file_creates(
+        &self,
+        backend: &std::sync::Arc<OpenCloudPlaceholderBackend>,
+        scope: &EditJournalScope,
+        case_folder: &str,
+        authorization: namespace_intent::CapturedAuthorization,
+        deadline: std::time::Instant,
+        current: std::sync::Arc<
+            dyn Fn(namespace_intent::CapturedAuthorization) -> bool + Send + Sync,
+        >,
+    ) -> Result<Vec<VerifiedOriginalCreate>, Error> {
+        self.inner.list_verified_file_creates(
+            backend,
+            scope,
+            case_folder,
+            authorization,
+            deadline,
+            current,
+        )
+    }
+
     /// Start one explicit ordinary Personal directory attempt. Only returned
     /// SDK tasks are Send; native pins/journal admission stay with this owner.
     /// Callers MUST close admission and drain/join actual SDK workers/results
@@ -1508,6 +1673,13 @@ impl ConfiguredRootConnection {
         reply: FileCreateReply,
     ) -> Result<FileCreateStep, Error> {
         self.inner.advance_fresh_personal_file_create(reply)
+    }
+    /// Advance already-ready successful sends in order on their native owner.
+    pub fn advance_verified_file_sends(
+        &self,
+        replies: Vec<FileCreateReply>,
+    ) -> Vec<Result<FileCreateStep, Error>> {
+        self.inner.advance_verified_file_sends(replies)
     }
     /// Close admission/cancel original jobs. False retains root/native custody
     /// until actual task-owned SDK data is dropped; caller still joins workers.

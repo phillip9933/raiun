@@ -2,6 +2,41 @@
 //! create followed by a conditional edit. Never deserialized or reopened.
 use super::*;
 
+/// This proof retains the exclusive native reference across linked custody.
+/// Historical metadata and a previous in-sync flag alone cannot construct it.
+pub(crate) struct HistoricalNativeFileCreateCompletion<'a> {
+    reference: &'a SourceReference<'a>,
+    store: Arc<SnapshotStore>,
+    original: StoredFileJoin,
+    key: StreamedRecordKey,
+    report: crate::namespace_intent::NamespaceDestinationReport,
+    native_usn: i64,
+    current_owner: &'a dyn Fn() -> bool,
+}
+
+impl HistoricalNativeFileCreateCompletion<'_> {
+    pub(crate) fn snapshot(&self) -> (&Arc<SnapshotStore>, &StreamedRecordKey) {
+        (&self.store, &self.key)
+    }
+
+    pub(crate) fn matches(
+        &self,
+        store: &Arc<SnapshotStore>,
+        original: &StoredFileJoin,
+        report: &crate::namespace_intent::NamespaceDestinationReport,
+    ) -> bool {
+        Arc::ptr_eq(store, &self.store)
+            && original.same_historical_revision(&self.original)
+            && original.snapshot_id() == self.key.record_id()
+            && original.manifest_commitment_sha256() == self.key.commitment_sha256()
+            && report == &self.report
+            && self.native_usn > 0
+            && (self.current_owner)()
+            && completion_usn(self.reference.raw, report.destination.local_file.file_index)
+                .is_ok_and(|usn| usn == self.native_usn)
+    }
+}
+
 pub(crate) struct NativeFileCreateContinuation<'a> {
     _reference: &'a SourceReference<'a>,
     store: Arc<SnapshotStore>,
@@ -93,6 +128,311 @@ impl NativeFileCreateContinuation<'_> {
 }
 
 impl ConfiguredRootConnection {
+    fn verified_original_create_job(
+        &self,
+        backend: &Arc<crate::OpenCloudPlaceholderBackend>,
+        authorization: CapturedAuthorization,
+        deadline: std::time::Instant,
+        current: &crate::opencloud::file_create::Current,
+    ) -> Result<crate::StreamedRecoveryJob, Error> {
+        let unavailable = || Error::EditRecoveryUnavailable;
+        if self.namespace_observation_closed {
+            return Err(unavailable());
+        }
+        let epoch = backend
+            .recovery_transfer_cancellation()
+            .ok_or_else(unavailable)?;
+        let ready = Arc::downgrade(&self.state.readiness);
+        let active = Arc::downgrade(backend);
+        let owner = current.clone();
+        Ok(self
+            .state
+            .recovery
+            .as_ref()
+            .ok_or_else(unavailable)?
+            .begin_streamed_job()
+            .ok_or_else(unavailable)?
+            .capped_at(deadline)
+            .with_revocation_check(Arc::new(move || {
+                !owner(authorization)
+                    || epoch()
+                    || ready
+                        .upgrade()
+                        .is_none_or(|ready| ready.load(Ordering::Acquire) != CALLBACK_READY)
+                    || active
+                        .upgrade()
+                        .is_none_or(|backend| backend.recovery_job_revoked())
+            })))
+    }
+
+    /// Read bounded protected metadata for the selected Space and case folder.
+    pub(crate) fn list_verified_file_creates(
+        &self,
+        backend: &Arc<crate::OpenCloudPlaceholderBackend>,
+        scope: &crate::EditJournalScope,
+        case_folder: &str,
+        authorization: CapturedAuthorization,
+        deadline: std::time::Instant,
+        current: crate::opencloud::file_create::Current,
+    ) -> Result<Vec<crate::streamed_store::namespace_file_store::VerifiedOriginalCreate>, Error>
+    {
+        let unavailable = || Error::EditRecoveryUnavailable;
+        if !valid_component(case_folder) {
+            return Err(unavailable());
+        }
+        let job = self.verified_original_create_job(backend, authorization, deadline, &current)?;
+        let recovery =
+            self.selected_create_recovery_context(backend, authorization, &job, &current)?;
+        let root = recovery.root_identity();
+        if scope.root_volume_serial != root.volume_serial
+            || scope.root_file_index != root.file_index
+        {
+            return Err(unavailable());
+        }
+        let rows = recovery
+            .list_verified_original_creates(scope, authorization, case_folder, &mut || {
+                job.is_stopped()
+            })
+            .map_err(|_| unavailable())?;
+        self.selected_create_recovery_context(backend, authorization, &job, &current)?;
+        Ok(rows)
+    }
+
+    /// Explicitly finish the original create using only current readback and
+    /// the held original resident file. No fresh ticket or upload is involved.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn finish_verified_file_create(
+        &self,
+        backend: &Arc<crate::OpenCloudPlaceholderBackend>,
+        scope: &crate::EditJournalScope,
+        record_id: &str,
+        record_generation: u64,
+        authorization: CapturedAuthorization,
+        deadline: std::time::Instant,
+        current: crate::opencloud::file_create::Current,
+    ) -> Result<(), Error> {
+        use crate::opencloud::file_create::continuation::HistoricalCreateAdmission;
+
+        let unavailable = || Error::EditRecoveryUnavailable;
+        if record_id.is_empty() || record_generation == 0 {
+            return Err(unavailable());
+        }
+        let job = self.verified_original_create_job(backend, authorization, deadline, &current)?;
+        let job = &job;
+        let recovery =
+            self.selected_create_recovery_context(backend, authorization, job, &current)?;
+        let root = self.root.as_ref().ok_or_else(unavailable)?;
+        let physical = crate::ConfiguredRootIdentity {
+            volume_serial: root.identity.volume_serial,
+            file_index: root.identity.file_index,
+        };
+        if scope.root_volume_serial != physical.volume_serial
+            || scope.root_file_index != physical.file_index
+        {
+            return Err(unavailable());
+        }
+        let owner_current = || {
+            self.connected
+                && !self.namespace_observation_closed
+                && self.state.readiness.load(Ordering::Acquire) == CALLBACK_READY
+                && !backend.is_revoked()
+                && current(authorization)
+                && !job.is_stopped()
+        };
+        let stopped = || !owner_current();
+        let (store, original) = recovery
+            .select_verified_original_create(
+                scope,
+                authorization,
+                record_id,
+                record_generation,
+                &mut || stopped(),
+            )
+            .map_err(|_| unavailable())?;
+        if original.key().scope() != scope
+            || original.snapshot_id() != record_id
+            || original.key().generation() != record_generation
+            || stopped()
+        {
+            return Err(unavailable());
+        }
+        let verified = {
+            let lease = store
+                .acquire_historical_original(original.key())
+                .map_err(|_| unavailable())?;
+            if !lease.record().same_historical_revision(&original) {
+                return Err(unavailable());
+            }
+            lease
+                .historical_original_verified(&mut || stopped())
+                .map_err(|_| unavailable())?
+        };
+        let report = verified.remote_report().ok_or_else(unavailable)?.clone();
+        let key = store
+            .snapshot_store()
+            .record_key(record_id)
+            .map_err(|_| unavailable())?;
+        if key.scope() != scope
+            || key.generation() != record_generation
+            || !verified
+                .matches_snapshot_key(&key)
+                .map_err(|_| unavailable())?
+        {
+            return Err(unavailable());
+        }
+        let destination = &report.destination;
+        let local = destination.local_file;
+        if local.volume_serial != physical.volume_serial || local.file_index == 0 {
+            return Err(unavailable());
+        }
+        let components: Vec<_> = destination
+            .parent
+            .local_components
+            .iter()
+            .map(String::as_str)
+            .collect();
+        let admission = backend
+            .admit_file_create(&components, physical, authorization, job, current.clone())
+            .map_err(|_| unavailable())?;
+        let parent_route = admission.parent.route.clone();
+        let parent_identity = admission.parent.identity;
+        let historical = HistoricalCreateAdmission::new(backend, admission, &verified)
+            .map_err(|_| unavailable())?;
+        let expected_digest = *verified.manifest().content_sha256();
+        let expected_len = verified.manifest().binding().content_len;
+        verified.verify_pin().map_err(|_| unavailable())?;
+        drop(verified);
+
+        let (parent, parent_snapshot, ancestors) =
+            native_namespace_directory::pin_namespace_parent(
+                root,
+                &parent_route,
+                parent_identity,
+                &components,
+                FILE_READ_ATTRIBUTES,
+            )?;
+        if parent_snapshot.identity.volume_serial != destination.parent.local_file.volume_serial
+            || parent_snapshot.identity.file_index != destination.parent.local_file.file_index
+        {
+            return Err(unavailable());
+        }
+        let path = final_path_for_handle(parent.0)
+            .map_err(|_| Error::ConfiguredRootChanged)?
+            .join(&destination.name);
+        let identity = historical.identity();
+        let (body, ()) = ReplacementBody::capture_continuation_with_usn(
+            &path,
+            physical.volume_serial,
+            local.file_index,
+            identity,
+            job,
+            &stopped,
+            |reader, snapshot, _| {
+                if snapshot.file_size != expected_len {
+                    return Err(unavailable());
+                }
+                io::copy(reader, &mut io::sink()).map_err(|_| unavailable())?;
+                Ok(())
+            },
+        )?;
+        if body.local_file() != local || body.sha256() != expected_digest {
+            return Err(unavailable());
+        }
+
+        let readback = historical
+            .verify_remote(backend)
+            .map_err(|_| unavailable())?;
+        let mut lease = store
+            .acquire_historical_original(original.key())
+            .map_err(|_| unavailable())?;
+        if !lease.record().same_historical_revision(&original) {
+            return Err(unavailable());
+        }
+        let current_parents: Vec<_> = std::iter::once(LocalFileIdentity {
+            volume_serial: physical.volume_serial,
+            file_index: physical.file_index,
+        })
+        .chain(
+            std::iter::once(&parent_snapshot)
+                .chain(ancestors.iter().map(|(_, snapshot)| snapshot))
+                .map(|snapshot| LocalFileIdentity {
+                    volume_serial: snapshot.identity.volume_serial,
+                    file_index: snapshot.identity.file_index,
+                }),
+        )
+        .collect();
+        lease
+            .require_no_continuation(&current_parents)
+            .map_err(|_| unavailable())?;
+        let current_root = || {
+            owner_current()
+                && root.verify_identity(true).is_ok()
+                && root.verify_registered().is_ok()
+        };
+        let verify_parent = || {
+            let (actual, actual_snapshot, _pins) =
+                native_namespace_directory::pin_namespace_parent(
+                    root,
+                    &parent_route,
+                    parent_identity,
+                    &components,
+                    FILE_READ_ATTRIBUTES,
+                )?;
+            if actual_snapshot.identity != parent_snapshot.identity
+                || !windows_paths_equal(
+                    &final_path_for_handle(actual.0)
+                        .map_err(|_| Error::ConfiguredRootChanged)?
+                        .join(&destination.name),
+                    &path,
+                )
+            {
+                return Err(Error::ConfiguredRootChanged);
+            }
+            Ok(())
+        };
+        if !current_root() {
+            return Err(unavailable());
+        }
+        verify_parent()?;
+        body.check(job, &stopped)?;
+        let reference = body.source.reference()?;
+        let native_usn = readback.publish_and_complete(backend, |published_identity| {
+            if published_identity != &identity || !current_root() {
+                return Err(unavailable());
+            }
+            verify_parent()?;
+            body.convert(&identity, job, &|| !current_root(), &current_root)?;
+            if !current_root() {
+                return Err(unavailable());
+            }
+            let usn = body.completed_usn(&identity)?;
+            if usn <= 0 {
+                return Err(unavailable());
+            }
+            Ok(usn)
+        })?;
+
+        // Publication locks have dropped. The FileJoin and native file remain
+        // held while the store records the original streamed ACK and settlement.
+        historical.check(backend).map_err(|_| unavailable())?;
+        verify_parent()?;
+        validate_converted(&reference, body.snapshot, &path, &identity, true)?;
+        hash_source(&reference, expected_len, job, &expected_digest)?;
+        validate_converted(&reference, body.snapshot, &path, &identity, true)?;
+        let completed = HistoricalNativeFileCreateCompletion {
+            reference: &reference,
+            store: store.snapshot_store().clone(),
+            original,
+            key,
+            report,
+            native_usn,
+            current_owner: &current_root,
+        };
+        lease
+            .record_historical_local_completed(&completed)
+            .map_err(|_| unavailable())
+    }
+
     /// The selected historical create carries its own protected body and
     /// exact live file checks below. A dirty-close observation is expected
     /// while that file is held; it cannot waive any of those selected checks.
@@ -263,7 +603,22 @@ impl ConfiguredRootConnection {
                     .map_err(|_| no())?;
                 return Ok(crate::FileCreateContinuationOutcome::HistoricalLinkCompleted);
             }
-            let candidate = initial_lease.continuation_candidate().map_err(|_| no())?;
+            let current_parents: Vec<_> = std::iter::once(LocalFileIdentity {
+                volume_serial: physical.volume_serial,
+                file_index: physical.file_index,
+            })
+            .chain(
+                std::iter::once(&parent_snapshot)
+                    .chain(ancestors.iter().map(|(_, snapshot)| snapshot))
+                    .map(|snapshot| LocalFileIdentity {
+                        volume_serial: snapshot.identity.volume_serial,
+                        file_index: snapshot.identity.file_index,
+                    }),
+            )
+            .collect();
+            let candidate = initial_lease
+                .continuation_candidate(&current_parents)
+                .map_err(|_| no())?;
             drop(initial_lease); // No record/state lock spans HTTP.
             if candidate.is_none() {
                 let verified = store
@@ -418,11 +773,16 @@ impl ConfiguredRootConnection {
             let (published_identity, completed) =
                 continuation.publish_and_complete(backend, &proof, |identity| {
                     phase.set(crate::FileCreateContinuationStage::NativeCompletion);
+                    let current_root = || {
+                        !stopped()
+                            && root.verify_identity(true).is_ok()
+                            && root.verify_registered().is_ok()
+                    };
                     body.convert_with_phase(
                         identity,
                         job,
-                        &stopped,
-                        || !stopped(),
+                        &|| !current_root(),
+                        &current_root,
                         || {
                             phase.set(crate::FileCreateContinuationStage::NativeVerify);
                         },

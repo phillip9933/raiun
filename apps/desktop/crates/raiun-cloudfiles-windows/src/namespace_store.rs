@@ -1,5 +1,6 @@
 //! Preserve-only directory reports. Neither keys nor authenticated progress
 //! authorize remote mutation, native conversion, clean state or deletion.
+use super::namespace_rename_store::HistorySelection;
 use super::*;
 use crate::namespace_intent::{
     NamespaceAttention, NamespaceEvent, NamespaceEventKind, NamespaceIntent,
@@ -62,6 +63,7 @@ impl PendingDirectoryCreateClassification {
                 Some(NamespaceAttention::Conflict) => "conflict",
                 Some(NamespaceAttention::Deferred) => "deferred",
                 Some(NamespaceAttention::Uncertain) => "uncertain",
+                Some(NamespaceAttention::AbandonedBeforeDispatch) => "abandoned_before_dispatch",
             },
             local_completed: progress.local_completed,
             continued: progress.continued,
@@ -75,10 +77,29 @@ pub struct PublishedDirectoryIntent {
     pub record: StoredDirectoryIntent,
     pub created: bool,
 }
+#[cfg(test)]
+thread_local! {
+    /// Test only: complete decodes run by folder publication on this thread.
+    pub(crate) static PUBLICATION_SCANS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 pub struct DirectoryIntentStore {
     base: Arc<SnapshotStore>,
     #[cfg(windows)]
     admission: crate::recovery_admission::RecoveryAdmission,
+}
+
+#[cfg(windows)]
+pub(crate) enum DirectoryDispatchAdmissionError {
+    InitialReserveBusy,
+    Store(StoreError),
+}
+
+#[cfg(windows)]
+impl From<StoreError> for DirectoryDispatchAdmissionError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
 }
 // Header fields are untrusted until the sealed payload authenticates them.
 #[derive(Serialize, Deserialize)]
@@ -93,6 +114,219 @@ struct Loaded {
     progress: NamespaceIntentProgress,
     remote_verified_child_id: Option<String>,
 }
+/// Decoded dependency facts only. Constructed exclusively by the original
+/// complete scoped decoder below; no native/remote/health authority is held.
+/// The packed owner must bind the completed projection to its exact head.
+#[derive(Clone)]
+pub(super) struct DirectoryDependency {
+    scope: EditJournalScope,
+    id: String,
+    generation: u64,
+    commitment: [u8; 32],
+    progress: NamespaceProgressSnapshot,
+    parent_components: Vec<String>,
+    parent_remote_id: String,
+    name: String,
+    native_file: crate::LocalFileIdentity,
+    /// Native identity of the destination's parent, for the publication
+    /// duplicate rule (same parent, name and native folder).
+    parent_file: crate::LocalFileIdentity,
+    verified_child_id: Option<String>,
+}
+impl DirectoryDependency {
+    /// The original publication rule for one prior record of the same scope,
+    /// in the same order: a closed never-sent intent owns nothing; an
+    /// unfinished record owns its native folder under any spelling; otherwise
+    /// the same parent, name and native folder is the same entry.
+    pub(super) fn owns_new_directory(
+        &self,
+        native_file: crate::LocalFileIdentity,
+        parent_file: crate::LocalFileIdentity,
+        name: &str,
+    ) -> bool {
+        if closed_unsent(self.progress) {
+            return false;
+        }
+        (!self.progress.recorded_complete && self.native_file == native_file)
+            || (self.parent_file == parent_file
+                && self.name == name
+                && self.native_file == native_file)
+    }
+    pub(super) fn record(&self) -> (&EditJournalScope, &str) {
+        (&self.scope, &self.id)
+    }
+    /// Default-deny retirement eligibility (stage 2): a CLOSED never-sent
+    /// intent, or a fully finished folder create (remote Verified, locally
+    /// completed and recorded complete, no attention, not continued, no
+    /// source removal). Every other state is kept.
+    pub(super) fn retirable(&self) -> Option<(&EditJournalScope, &str)> {
+        let p = self.progress;
+        let finished = p.remote == NamespacePhase::Verified
+            && p.local_completed
+            && p.recorded_complete
+            && p.attention.is_none()
+            && !p.continued
+            && p.source_removal.is_none();
+        (closed_unsent(p) || finished).then_some((&self.scope, self.id.as_str()))
+    }
+    fn from_decoded(scope: &EditJournalScope, row: &Loaded) -> Result<Self, StoreError> {
+        let NamespaceOperation::CreateDirectory { destination } = &row.record.intent.operation
+        else {
+            return Err(StoreError::CorruptEvidence);
+        };
+        Ok(Self {
+            scope: scope.clone(),
+            id: row.record.key.id.clone(),
+            generation: row.record.key.generation,
+            commitment: row.record.commitment,
+            progress: row.record.progress,
+            parent_components: destination.parent.local_components.clone(),
+            parent_remote_id: destination.parent.remote.resource_id.clone(),
+            name: destination.name.clone(),
+            native_file: destination.local_file,
+            parent_file: destination.parent.local_file,
+            verified_child_id: row.remote_verified_child_id.clone(),
+        })
+    }
+    /// Selected original decoder for a typed packed dependency update. The
+    /// complete current name listing proves that no selected event was omitted.
+    pub(super) fn decode_one_existing_locked(
+        directory: &dyn Directory,
+        protector: &dyn EditRecordProtector,
+        scope: &EditJournalScope,
+        id: &str,
+        budget: &mut DiscoveryBudget,
+    ) -> Result<Self, StoreError> {
+        validate_scope(scope)?;
+        if !valid_id(id) {
+            return Err(StoreError::Invalid);
+        }
+        directory.verify()?;
+        let decoder = DirectoryHistoryDecoder { protector };
+        let (names, ids) = decoder.selected_record_names(directory, id, budget)?;
+        if !ids.contains(id) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        let names_by_record = directory_names_by_record(&names)?;
+        let row = decoder.load_scoped_names(
+            directory,
+            id,
+            budget,
+            scope,
+            names_by_record.get(id).into_iter().flatten().copied(),
+        )?;
+        let fact = Self::from_decoded(scope, &row)?;
+        directory.verify()?;
+        Ok(fact)
+    }
+    /// Retirement refold: true only when the indexed packed view proves that
+    /// NO name of this record id remains in its scope directory. Loose views
+    /// (no keyed index) answer false, keeping the original decode path.
+    pub(super) fn absent_from_root_locked(
+        root: Arc<dyn Directory>,
+        scope: &EditJournalScope,
+        id: &str,
+    ) -> Result<bool, StoreError> {
+        validate_scope(scope)?;
+        if !valid_id(id) {
+            return Err(StoreError::Invalid);
+        }
+        let directories = root.child(ROOT, false)?;
+        let directory = directories.child(&scope_key(scope)?, false)?;
+        Ok(directory
+            .selected_record_entries(id, usize::MAX)?
+            .is_some_and(|names| names.is_empty()))
+    }
+    pub(super) fn decode_one_from_root_locked(
+        root: Arc<dyn Directory>,
+        protector: &dyn EditRecordProtector,
+        scope: &EditJournalScope,
+        id: &str,
+        budget: &mut DiscoveryBudget,
+    ) -> Result<Self, StoreError> {
+        validate_scope(scope)?;
+        let directories = root.child(ROOT, false)?;
+        let key = scope_key(scope)?;
+        if authenticate_namespace_scope(&*directories, protector, &key, budget)? != *scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let directory = directories.child(&key, false)?;
+        let fact = Self::decode_one_existing_locked(&*directory, protector, scope, id, budget)?;
+        directory.verify()?;
+        directories.verify()?;
+        root.verify()?;
+        Ok(fact)
+    }
+    pub(super) fn sequence(&self) -> u64 {
+        self.progress.sequence
+    }
+    pub(super) fn identity(&self) -> (&EditJournalScope, &str, u64, [u8; 32]) {
+        (&self.scope, &self.id, self.generation, self.commitment)
+    }
+    pub(super) fn unresolved(&self) -> bool {
+        !self.progress.recorded_complete && !closed_unsent(self.progress)
+    }
+    /// Scope of a never-sent intent eligible for closure (strict proof).
+    pub(super) fn unsent_scope(&self) -> Option<&EditJournalScope> {
+        unsent(self.progress).then_some(&self.scope)
+    }
+    pub(super) fn projection_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.id.len()
+            + self.parent_remote_id.len()
+            + self.name.len()
+            + self
+                .parent_components
+                .iter()
+                .map(String::len)
+                .sum::<usize>()
+            + self.parent_components.len() * std::mem::size_of::<String>()
+            + self.verified_child_id.as_ref().map_or(0, String::len)
+            + self.scope.profile_id.len()
+            + self.scope.server_origin.len()
+            + self.scope.account_subject.len()
+            + self.scope.space_id.len()
+            + self.scope.root_resource_id.len()
+    }
+    pub(super) fn independent_for(
+        &self,
+        candidate: &EditJournalScope,
+        target: &crate::fresh_create_target::FreshCreateTarget,
+    ) -> bool {
+        let p = self.progress;
+        let closed_submitted = p.remote == NamespacePhase::Submitted
+            && p.sequence == 1
+            && self.verified_child_id.is_none();
+        let closed_verified = p.remote == NamespacePhase::Verified
+            && p.sequence == 2
+            && self.verified_child_id.is_some();
+        (closed_submitted || closed_verified)
+            && p.attention.is_none()
+            && !p.local_completed
+            && !p.continued
+            && p.source_removal.is_none()
+            && !p.recorded_complete
+            && &self.scope == candidate
+            && target.permits_additive_beside_directory(
+                &self.parent_components,
+                &self.parent_remote_id,
+                &self.name,
+                self.native_file,
+                &self.scope.root_resource_id,
+            )
+            && (closed_submitted
+                || self.verified_child_id.as_deref().is_some_and(|child| {
+                    target.definitely_disjoint_from_verified_directory(
+                        &self.parent_components,
+                        &self.parent_remote_id,
+                        &self.name,
+                        child,
+                        &self.scope.root_resource_id,
+                    )
+                }))
+    }
+}
+
 impl DirectoryIntentStore {
     /// Local metadata storage at the current user's admitted recovery root.
     /// Scope validation and storage access grant no remote/native authority.
@@ -146,6 +380,18 @@ impl DirectoryIntentStore {
             admission,
         }))
     }
+    /// Test only: a store over an existing routed snapshot store.
+    #[cfg(all(test, windows))]
+    pub(crate) fn admitted_over_for_test(
+        base: Arc<SnapshotStore>,
+        state: Arc<crate::recovery_state::RecoveryStateRoot>,
+        protector: Arc<dyn EditRecordProtector>,
+        policy: StorePolicy,
+    ) -> Result<Arc<Self>, StoreError> {
+        let admission =
+            crate::recovery_admission::RecoveryAdmission::new_admitted(state, protector, policy)?;
+        Ok(Arc::new(Self { base, admission }))
+    }
     /// Bind only an existing verified v2 root. No quota, catalog, scope or
     /// journal entries are created; absence is distinct from unsafe evidence.
     #[cfg(windows)]
@@ -166,6 +412,26 @@ impl DirectoryIntentStore {
         Ok(Some(Arc::new(Self { base, admission })))
     }
     fn reserve(&self, bytes: u64, entries: usize) -> Result<Box<dyn Send>, StoreError> {
+        // Both routed backends need their Directory quota lease. In SQLite,
+        // this registers the original native lease and its external charge
+        // with the SQL owner before the intent can mutate the database.
+        #[cfg(windows)]
+        if self.base.root.has_atomic_capture_admission() || self.base.root.packed_usage().is_some()
+        {
+            let lock = self.base.acquire_lock()?;
+            let usage = self.base.inventory()?;
+            if usage.bytes.checked_add(bytes).ok_or(StoreError::Quota)?
+                > self.base.policy.max_state_bytes
+                || usage
+                    .entries
+                    .checked_add(entries)
+                    .ok_or(StoreError::Quota)?
+                    > self.base.policy.max_entries
+            {
+                return Err(StoreError::Quota);
+            }
+            return Ok(Box::new(lock));
+        }
         #[cfg(windows)]
         {
             Ok(Box::new(self.admission.try_reserve(
@@ -250,9 +516,18 @@ impl DirectoryIntentStore {
     pub(crate) fn publish_intent_for_dispatch(
         self: &Arc<Self>,
         intent: NamespaceIntent,
-    ) -> Result<(PublishedDirectoryIntent, Option<DirectoryIntentLease>), StoreError> {
+    ) -> Result<
+        (PublishedDirectoryIntent, Option<DirectoryIntentLease>),
+        DirectoryDispatchAdmissionError,
+    > {
         self.check_intent(&intent)?;
-        let quota = self.reserve((META_LIMIT as u64) * 2, 7)?;
+        let quota = match self.reserve((META_LIMIT as u64) * 2, 7) {
+            Ok(quota) => quota,
+            Err(StoreError::Busy) => {
+                return Err(DirectoryDispatchAdmissionError::InitialReserveBusy);
+            }
+            Err(error) => return Err(error.into()),
+        };
         let directory = self.directory(true)?;
         let published = self.publish_intent_while_reserved(intent, Arc::clone(&directory))?;
         if !published.created {
@@ -269,7 +544,54 @@ impl DirectoryIntentStore {
         mut intent: NamespaceIntent,
         directory: Arc<dyn Directory>,
     ) -> Result<PublishedDirectoryIntent, StoreError> {
-        for loaded in self.load_all(&*directory)? {
+        // The verified history index (current at this quota holder's head)
+        // answers the duplicate rule without decoding every record. A match is
+        // freshly decoded and rechecked; no index keeps the original scan.
+        let NamespaceOperation::CreateDirectory { destination } = &intent.operation else {
+            return Err(StoreError::Invalid);
+        };
+        let indexed = self.base.root.directory_create_owner(
+            &self.base.scope,
+            destination.local_file,
+            destination.parent.local_file,
+            &destination.name,
+        )?;
+        let scan_all = match indexed {
+            Some(None) => false,
+            Some(Some(id)) => {
+                let loaded = self.load(&*directory, &id, &mut Budget::new(self.base.policy))?;
+                if Self::owns_new_intent(&loaded, &intent) {
+                    return Ok(PublishedDirectoryIntent {
+                        record: recovered(loaded.record),
+                        created: false,
+                    });
+                }
+                true
+            }
+            None => true,
+        };
+        #[cfg(test)]
+        if scan_all {
+            PUBLICATION_SCANS.with(|scans| scans.set(scans.get() + 1));
+        }
+        let all = if scan_all {
+            crate::recovery_checkpoint_timing::measure_owner_result(
+                crate::recovery_checkpoint_timing::OwnerCost::DirectoryPublishScan,
+                || self.load_all(&*directory),
+            )?
+        } else {
+            crate::recovery_checkpoint_timing::count_owner(
+                crate::recovery_checkpoint_timing::OwnerCost::DirectoryPublishIndexed,
+            );
+            Vec::new()
+        };
+        for loaded in all {
+            // An intent closed as never sent is terminal and owns nothing: the
+            // same folder must be able to publish a fresh intent later, or it
+            // would silently never be created remotely.
+            if closed_unsent(loaded.record.progress) {
+                continue;
+            }
             // A renamed or reparented unfinished native directory still owns
             // its original recovery record; a new spelling cannot republish it.
             if !loaded.record.progress.recorded_complete
@@ -377,9 +699,12 @@ impl DirectoryIntentStore {
     /// replay, native admission or adoption authority is granted.
     pub fn discover_account_root(&self) -> Result<Vec<StoredDirectoryIntent>, StoreError> {
         let mut policy = self.base.policy;
-        policy.max_entries = policy.max_entries.min(20_000);
-        policy.max_metadata_bytes_per_scan =
-            policy.max_metadata_bytes_per_scan.min(64 * 1024 * 1024);
+        policy.max_entries = policy
+            .max_entries
+            .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+        policy.max_metadata_bytes_per_scan = policy
+            .max_metadata_bytes_per_scan
+            .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING);
         policy.validate()?;
         self.discover_account_root_bounded(&mut Budget::new(policy))
     }
@@ -641,6 +966,21 @@ impl DirectoryIntentStore {
         }
         Ok(sealed)
     }
+    /// The publication duplicate rule, checked on one freshly decoded record.
+    fn owns_new_intent(loaded: &Loaded, intent: &NamespaceIntent) -> bool {
+        if closed_unsent(loaded.record.progress) {
+            return false;
+        }
+        (!loaded.record.progress.recorded_complete
+            && matches!(
+                (&intent.operation, &loaded.record.intent.operation),
+                (
+                    NamespaceOperation::CreateDirectory { destination: incoming },
+                    NamespaceOperation::CreateDirectory { destination: prior },
+                ) if incoming.local_file == prior.local_file
+            ))
+            || same_entry(&loaded.record.intent, intent)
+    }
     fn load_all(&self, directory: &dyn Directory) -> Result<Vec<Loaded>, StoreError> {
         let mut budget = Budget::new(self.base.policy);
         self.load_all_bounded(directory, &mut budget)
@@ -670,8 +1010,13 @@ impl DirectoryIntentStore {
         id: &str,
         budget: &mut Budget,
     ) -> Result<Loaded, StoreError> {
-        let names = directory.entries(budget.remaining_entries())?;
-        budget.entries(names.len())?;
+        // Only this record's own names decide its load (`load_scoped_names`
+        // reads `{id}.*`). Select them directly where the store can, instead
+        // of listing every record of the scope; otherwise list as before.
+        let (names, _) = DirectoryHistoryDecoder {
+            protector: &*self.base.protector,
+        }
+        .selected_record_names(directory, id, budget)?;
         self.load_scoped(directory, id, budget, &self.base.scope, &names)
     }
     fn load_scoped(
@@ -694,6 +1039,31 @@ impl DirectoryIntentStore {
 struct DirectoryHistoryDecoder<'a> {
     protector: &'a dyn EditRecordProtector,
 }
+
+/// Filename syntax only, not a selected/healthy record capability.
+pub(super) fn selected_record_id(name: &str) -> Result<&str, StoreError> {
+    let (id, suffix) = name.split_once('.').ok_or(StoreError::IncompleteEvidence)?;
+    if !valid_id(id)
+        || !(suffix == "intent" || suffix == "dispatch.lock" || parse_event(suffix).is_some())
+    {
+        return Err(StoreError::IncompleteEvidence);
+    }
+    Ok(id)
+}
+
+// Selection only, after the original full listing validation and record bound.
+// Borrow names in their original order; never retain decoded history or proofs.
+fn directory_names_by_record(
+    names: &[String],
+) -> Result<std::collections::HashMap<&str, Vec<&String>>, StoreError> {
+    let mut index = std::collections::HashMap::<&str, Vec<&String>>::new();
+    for name in names {
+        let (id, _) = name.split_once('.').ok_or(StoreError::IncompleteEvidence)?;
+        index.entry(id).or_default().push(name);
+    }
+    Ok(index)
+}
+
 impl DirectoryHistoryDecoder<'_> {
     fn open(
         &self,
@@ -720,6 +1090,34 @@ impl DirectoryHistoryDecoder<'_> {
     ) -> Result<(Vec<String>, std::collections::BTreeSet<String>), StoreError> {
         let names = directory.entries(budget.remaining_entries())?;
         budget.entries(names.len())?;
+        self.checked_record_names(directory, names)
+    }
+    fn selected_record_names(
+        &self,
+        directory: &dyn Directory,
+        id: &str,
+        budget: &mut Budget,
+    ) -> Result<(Vec<String>, std::collections::BTreeSet<String>), StoreError> {
+        let Some(names) = directory.selected_record_entries(id, budget.remaining_entries())? else {
+            return self.record_names(directory, budget);
+        };
+        budget.entries(names.len())?;
+        if names.iter().collect::<std::collections::HashSet<_>>().len() != names.len() {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let (names, ids) = self.checked_record_names(directory, names)?;
+        if ids.len() != 1 || !ids.contains(id) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        Ok((names, ids))
+    }
+    fn checked_record_names(
+        &self,
+        directory: &dyn Directory,
+        names: Vec<String>,
+    ) -> Result<(Vec<String>, std::collections::BTreeSet<String>), StoreError> {
+        let membership: std::collections::HashSet<&str> =
+            names.iter().map(String::as_str).collect();
         let mut ids = std::collections::BTreeSet::new();
         for name in &names {
             let (id, suffix) = name.split_once('.').ok_or(StoreError::IncompleteEvidence)?;
@@ -727,7 +1125,7 @@ impl DirectoryHistoryDecoder<'_> {
                 || !(suffix == "intent"
                     || suffix == "dispatch.lock"
                     || parse_event(suffix).is_some())
-                || !names.contains(&format!("{id}.intent"))
+                || !membership.contains(format!("{id}.intent").as_str())
             {
                 return Err(StoreError::IncompleteEvidence);
             }
@@ -749,9 +1147,35 @@ impl DirectoryHistoryDecoder<'_> {
         if ids.len() > record_limit {
             return Err(StoreError::ScanLimit);
         }
-        ids.into_iter()
-            .map(|id| self.load_scoped(directory, &id, budget, scope, &names))
-            .collect()
+        let names_by_record = directory_names_by_record(&names)?;
+        let ids: Vec<_> = ids.into_iter().collect();
+        let mut loaded = Vec::with_capacity(ids.len());
+        let batch_size = if cfg!(windows) && directory.parallel_metadata_verification() {
+            4
+        } else {
+            1
+        };
+        for batch in ids.chunks(batch_size) {
+            loaded.extend(budget.validation_batch(
+                batch.len(),
+                directory.parallel_metadata_verification(),
+                |index, budget| {
+                    let id = &batch[index];
+                    self.load_scoped_names(
+                        directory,
+                        id,
+                        budget,
+                        scope,
+                        names_by_record
+                            .get(id.as_str())
+                            .into_iter()
+                            .flatten()
+                            .copied(),
+                    )
+                },
+            )?);
+        }
+        Ok(loaded)
     }
     fn load_scoped(
         &self,
@@ -760,6 +1184,16 @@ impl DirectoryHistoryDecoder<'_> {
         budget: &mut Budget,
         scope: &EditJournalScope,
         names: &[String],
+    ) -> Result<Loaded, StoreError> {
+        self.load_scoped_names(directory, id, budget, scope, names)
+    }
+    fn load_scoped_names<'names>(
+        &self,
+        directory: &dyn Directory,
+        id: &str,
+        budget: &mut Budget,
+        scope: &EditJournalScope,
+        names: impl IntoIterator<Item = &'names String>,
     ) -> Result<Loaded, StoreError> {
         let bytes = read_metadata(directory, &format!("{id}.intent"), budget)?;
         let envelope: Envelope =
@@ -875,11 +1309,11 @@ pub(super) fn history_counts_existing_with_classifications(
         directory,
         protector,
         scope,
-        provider,
-        physical,
+        HistorySelection::Current(provider, physical),
         budget,
         remaining,
         classifications,
+        None,
         None,
     )?;
     Ok((records, unresolved))
@@ -903,13 +1337,68 @@ pub(super) fn history_counts_for_fresh_create_existing(
         directory,
         protector,
         scope,
-        provider,
-        physical,
+        HistorySelection::Current(provider, physical),
         budget,
         remaining,
         None,
         candidate_target.map(|target| (candidate_scope, target)),
+        None,
     )
+}
+
+/// Complete existing decoder pass for a packed-owner bootstrap/affected-record
+/// projection. Collection becomes visible only after every row and final
+/// directory proof succeeds; a failed scan returns no partial projection.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn history_dependencies_existing(
+    directory: &dyn Directory,
+    protector: &dyn EditRecordProtector,
+    scope: &EditJournalScope,
+    provider: &crate::ProviderScope,
+    physical: crate::ConfiguredRootIdentity,
+    budget: &mut Budget,
+    remaining: usize,
+) -> Result<Vec<DirectoryDependency>, StoreError> {
+    let mut rows = Vec::new();
+    let (records, _, _) = history_counts_existing_inner(
+        directory,
+        protector,
+        scope,
+        HistorySelection::Current(provider, physical),
+        budget,
+        remaining,
+        None,
+        None,
+        Some(&mut rows),
+    )?;
+    if records != rows.len() {
+        return Err(StoreError::CorruptEvidence);
+    }
+    Ok(rows)
+}
+
+/// Authenticate every retained row of this already sealed scope without
+/// claiming current authentication or clean/pending health. Import only.
+#[cfg(windows)]
+pub(super) fn verify_imported_scope_integrity(
+    directory: &dyn Directory,
+    protector: &dyn EditRecordProtector,
+    scope: &EditJournalScope,
+    budget: &mut Budget,
+    remaining: usize,
+) -> Result<usize, StoreError> {
+    history_counts_existing_inner(
+        directory,
+        protector,
+        scope,
+        HistorySelection::AllImported,
+        budget,
+        remaining,
+        None,
+        None,
+        None,
+    )
+    .map(|(records, _, _)| records)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -917,8 +1406,7 @@ fn history_counts_existing_inner(
     directory: &dyn Directory,
     protector: &dyn EditRecordProtector,
     scope: &EditJournalScope,
-    provider: &crate::ProviderScope,
-    physical: crate::ConfiguredRootIdentity,
+    selection: HistorySelection<'_>,
     budget: &mut Budget,
     remaining: usize,
     mut classifications: Option<
@@ -928,16 +1416,13 @@ fn history_counts_existing_inner(
         &EditJournalScope,
         &crate::fresh_create_target::FreshCreateTarget,
     )>,
+    mut dependencies: Option<&mut Vec<DirectoryDependency>>,
 ) -> Result<(usize, usize, usize), StoreError> {
     validate_scope(scope)?;
     directory.verify()?;
     let decoder = DirectoryHistoryDecoder { protector };
     let (names, ids) = decoder.record_names(directory, budget)?;
-    let selected = scope.profile_id == provider.profile_id()
-        && scope.server_origin == provider.server_origin()
-        && scope.account_subject == provider.account_id()
-        && scope.root_volume_serial == physical.volume_serial
-        && scope.root_file_index == physical.file_index;
+    let selected = selection.selects(scope);
     if !selected {
         directory.verify()?;
         return Ok((0, 0, 0));
@@ -945,62 +1430,60 @@ fn history_counts_existing_inner(
     if ids.len() > remaining {
         return Err(StoreError::ScanLimit);
     }
+    let names_by_record = directory_names_by_record(&names)?;
     let mut unresolved = 0;
     let mut independent = 0;
-    for id in &ids {
-        let row = decoder.load_scoped(directory, id, budget, scope, &names)?;
-        unresolved += usize::from(!row.record.progress.recorded_complete);
-        let progress = row.record.progress;
-        let closed_submitted = progress.remote == NamespacePhase::Submitted
-            && progress.sequence == 1
-            && row.remote_verified_child_id.is_none();
-        let closed_verified = progress.remote == NamespacePhase::Verified
-            && progress.sequence == 2
-            && row.remote_verified_child_id.is_some();
-        if (closed_submitted || closed_verified)
-            && progress.attention.is_none()
-            && !progress.local_completed
-            && !progress.continued
-            && progress.source_removal.is_none()
-            && !progress.recorded_complete
-            && let Some((candidate_scope, target)) = fresh_create
-            && scope == candidate_scope
-            && let NamespaceOperation::CreateDirectory { destination } =
-                &row.record.intent.operation
-            && target.permits_additive_beside_directory(
-                &destination.parent.local_components,
-                &destination.parent.remote.resource_id,
-                &destination.name,
-                destination.local_file,
-                &scope.root_resource_id,
-            )
-            && (closed_submitted
-                || row
-                    .remote_verified_child_id
-                    .as_deref()
-                    .is_some_and(|child_id| {
-                        target.definitely_disjoint_from_verified_directory(
-                            &destination.parent.local_components,
-                            &destination.parent.remote.resource_id,
-                            &destination.name,
-                            child_id,
-                            &scope.root_resource_id,
-                        )
-                    }))
-        {
-            independent += 1;
-        }
-        if !row.record.progress.recorded_complete
-            && let Some(classifications) = classifications.as_deref_mut()
-        {
-            let classification =
-                PendingDirectoryCreateClassification::from_progress(row.record.progress);
-            let count = classifications.entry(classification).or_insert(0usize);
-            *count = count.checked_add(1).ok_or(StoreError::ScanLimit)?;
+    let record_count = ids.len();
+    let ids: Vec<_> = ids.into_iter().collect();
+    let batch_size = if cfg!(windows) && directory.parallel_metadata_verification() {
+        4
+    } else {
+        1
+    };
+    for batch in ids.chunks(batch_size) {
+        let rows = budget.validation_batch(
+            batch.len(),
+            directory.parallel_metadata_verification(),
+            |index, budget| {
+                let id = &batch[index];
+                decoder.load_scoped_names(
+                    directory,
+                    id,
+                    budget,
+                    scope,
+                    names_by_record
+                        .get(id.as_str())
+                        .into_iter()
+                        .flatten()
+                        .copied(),
+                )
+            },
+        )?;
+        for row in rows {
+            unresolved += usize::from(!row.record.progress.recorded_complete);
+            if fresh_create.is_some() || dependencies.is_some() {
+                let dependency = DirectoryDependency::from_decoded(scope, &row)?;
+                if fresh_create.is_some_and(|(candidate, target)| {
+                    dependency.independent_for(candidate, target)
+                }) {
+                    independent += 1;
+                }
+                if let Some(dependencies) = dependencies.as_deref_mut() {
+                    dependencies.push(dependency);
+                }
+            }
+            if !row.record.progress.recorded_complete
+                && let Some(classifications) = classifications.as_deref_mut()
+            {
+                let classification =
+                    PendingDirectoryCreateClassification::from_progress(row.record.progress);
+                let count = classifications.entry(classification).or_insert(0usize);
+                *count = count.checked_add(1).ok_or(StoreError::ScanLimit)?;
+            }
         }
     }
     directory.verify()?;
-    Ok((ids.len(), unresolved, independent))
+    Ok((record_count, unresolved, independent))
 }
 
 #[cfg(all(test, unix))]
@@ -1076,9 +1559,12 @@ impl NamespaceHistoryReader {
             return Ok(Vec::new());
         };
         let mut policy = self.policy;
-        policy.max_entries = policy.max_entries.min(20_000);
-        policy.max_metadata_bytes_per_scan =
-            policy.max_metadata_bytes_per_scan.min(64 * 1024 * 1024);
+        policy.max_entries = policy
+            .max_entries
+            .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+        policy.max_metadata_bytes_per_scan = policy
+            .max_metadata_bytes_per_scan
+            .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING);
         policy.validate()?;
         let mut budget = Budget::new(policy);
         root.verify()?;
@@ -1166,9 +1652,12 @@ impl NamespaceHistoryReader {
     ) -> Result<Vec<StoredDirectoryIntent>, StoreError> {
         let root = self.current_root()?.ok_or(StoreError::IncompleteEvidence)?;
         let mut policy = self.policy;
-        policy.max_entries = policy.max_entries.min(20_000);
-        policy.max_metadata_bytes_per_scan =
-            policy.max_metadata_bytes_per_scan.min(64 * 1024 * 1024);
+        policy.max_entries = policy
+            .max_entries
+            .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+        policy.max_metadata_bytes_per_scan = policy
+            .max_metadata_bytes_per_scan
+            .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING);
         policy.validate()?;
         let base = SnapshotStore::from_directory(
             root,
@@ -1274,6 +1763,8 @@ fn namespace_event_diagnostic(stage: &'static str, kind: &NamespaceEventKind, er
         NamespaceEventKind::Conflict => "conflict",
         NamespaceEventKind::Deferred => "deferred",
         NamespaceEventKind::Uncertain => "uncertain",
+        NamespaceEventKind::LocalContinued { .. } => "local_continued",
+        NamespaceEventKind::AbandonedBeforeDispatch => "abandoned_before_dispatch",
     };
     let error_class = match error {
         StoreError::Io => "io",
@@ -1315,6 +1806,15 @@ impl DirectoryIntentLease {
         } else {
             recovered(record).progress
         }
+    }
+    /// Close this intent as never sent (strict proof re-checked under the
+    /// held dispatch lock). Fails, leaving it unresolved, otherwise.
+    pub(crate) fn abandon_unsent(&mut self) -> Result<(), StoreError> {
+        if self.poisoned || self.submitted_here || !unsent(self.progress()) {
+            return Err(StoreError::Invalid);
+        }
+        self.append_event(NamespaceEventKind::AbandonedBeforeDispatch)
+            .map(|_| ())
     }
     pub fn append_event(
         &mut self,
@@ -1552,7 +2052,61 @@ fn validate_transition(
     {
         return Err(StoreError::Invalid);
     }
+    if matches!(kind, NamespaceEventKind::AbandonedBeforeDispatch) && !unsent(prior) {
+        return Err(StoreError::Invalid);
+    }
     Ok(())
+}
+/// STRICT never-sent proof from recorded evidence: no event at all (so no
+/// RemoteSubmitted, which is always durable before a create request leaves),
+/// remote Pending, no attention, not locally completed or continued.
+fn unsent(progress: NamespaceProgressSnapshot) -> bool {
+    progress.sequence == 0
+        && progress.remote == NamespacePhase::Pending
+        && progress.attention.is_none()
+        && !progress.local_completed
+        && !progress.continued
+        && progress.source_removal.is_none()
+        && !progress.recorded_complete
+}
+/// A closed never-sent intent: exactly one event, the closure itself.
+fn closed_unsent(progress: NamespaceProgressSnapshot) -> bool {
+    progress.sequence == 1
+        && progress.remote == NamespacePhase::Pending
+        && progress.attention == Some(NamespaceAttention::AbandonedBeforeDispatch)
+        && !progress.local_completed
+        && !progress.continued
+}
+
+/// Startup closure for ONE scope: every retained intent satisfying the strict
+/// never-sent proof gets the terminal AbandonedBeforeDispatch event through
+/// the normal locked, quota-admitted, witnessed append. An intent whose
+/// dispatch lock is held (live attempt) or which fails the proof is left
+/// exactly as it is. The local folder is never touched.
+pub(crate) fn close_unsent_directory_intents(
+    state: Arc<crate::recovery_state::RecoveryStateRoot>,
+    scope: EditJournalScope,
+    protector: Arc<dyn EditRecordProtector>,
+    policy: StorePolicy,
+) -> Result<usize, StoreError> {
+    let Some(store) =
+        DirectoryIntentStore::open_existing_admitted(state, scope, protector, policy)?
+    else {
+        return Ok(0);
+    };
+    let mut closed = 0;
+    for record in store.discover()? {
+        if !unsent(record.progress) {
+            continue;
+        }
+        let Ok(mut lease) = store.acquire_dispatch(&record.key) else {
+            continue;
+        };
+        if lease.abandon_unsent().is_ok() {
+            closed += 1;
+        }
+    }
+    Ok(closed)
 }
 fn check_event(kind: &NamespaceEventKind) -> Result<(), StoreError> {
     match kind {
@@ -1561,7 +2115,8 @@ fn check_event(kind: &NamespaceEventKind) -> Result<(), StoreError> {
         | NamespaceEventKind::LocalCompleted { .. }
         | NamespaceEventKind::Conflict
         | NamespaceEventKind::Deferred
-        | NamespaceEventKind::Uncertain => Ok(()),
+        | NamespaceEventKind::Uncertain
+        | NamespaceEventKind::AbandonedBeforeDispatch => Ok(()),
         _ => Err(StoreError::Invalid),
     }
 }

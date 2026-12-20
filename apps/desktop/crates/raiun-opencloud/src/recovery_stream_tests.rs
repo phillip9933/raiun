@@ -133,6 +133,7 @@ enum Fault {
     ParentCreate,
     ParentId,
     ParentEtag,
+    ParentShift,
 }
 struct Fixture {
     url: String,
@@ -143,6 +144,7 @@ struct Fixture {
     uploaded: Arc<AtomicU64>,
     size: u64,
     pin_observations: Arc<AtomicU64>,
+    target_seen_after_put: Arc<AtomicBool>,
 }
 impl Fixture {
     fn new(size: u64, fault: Fault) -> Self {
@@ -151,6 +153,8 @@ impl Fixture {
     fn with_pin_observer(size: u64, fault: Fault, dropped: Option<Arc<AtomicU64>>) -> Self {
         let pin_observations = Arc::new(AtomicU64::new(0));
         let observed = pin_observations.clone();
+        let target_seen_after_put = Arc::new(AtomicBool::new(false));
+        let seen = target_seen_after_put.clone();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
@@ -174,6 +178,7 @@ impl Fixture {
                     | Fault::ParentCreate
                     | Fault::ParentId
                     | Fault::ParentEtag
+                    | Fault::ParentShift
             );
             let dav = if creating {
                 "/dav/spaces/drive-1/"
@@ -183,7 +188,7 @@ impl Fixture {
             let root_id = if creating { "drive-1!root" } else { "root" };
             let parent_bound = matches!(
                 fault,
-                Fault::ParentCreate | Fault::ParentId | Fault::ParentEtag
+                Fault::ParentCreate | Fault::ParentId | Fault::ParentEtag | Fault::ParentShift
             );
             let parent_url = append_logical_path(
                 &Url::parse(&format!("http://{address}{dav}")).unwrap(),
@@ -191,6 +196,7 @@ impl Fixture {
             )
             .unwrap();
             let parent_suffix = parent_url.path().strip_prefix(dav).unwrap().to_owned();
+            let mut parent_reads = 0;
             while !stop.load(Ordering::Acquire) {
                 let (mut socket, _) = match listener.accept() {
                     Ok(v) => v,
@@ -262,6 +268,7 @@ impl Fixture {
                             | Fault::ParentCreate
                             | Fault::ParentId
                             | Fault::ParentEtag
+                            | Fault::ParentShift
                     ) {
                         let lower = text.to_lowercase();
                         assert!(lower.contains("if-none-match: *"));
@@ -336,6 +343,7 @@ impl Fixture {
                                 | Fault::ParentCreate
                                 | Fault::ParentId
                                 | Fault::ParentEtag
+                                | Fault::ParentShift
                         ) {
                             "201 Created"
                         } else {
@@ -409,6 +417,7 @@ impl Fixture {
                                 | Fault::ParentCreate
                                 | Fault::ParentId
                                 | Fault::ParentEtag
+                                | Fault::ParentShift
                         )
                     {
                         let _ = write!(
@@ -418,6 +427,9 @@ impl Fixture {
                         continue;
                     }
 
+                    if changed && !root && !parent {
+                        seen.store(true, Ordering::Release);
+                    }
                     let late = get_count.load(Ordering::Relaxed) > 0;
                     let id = if root {
                         if matches!(fault, Fault::Root)
@@ -441,7 +453,10 @@ impl Fixture {
                     let etag = if root {
                         "root-tag"
                     } else if parent {
-                        if matches!(fault, Fault::ParentEtag) {
+                        parent_reads += 1;
+                        if matches!(fault, Fault::ParentEtag)
+                            || (matches!(fault, Fault::ParentShift) && parent_reads > 1)
+                        {
                             "wrong-parent-tag"
                         } else if changed {
                             "parent-v2"
@@ -509,6 +524,7 @@ impl Fixture {
             uploaded,
             size,
             pin_observations,
+            target_seen_after_put,
         }
     }
     fn upload(&self, actual: u64) -> Result<RecoveryStreamReadback, CloudError> {
@@ -1422,6 +1438,103 @@ impl Fixture {
     }
 }
 #[test]
+fn provider_group_waits_for_visible_target_and_refuses_parent_shift() {
+    for fault in [Fault::ParentCreate, Fault::ParentShift] {
+        let fixture = Fixture::new(3, fault);
+        let client =
+            OpenCloudClient::new_with_proxy(&fixture.url, "synthetic".into(), &ProxyConfig::Direct)
+                .unwrap();
+        let released = Arc::new(AtomicBool::new(false));
+        let signal = released.clone();
+        let seen = fixture.target_seen_after_put.clone();
+        let gets = fixture.gets.clone();
+        let result = client.fresh_create_with_checked_parent(
+            "drive-1",
+            "drive-1!root",
+            "Courses & CEUs #1/file.bin",
+            Some(("/Courses & CEUs #1", "parent")),
+            BlockingGenerated {
+                remaining: 3,
+                dropped: Arc::new(AtomicU64::new(0)),
+                max_read: Arc::new(AtomicU64::new(0)),
+                panic_on_drop: false,
+            },
+            3,
+            digest(3),
+            RangeReadContext {
+                deadline: Instant::now() + Duration::from_secs(10),
+                token_generation: client.token_generation(),
+            },
+            Arc::new(|| false),
+            Some(FreshCreateChecks {
+                max_spaces: 100,
+                check_spaces: &|_, _| Ok(()),
+                check_root: &|_| Ok(()),
+                reject: &|_| {},
+                before_put: &|| Ok(Box::new(|| true)),
+                observe_http: |_| {},
+            }),
+            || {
+                Ok(Box::new(move || {
+                    assert!(seen.load(Ordering::Acquire));
+                    assert_eq!(gets.load(Ordering::Acquire), 0);
+                    signal.store(true, Ordering::Release);
+                }))
+            },
+        );
+        let valid = matches!(fault, Fault::ParentCreate);
+        if valid {
+            assert_eq!(result.unwrap().observed.sha256, digest(3));
+        } else {
+            assert_eq!(result.err().unwrap().kind, ErrorKind::Conflict);
+        }
+        assert_eq!(released.load(Ordering::Acquire), valid);
+        assert_eq!(fixture.puts.load(Ordering::Acquire), u64::from(valid));
+        assert_eq!(fixture.gets.load(Ordering::Acquire), u64::from(valid));
+    }
+}
+
+#[test]
+fn fresh_live_parent_rechecks_revision_before_put_and_verifies_content() {
+    for fault in [Fault::ParentCreate, Fault::ParentId, Fault::ParentShift] {
+        let fixture = Fixture::new(3, fault);
+        let client =
+            OpenCloudClient::new_with_proxy(&fixture.url, "synthetic".into(), &ProxyConfig::Direct)
+                .unwrap();
+        let accepted = Arc::new(AtomicBool::new(false));
+        let signal = Arc::clone(&accepted);
+        let result = client.fresh_create_with_live_parent(
+            "drive-1",
+            "drive-1!root",
+            "Courses & CEUs #1/file.bin",
+            Some(("/Courses & CEUs #1", "parent")),
+            BlockingGenerated {
+                remaining: 3,
+                dropped: Arc::new(AtomicU64::new(0)),
+                max_read: Arc::new(AtomicU64::new(0)),
+                panic_on_drop: false,
+            },
+            3,
+            digest(3),
+            RangeReadContext {
+                deadline: Instant::now() + Duration::from_secs(10),
+                token_generation: client.token_generation(),
+            },
+            Arc::new(|| false),
+            || Ok(Box::new(move || signal.store(true, Ordering::Release))),
+        );
+        let valid = matches!(fault, Fault::ParentCreate);
+        if valid {
+            assert_eq!(result.unwrap().observed.sha256, digest(3));
+        } else {
+            assert_eq!(result.err().unwrap().kind, ErrorKind::Conflict);
+        }
+        assert_eq!(fixture.puts.load(Ordering::Acquire), u64::from(valid));
+        assert_eq!(fixture.gets.load(Ordering::Acquire), u64::from(valid));
+        assert_eq!(accepted.load(Ordering::Acquire), valid);
+    }
+}
+#[test]
 fn parent_create_preserves_original_encoded_parent_condition_and_allows_child_revision_change() {
     assert!(
         recovery_target_path("/", "Courses & CEUs #1/file.bin").is_err(),
@@ -1515,4 +1628,30 @@ fn parent_create_unsafe_paths_or_tags_and_precancel_refuse_before_put_and_join()
     );
     assert_eq!(fixture.puts.load(Ordering::Acquire), 0);
     assert_eq!(dropped.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn post_upload_metadata_retries_only_not_ready_reads() {
+    let status = |code: u16| {
+        CloudError::new(
+            ErrorKind::InvalidResponse,
+            format!("PROPFIND failed with HTTP {code} status"),
+        )
+    };
+    for code in [423, 425, 429, 503] {
+        assert!(post_put_metadata_not_ready(&status(code)));
+    }
+    assert!(post_put_metadata_not_ready(&CloudError::new(
+        ErrorKind::InvalidResponse,
+        "expected a remote entry",
+    )));
+    for refused in [
+        status(404),
+        status(412),
+        status(500),
+        CloudError::new(ErrorKind::Conflict, "recovery upload could not be verified"),
+        CloudError::new(ErrorKind::NotFound, "missing"),
+    ] {
+        assert!(!post_put_metadata_not_ready(&refused));
+    }
 }

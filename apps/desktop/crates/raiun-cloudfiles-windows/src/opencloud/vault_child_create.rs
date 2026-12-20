@@ -310,6 +310,54 @@ impl VaultChildCreateParent {
     }
 }
 impl OpenCloudPlaceholderBackend {
+    // Local classification only. No catalogue enumeration, key lookup, or
+    // transfer can run on the connection owner. A contended lease or any
+    // active vault leaves discovery to the exclusive worker path.
+    pub(crate) fn directory_without_active_vault(
+        &self,
+        components: &[&str],
+        root: crate::ConfiguredRootIdentity,
+        authorization: CapturedAuthorization,
+        job: &crate::StreamedRecoveryJob,
+        current: &file_create::Current,
+    ) -> Result<bool, BackendError> {
+        let _lease = match self.lease_gate.try_read() {
+            Ok(lease) => lease,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+            Err(_) => return Err(BackendError::Unavailable),
+        };
+        self.no_active_vault_routes(components, root, authorization, job, current)
+    }
+
+    fn no_active_vault_routes(
+        &self,
+        components: &[impl AsRef<str>],
+        root: crate::ConfiguredRootIdentity,
+        authorization: CapturedAuthorization,
+        job: &crate::StreamedRecoveryJob,
+        current: &file_create::Current,
+    ) -> Result<bool, BackendError> {
+        self.ensure_active()?;
+        job.check()?;
+        if components.is_empty()
+            || components.len() > 255
+            || components
+                .iter()
+                .any(|p| !valid_windows_component(p.as_ref()))
+            || authorization.token_generation != self.token_generation
+            || !current(authorization)
+            || self
+                .catalog_scope_snapshot()?
+                .is_none_or(|c| c.local_root() != root)
+        {
+            return Err(BackendError::Unavailable);
+        }
+        match self.vault_routes.as_ref() {
+            None => Ok(true),
+            Some(routes) => Ok(!routes.has_active_routes()?),
+        }
+    }
+
     /// Fresh composite traversal; None is proven ordinary parent only. Locked,
     /// unknown or historically encrypted paths refuse rather than fall through.
     pub(crate) fn capture_vault_child_create_parent(
@@ -325,27 +373,14 @@ impl OpenCloudPlaceholderBackend {
             .lease_gate
             .read()
             .map_err(|_| BackendError::Unavailable)?;
-        self.ensure_active()?;
-        job.check()?;
-        if components.is_empty()
-            || components.len() > 255
-            || components.iter().any(|p| !valid_windows_component(p))
-            || authorization.token_generation != self.token_generation
-            || !(current)(authorization)
-            || self
-                .catalog_scope_snapshot()?
-                .is_none_or(|c| c.local_root() != root)
-        {
-            return Err(BackendError::Unavailable);
-        }
-        // Local dispatch preference only: the ordinary factory still performs
-        // its unchanged fresh encryption/root/parent checks before mutation.
-        let Some(routes) = self.vault_routes.as_ref() else {
-            return Ok(None);
-        };
-        if !routes.has_active_routes()? {
+        // Local dispatch preference only. All ordinary mutation checks remain fresh.
+        if self.no_active_vault_routes(components, root, authorization, job, &current)? {
             return Ok(None);
         }
+        let routes = self
+            .vault_routes
+            .as_ref()
+            .ok_or(BackendError::Unavailable)?;
         let catalog = self
             .catalog_scope_snapshot()?
             .ok_or(BackendError::Unavailable)?;

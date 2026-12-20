@@ -30,6 +30,21 @@ impl StreamedRecordKey {
     pub fn commitment_sha256(&self) -> &[u8; 32] {
         &self.commitment
     }
+    #[cfg(windows)]
+    pub(super) fn no_baseline_target(&self) -> Option<(&str, crate::LocalFileIdentity)> {
+        self.binding
+            .remote
+            .is_none()
+            .then_some((self.binding.relative_path.as_str(), self.binding.local_file))
+    }
+    /// Size of decoded dependency metadata only, never snapshot body bytes.
+    /// The temporary is zeroized and no additional plaintext cache is kept.
+    pub(super) fn projection_metadata_bytes(&self) -> Result<usize, StoreError> {
+        let bytes = Zeroizing::new(
+            serde_json::to_vec(&self.binding).map_err(|_| StoreError::CorruptEvidence)?,
+        );
+        Ok(bytes.len())
+    }
     pub(super) fn from_manifest(manifest: &SnapshotManifest) -> Result<Self, StoreError> {
         // Fixed-order serde struct serialization, no maps/floats. Domain/version
         // changes are required if the canonical manifest schema changes.
@@ -140,37 +155,111 @@ struct History {
     superseded_edit: Option<crate::namespace_intent::ContinuedEditReference>,
 }
 
+#[cfg(windows)]
+impl History {
+    fn historical_create_state(&self) -> Result<StreamedAttemptState, StoreError> {
+        match (self.sequence, self.state) {
+            (0, StreamedAttemptState::NotAttempted)
+            | (
+                1,
+                StreamedAttemptState::VerifiedApplied {
+                    attempt_id: 0,
+                    attempts: 0,
+                },
+            )
+            | (
+                2,
+                StreamedAttemptState::LocallyAcknowledged {
+                    attempt_id: 0,
+                    attempts: 0,
+                },
+            ) => Ok(self.state),
+            _ => Err(StoreError::Invalid),
+        }
+    }
+}
+
 /// Borrowed only by the existing-quota-lease namespace history scanner. The
 /// original scope directory is enumerated once; every selected history is still
 /// authenticated under the caller's same cumulative metadata allowance.
 /// No listing, state or reference escapes that scanner's ephemeral decoder.
 pub(super) struct NamespaceSnapshotHistories<'store> {
     store: &'store SnapshotStore,
-    listing: std::cell::RefCell<Option<NamespaceSnapshotListing>>,
+    listing: std::sync::Mutex<Option<Arc<NamespaceSnapshotListing>>>,
+    selected_only: bool,
 }
 struct NamespaceSnapshotListing {
     directory: Arc<dyn Directory>,
     names: Vec<String>,
+    names_by_record: SnapshotNameIndex,
 }
+
+/// Syntax/selection only, bounded by one already charged listing. Positions
+/// retain each record's original order and duplicates; no History is retained.
+type SnapshotNameIndex = std::collections::HashMap<String, Vec<usize>>;
+
+fn index_snapshot_names(names: &[String]) -> Result<SnapshotNameIndex, StoreError> {
+    let mut index = SnapshotNameIndex::new();
+    for (position, name) in names.iter().enumerate() {
+        let (id, _) = split_record_name(name)?;
+        index.entry(id.to_owned()).or_default().push(position);
+    }
+    Ok(index)
+}
+
 impl NamespaceSnapshotHistories<'_> {
     fn history(&self, key: &StreamedRecordKey, budget: &mut Budget) -> Result<History, StoreError> {
         if key.scope() != &self.store.scope {
             return Err(StoreError::CorruptEvidence);
         }
         self.store.root.verify()?;
-        let mut listing = self.listing.borrow_mut();
-        if listing.is_none() {
+        if self.selected_only {
+            let directory = self.store.root.child(&self.store.key, false)?;
+            let history = self.store.read_history(&*directory, key, budget)?;
+            directory.verify()?;
+            self.store.root.verify()?;
+            return Ok(history);
+        }
+        let mut guard = self.listing.lock().map_err(|_| StoreError::Io)?;
+        let listing = if let Some(listing) = guard.as_ref() {
+            Arc::clone(listing)
+        } else {
+            // Only the first user holds the initializer lock through the
+            // original full-name history scan and both original post-checks.
+            // No partial listing/index or History is published on failure.
             let directory = self.store.root.child(&self.store.key, false)?;
             let names = directory.entries(budget.remaining_entries())?;
             budget.entries(names.len())?;
             directory.verify()?;
-            *listing = Some(NamespaceSnapshotListing { directory, names });
-        }
-        let listing = listing.as_ref().ok_or(StoreError::IncompleteEvidence)?;
+            directory.verify()?;
+            let history = self
+                .store
+                .read_history_names(&*directory, key, &names, budget)?;
+            directory.verify()?;
+            self.store.root.verify()?;
+            let names_by_record = index_snapshot_names(&names)?;
+            *guard = Some(Arc::new(NamespaceSnapshotListing {
+                directory,
+                names,
+                names_by_record,
+            }));
+            return Ok(history);
+        };
+        // Later readers retain only this immutable query-local listing; all
+        // selected metadata IO/authentication runs outside its lookup lock.
+        drop(guard);
         listing.directory.verify()?;
-        let history =
-            self.store
-                .read_history_names(&*listing.directory, key, &listing.names, budget)?;
+        let history = self.store.read_history_name_iter(
+            &*listing.directory,
+            key,
+            listing
+                .names_by_record
+                .get(key.record_id())
+                .into_iter()
+                .flatten()
+                .map(|&position| &listing.names[position]),
+            budget,
+        )?;
         listing.directory.verify()?;
         self.store.root.verify()?;
         Ok(history)
@@ -200,7 +289,24 @@ impl NamespaceSnapshotHistories<'_> {
         key: &StreamedRecordKey,
         budget: &mut Budget,
     ) -> Result<Option<crate::namespace_intent::ContinuedEditReference>, StoreError> {
-        self.store.check_key(key)?;
+        if budget.shared.is_some() || self.selected_only {
+            // check_key's direct public path has its own budget. Parallel
+            // query joins must instead preserve that policy clamp while
+            // charging every selected-manifest read to this SAME allowance.
+            if key.scope() != &self.store.scope {
+                return Err(StoreError::CorruptEvidence);
+            }
+            let actual = budget.within_policy(self.store.policy, |budget| {
+                StreamedRecordKey::from_manifest(
+                    &self.store.selected_manifest(key.record_id(), budget)?,
+                )
+            })?;
+            if actual != *key {
+                return Err(StoreError::CorruptEvidence);
+            }
+        } else {
+            self.store.check_key(key)?;
+        }
         superseded_metadata(self.history(key, budget)?)
     }
 }
@@ -226,6 +332,39 @@ fn superseded_metadata(
     }
 }
 
+/// Complete indexed selected-record names have the same required final
+/// manifest/body/reservation membership and stage refusals as full discovery.
+fn validate_selected_snapshot_names(names: &[String], id: &str) -> Result<(), StoreError> {
+    if !valid_id(id) {
+        return Err(StoreError::Invalid);
+    }
+    let mut membership = std::collections::HashSet::new();
+    for name in names {
+        if !membership.insert(name.as_str()) {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let (record, suffix) = split_record_name(name)?;
+        if record != id {
+            return Err(StoreError::CorruptEvidence);
+        }
+        match suffix {
+            "reserve" | "body" | "manifest" | "dispatch.lock" => {}
+            suffix if suffix.starts_with("event.") => {
+                if event_suffix(suffix).is_none_or(|(_, stage)| stage) {
+                    return Err(StoreError::IncompleteEvidence);
+                }
+            }
+            _ => return Err(StoreError::IncompleteEvidence),
+        }
+    }
+    for suffix in ["reserve", "body", "manifest"] {
+        if !membership.contains(format!("{id}.{suffix}").as_str()) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+    }
+    Ok(())
+}
+
 impl SnapshotStore {
     /// Caller retains this root's quota.lock throughout the namespace scan.
     /// Snapshot capture, dispatch-lock creation and event append all publish
@@ -235,7 +374,17 @@ impl SnapshotStore {
         // joins need no historical state lookup keeps its original behavior.
         NamespaceSnapshotHistories {
             store: self,
-            listing: std::cell::RefCell::new(None),
+            listing: std::sync::Mutex::new(None),
+            selected_only: false,
+        }
+    }
+    /// Selected-refold view only: complete indexed per-record names when the
+    /// v3 adapter supplies them, same caller allowance for every linked read.
+    pub(super) fn selected_namespace_snapshot_histories(&self) -> NamespaceSnapshotHistories<'_> {
+        NamespaceSnapshotHistories {
+            store: self,
+            listing: std::sync::Mutex::new(None),
+            selected_only: true,
         }
     }
     /// Authenticate the selected manifest/reservation and current body metadata.
@@ -263,19 +412,118 @@ impl SnapshotStore {
         } else {
             self.root.child(&self.key, false)?
         };
+        // Discovery already completed its full ordered validation of names.
+        let names_by_record = index_snapshot_names(&names)?;
         let mut results = Vec::new();
-        for manifest in manifests {
+        let mut manifests = manifests.into_iter();
+        let batch_size = if cfg!(windows) && directory.parallel_metadata_verification() {
+            4
+        } else {
+            1
+        };
+        loop {
+            let batch: Vec<_> = manifests.by_ref().take(batch_size).collect();
+            if batch.is_empty() {
+                break;
+            }
+            let histories = budget.validation_batch(
+                batch.len(),
+                directory.parallel_metadata_verification(),
+                |index, budget| {
+                    let key = StreamedRecordKey::from_manifest(&batch[index])?;
+                    let state = self
+                        .read_history_name_iter(
+                            &*directory,
+                            &key,
+                            names_by_record
+                                .get(key.record_id())
+                                .into_iter()
+                                .flatten()
+                                .map(|&position| &names[position]),
+                            budget,
+                        )?
+                        .state;
+                    Ok((key, state))
+                },
+            )?;
+            for (manifest, (key, state)) in batch.into_iter().zip(histories) {
+                results.push(StreamedRecoveryMetadata {
+                    key,
+                    manifest,
+                    state,
+                });
+            }
+        }
+        Ok(results)
+    }
+    /// Rebuild exactly one immutable snapshot manifest/reservation/event FSM
+    /// under the caller's SAME allowance. It is metadata, never a send/ACK pin.
+    #[cfg(windows)]
+    pub(super) fn selected_record_metadata_bounded(
+        &self,
+        id: &str,
+        budget: &mut Budget,
+    ) -> Result<StreamedRecoveryMetadata, StoreError> {
+        if !valid_id(id) {
+            return Err(StoreError::Invalid);
+        }
+        budget.within_policy(self.policy, |budget| {
+            let manifest = self.selected_manifest(id, budget)?;
             let key = StreamedRecordKey::from_manifest(&manifest)?;
+            let directory = self.root.child(&self.key, false)?;
+            let names = match directory.selected_record_entries(id, budget.remaining_entries())? {
+                Some(names) => {
+                    budget.entries(names.len())?;
+                    names
+                }
+                None => {
+                    let all = directory.entries(budget.remaining_entries())?;
+                    budget.entries(all.len())?;
+                    let mut selected = Vec::new();
+                    for name in all {
+                        if split_record_name(&name)?.0 == id {
+                            selected.push(name);
+                        }
+                    }
+                    selected
+                }
+            };
+            validate_selected_snapshot_names(&names, id)?;
             let state = self
                 .read_history_names(&*directory, &key, &names, budget)?
                 .state;
-            results.push(StreamedRecoveryMetadata {
+            directory.verify()?;
+            self.root.verify()?;
+            Ok(StreamedRecoveryMetadata {
                 key,
                 manifest,
                 state,
-            });
-        }
-        Ok(results)
+            })
+        })
+    }
+
+    /// The caller has already authenticated this scope and charged its exact
+    /// complete listing. Reuse the same record decoder without opening the
+    /// catalog and enumerating names again for every historical record.
+    #[cfg(windows)]
+    pub(super) fn record_from_authenticated_scope(
+        &self,
+        directory: &dyn Directory,
+        id: &str,
+        names: &[String],
+        budget: &mut Budget,
+    ) -> Result<StreamedRecoveryMetadata, StoreError> {
+        validate_selected_snapshot_names(names, id)?;
+        let manifest = self.manifest_in_directory(directory, id, budget)?;
+        let key = StreamedRecordKey::from_manifest(&manifest)?;
+        let state = self
+            .read_history_names(directory, &key, names, budget)?
+            .state;
+        Ok(StreamedRecoveryMetadata {
+            key,
+            manifest,
+            state,
+        })
     }
     pub fn open_verified_key(
         &self,
@@ -363,18 +611,16 @@ impl SnapshotStore {
         }
         self.authenticate_scope(&self.key, budget)?;
         let directory = self.root.child(&self.key, false)?;
-        let sealed = read_metadata(&*directory, &format!("{id}.manifest"), budget)?;
-        let manifest = open_manifest(
-            &sealed,
-            &*self.protector,
-            &self.scope,
-            id,
-            self.policy.codec()?,
-        )?;
-        let reservation = self.authenticate_reservation(&*directory, id, &self.scope, budget)?;
-        if reservation.binding != *manifest.binding() {
-            return Err(StoreError::CorruptEvidence);
-        }
+        self.manifest_in_directory(&*directory, id, budget)
+    }
+
+    fn manifest_in_directory(
+        &self,
+        directory: &dyn Directory,
+        id: &str,
+        budget: &mut Budget,
+    ) -> Result<SnapshotManifest, StoreError> {
+        let manifest = self.authenticated_manifest(directory, id, &self.scope, budget)?;
         let body = directory.open(&format!("{id}.body"))?;
         if body.len()? != manifest.container_len() {
             return Err(StoreError::IncompleteEvidence);
@@ -406,6 +652,45 @@ impl SnapshotStore {
     ) -> Result<StreamedAttemptState, StoreError> {
         let key = StreamedRecordKey::from_manifest(manifest)?;
         Ok(self.read_history(directory, &key, budget)?.state)
+    }
+    #[cfg(windows)]
+    pub(super) fn check_historical_create_history(
+        &self,
+        directory: &dyn Directory,
+        key: &StreamedRecordKey,
+        budget: &mut Budget,
+    ) -> Result<(), StoreError> {
+        self.read_history(directory, key, budget)?
+            .historical_create_state()?;
+        Ok(())
+    }
+
+    /// Use the same exclusion lock as streamed writes but keep that lease
+    /// private. The caller receives only a guard for an acknowledged original.
+    #[cfg(windows)]
+    pub(super) fn acknowledge_historical_create(
+        self: &Arc<Self>,
+        completion: &crate::native::HistoricalNativeFileCreateCompletion<'_>,
+    ) -> Result<HistoricalCreateAcknowledgement, StoreError> {
+        let (store, key) = completion.snapshot();
+        if !Arc::ptr_eq(self, store) {
+            return Err(StoreError::Invalid);
+        }
+        let mut guard = self.acquire_dispatch(key)?;
+        let state = guard.history()?.historical_create_state()?;
+        if state == StreamedAttemptState::NotAttempted {
+            guard.finish_outcome(0, 0, StreamedAttemptOutcome::VerifiedApplied)?;
+        }
+        guard.acknowledge_local(StreamedLocalCompletion { key: key.clone() })?;
+        if guard.history()?.historical_create_state()?
+            != (StreamedAttemptState::LocallyAcknowledged {
+                attempt_id: 0,
+                attempts: 0,
+            })
+        {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        Ok(HistoricalCreateAcknowledgement { _guard: guard })
     }
     /// Authenticate one continued file-create edit under the caller's existing
     /// scan budget. This is a metadata/state check, not a native or upload permit.
@@ -440,8 +725,17 @@ impl SnapshotStore {
         key: &StreamedRecordKey,
         budget: &mut Budget,
     ) -> Result<History, StoreError> {
-        let names = directory.entries(budget.remaining_entries())?;
+        let indexed =
+            directory.selected_record_entries(key.record_id(), budget.remaining_entries())?;
+        let selected = indexed.is_some();
+        let names = match indexed {
+            Some(names) => names,
+            None => directory.entries(budget.remaining_entries())?,
+        };
         budget.entries(names.len())?;
+        if selected {
+            validate_selected_snapshot_names(&names, key.record_id())?;
+        }
         self.read_history_names(directory, key, &names, budget)
     }
     fn read_history_names(
@@ -449,6 +743,15 @@ impl SnapshotStore {
         directory: &dyn Directory,
         key: &StreamedRecordKey,
         names: &[String],
+        budget: &mut Budget,
+    ) -> Result<History, StoreError> {
+        self.read_history_name_iter(directory, key, names, budget)
+    }
+    fn read_history_name_iter<'names>(
+        &self,
+        directory: &dyn Directory,
+        key: &StreamedRecordKey,
+        names: impl IntoIterator<Item = &'names String>,
         budget: &mut Budget,
     ) -> Result<History, StoreError> {
         let mut event_names = Vec::new();
@@ -664,8 +967,35 @@ impl StreamedDispatchLease {
             return Err(StoreError::Invalid);
         }
         // This ledger made zero PUTs. The file journal owns the actual one PUT.
-        self.finish_outcome(0, 0, StreamedAttemptOutcome::VerifiedApplied)?;
-        self.acknowledge_local(StreamedLocalCompletion { key: key.clone() })?;
+        self.acknowledge_unsent()?;
+        Ok(CreateSnapshotAcknowledged {
+            store: self.store.clone(),
+            key: key.clone(),
+        })
+    }
+    /// The zero-PUT outcome and its local acknowledgement, published together.
+    /// The caller has already proved the exact native completion.
+    #[cfg(windows)]
+    pub(super) fn acknowledge_unsent(&mut self) -> Result<(), StoreError> {
+        if self.finished || self.poisoned || self.puts != 0 {
+            return Err(StoreError::Invalid);
+        }
+        let history = self.history()?;
+        if history.state != StreamedAttemptState::NotAttempted {
+            return Err(StoreError::Invalid);
+        }
+        self.append_group(
+            history.sequence,
+            0,
+            vec![
+                EventAction::Outcome {
+                    attempts: 0,
+                    outcome: StreamedAttemptOutcome::VerifiedApplied,
+                },
+                EventAction::LocalAcknowledged { attempts: 0 },
+            ],
+        )?;
+        self.finished = true;
         if self.current_state()?
             != (StreamedAttemptState::LocallyAcknowledged {
                 attempt_id: 0,
@@ -674,10 +1004,75 @@ impl StreamedDispatchLease {
         {
             return Err(StoreError::IncompleteEvidence);
         }
-        Ok(CreateSnapshotAcknowledged {
-            store: self.store.clone(),
-            key: key.clone(),
-        })
+        Ok(())
+    }
+    /// Seal the zero-PUT outcome and its local acknowledgement for one write
+    /// together with the FileJoin's LocalCompleted. Same checks and the same
+    /// sealed events as `acknowledge_create`; nothing is stored here. The lease
+    /// stays poisoned until `finish_create_acknowledgement` confirms the write.
+    #[cfg(windows)]
+    pub(super) fn seal_create_acknowledgement(
+        &mut self,
+        completion: &crate::native::NativeFileCreateCompletion<'_>,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let (store, key) = completion.snapshot();
+        if !completion.binding_valid() || !Arc::ptr_eq(store, &self.store) || key != &self.key {
+            return Err(StoreError::Invalid);
+        }
+        self.seal_unsent_acknowledgement()
+    }
+    /// Synthetic tests mint no native completion; they seal the same events.
+    #[cfg(all(windows, test))]
+    pub(super) fn seal_unsent_acknowledgement_for_test(
+        &mut self,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        self.seal_unsent_acknowledgement()
+    }
+    #[cfg(windows)]
+    fn seal_unsent_acknowledgement(&mut self) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        if self.finished || self.poisoned || self.puts != 0 {
+            return Err(StoreError::Invalid);
+        }
+        let history = self.history()?;
+        if history.state != StreamedAttemptState::NotAttempted {
+            return Err(StoreError::Invalid);
+        }
+        let (events, _) = self.seal_group(
+            history.sequence,
+            0,
+            vec![
+                EventAction::Outcome {
+                    attempts: 0,
+                    outcome: StreamedAttemptOutcome::VerifiedApplied,
+                },
+                EventAction::LocalAcknowledged { attempts: 0 },
+            ],
+        )?;
+        self.poisoned = true;
+        Ok(events)
+    }
+    /// Confirm the combined write from this record's own committed history.
+    /// A refused or uncertain write leaves the lease poisoned.
+    #[cfg(windows)]
+    pub(super) fn finish_create_acknowledgement(
+        &mut self,
+        published: bool,
+    ) -> Result<(), StoreError> {
+        if !published || !self.poisoned || self.finished {
+            return Err(StoreError::PublicationUncertain);
+        }
+        if self.current_state()?
+            != (StreamedAttemptState::LocallyAcknowledged {
+                attempt_id: 0,
+                attempts: 0,
+            })
+        {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        // A read error is just as uncertain as a mismatched state.
+        self.poisoned = false;
+        self.finished = true;
+        Ok(())
     }
     /// Terminalize the original create snapshot without claiming it is the
     /// current file. Only the namespace continuation path may call this after
@@ -785,33 +1180,65 @@ impl StreamedDispatchLease {
         attempt_id: u64,
         action: EventAction,
     ) -> Result<(), StoreError> {
-        if previous >= MAX_STREAMED_HISTORY as u64 {
+        self.append_group(previous, attempt_id, vec![action])
+    }
+    /// Append consecutive events. The caller has checked every transition in
+    /// order; a grouped backend publishes all of them or none.
+    /// Seal one ordered event group exactly as `append_group` stores it.
+    fn seal_group(
+        &self,
+        previous: u64,
+        attempt_id: u64,
+        actions: Vec<EventAction>,
+    ) -> Result<(Vec<(String, Vec<u8>)>, u64), StoreError> {
+        let count = actions.len() as u64;
+        if count == 0
+            || previous
+                .checked_add(count)
+                .is_none_or(|last| last > MAX_STREAMED_HISTORY as u64)
+        {
             return Err(StoreError::ScanLimit);
         }
-        let sequence = previous + 1;
-        let event = Event {
-            version: 2,
-            commitment: self.key.commitment,
-            scope: self.key.scope().clone(),
-            record_id: self.key.record_id().into(),
-            generation: self.key.generation(),
-            sequence,
-            dispatch_id: self.dispatch_id.clone(),
-            attempt_id,
-            action,
-        };
-        let plain = Zeroizing::new(serde_json::to_vec(&event).map_err(|_| StoreError::Invalid)?);
-        if plain.len() > EVENT_LIMIT {
-            return Err(StoreError::Quota);
+        let mut events = Vec::with_capacity(actions.len());
+        let mut sealed_bytes = 0u64;
+        for (sequence, action) in (previous + 1..).zip(actions) {
+            let event = Event {
+                version: 2,
+                commitment: self.key.commitment,
+                scope: self.key.scope().clone(),
+                record_id: self.key.record_id().into(),
+                generation: self.key.generation(),
+                sequence,
+                dispatch_id: self.dispatch_id.clone(),
+                attempt_id,
+                action,
+            };
+            let plain =
+                Zeroizing::new(serde_json::to_vec(&event).map_err(|_| StoreError::Invalid)?);
+            if plain.len() > EVENT_LIMIT {
+                return Err(StoreError::Quota);
+            }
+            let sealed = self
+                .store
+                .protector
+                .seal(&event_aad(&self.key, sequence), &plain)
+                .map_err(|_| StoreError::CorruptEvidence)?;
+            if sealed.is_empty() || sealed.len() > EVENT_LIMIT {
+                return Err(StoreError::Quota);
+            }
+            sealed_bytes += sealed.len() as u64;
+            let name = format!("{}.event.{sequence:020}", self.key.record_id());
+            events.push((name, sealed));
         }
-        let sealed = self
-            .store
-            .protector
-            .seal(&event_aad(&self.key, sequence), &plain)
-            .map_err(|_| StoreError::CorruptEvidence)?;
-        if sealed.is_empty() || sealed.len() > EVENT_LIMIT {
-            return Err(StoreError::Quota);
-        }
+        Ok((events, sealed_bytes))
+    }
+    fn append_group(
+        &mut self,
+        previous: u64,
+        attempt_id: u64,
+        actions: Vec<EventAction>,
+    ) -> Result<(), StoreError> {
+        let (events, sealed_bytes) = self.seal_group(previous, attempt_id, actions)?;
         // Record lock is already owned. This short state lock covers inventory
         // and publication only; caller cannot hold it through HTTP.
         let _state_lease = self.store.acquire_lock()?;
@@ -819,20 +1246,37 @@ impl StreamedDispatchLease {
         let inventory = self.store.inventory()?;
         if inventory
             .bytes
-            .checked_add(sealed.len() as u64)
+            .checked_add(sealed_bytes)
             .is_none_or(|n| n > self.store.policy.max_state_bytes)
         {
             return Err(StoreError::Quota);
         }
+        // Each separate append needs one spare entry beyond its own event.
         if inventory
             .entries
-            .checked_add(2)
+            .checked_add(events.len() + 1)
             .is_none_or(|n| n > self.store.policy.max_entries)
         {
             return Err(StoreError::ScanLimit);
         }
-        let name = format!("{}.event.{sequence:020}", self.key.record_id());
-        let result = persist_metadata(&*self.directory, &name, &sealed);
+        let result = (|| {
+            if events.len() > 1 {
+                let members: Vec<_> = events
+                    .iter()
+                    .map(|(name, sealed)| NewMember::Metadata { name, sealed })
+                    .collect();
+                let group = MemberGroup {
+                    body: None,
+                    members: &members,
+                };
+                if self.directory.persist_group_atomic(&group)?.is_some() {
+                    return Ok(());
+                }
+            }
+            events
+                .iter()
+                .try_for_each(|(name, sealed)| persist_metadata(&*self.directory, name, sealed))
+        })();
         if result.is_err() {
             self.poisoned = true;
             return Err(StoreError::PublicationUncertain);
@@ -876,6 +1320,10 @@ impl StreamedDispatchLease {
 pub(crate) struct CreateSnapshotAcknowledged {
     store: Arc<SnapshotStore>,
     key: StreamedRecordKey,
+}
+#[cfg(windows)]
+pub(super) struct HistoricalCreateAcknowledgement {
+    _guard: StreamedDispatchLease,
 }
 #[cfg(windows)]
 impl CreateSnapshotAcknowledged {

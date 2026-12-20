@@ -31,34 +31,43 @@ fn job() -> (Work, mpsc::Receiver<()>, mpsc::Sender<()>, Arc<AtomicBool>) {
     )
 }
 #[test]
-fn two_actual_workers_hold_and_completed_results_keep_capacity() {
+fn all_workers_hold_and_completed_results_keep_capacity() {
     let mut pool = Executor::start(held).unwrap();
-    let (a, sa, ra, da) = job();
-    let (b, sb, rb, db) = job();
-    assert_eq!(pool.submit(a).ok(), Some(1));
-    assert_eq!(pool.submit(b).ok(), Some(2));
-    sa.recv_timeout(Duration::from_secs(2)).unwrap();
-    sb.recv_timeout(Duration::from_secs(2)).unwrap();
+    let mut jobs = Vec::new();
+    for id in 1..=WORKERS {
+        let (task, started, release, dropped) = job();
+        assert_eq!(pool.submit(task).ok(), Some(id as u64));
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        jobs.push((release, dropped));
+    }
     let (c, _, _, dc) = job();
     let c = pool.submit(c).err().unwrap();
     assert!(!dc.load(Ordering::Acquire));
-    ra.send(()).unwrap();
-    rb.send(()).unwrap();
-    while !(da.load(Ordering::Acquire) && db.load(Ordering::Acquire)) {
+    for (release, _) in &jobs {
+        release.send(()).unwrap();
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !pool.all_completed() {
+        assert!(std::time::Instant::now() < deadline);
         thread::yield_now();
     }
+    assert!(
+        jobs.iter()
+            .all(|(_, dropped)| dropped.load(Ordering::Acquire))
+    );
     let c = pool.submit(c).err().unwrap();
     drop(c);
     assert!(dc.load(Ordering::Acquire));
     let mut done = Vec::new();
-    while done.len() < 2 {
+    while done.len() < WORKERS {
+        assert!(std::time::Instant::now() < deadline);
         if let Some(c) = pool.poll() {
             done.push(c.result.unwrap());
         } else {
             thread::yield_now();
         }
     }
-    assert_eq!(done, vec![7, 7]);
+    assert_eq!(done, vec![7; WORKERS]);
     pool.stop_and_join();
 }
 #[test]
@@ -185,7 +194,7 @@ fn owner_unwind_cancels_before_joining_actual_worker() {
 }
 
 #[test]
-fn mixed_kinds_share_two_workers_and_backpressure_preserves_original_task() {
+fn mixed_kinds_share_workers_and_backpressure_preserves_original_task() {
     use super::super::windows_namespace_dispatcher::{CreateKind, matching_create_completion};
     struct Tagged {
         kind: CreateKind,
@@ -223,6 +232,22 @@ fn mixed_kinds_share_two_workers_and_backpressure_preserves_original_task() {
     directory_started
         .recv_timeout(Duration::from_secs(2))
         .unwrap();
+    // Keep all other workers occupied until both tagged replies are checked.
+    let mut spare = Vec::new();
+    for _ in 2..WORKERS {
+        let (work, started, release, _) = job();
+        let id = pool
+            .submit(Tagged {
+                kind: CreateKind::File,
+                original: Arc::new(()),
+                deadline,
+                work,
+            })
+            .ok()
+            .unwrap();
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        spare.push((id, release));
+    }
     let (third, _, _, third_dropped) = job();
     let original = Arc::new(());
     let third = pool
@@ -286,6 +311,18 @@ fn mixed_kinds_share_two_workers_and_backpressure_preserves_original_task() {
             ));
             completed += 1;
         } else {
+            thread::yield_now();
+        }
+    }
+    for (id, release) in spare {
+        release.send(()).unwrap();
+        let until = std::time::Instant::now() + Duration::from_secs(2);
+        loop {
+            if let Some(reply) = pool.poll_for(id) {
+                assert_eq!(reply.result.unwrap(), CreateKind::File);
+                break;
+            }
+            assert!(std::time::Instant::now() < until);
             thread::yield_now();
         }
     }

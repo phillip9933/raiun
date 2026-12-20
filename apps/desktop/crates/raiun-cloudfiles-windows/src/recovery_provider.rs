@@ -6,10 +6,14 @@
 //! state instead of silently presenting an empty recovery view.
 
 use std::{
+    collections::HashMap,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    },
 };
 
 use serde::{Deserialize, Serialize};
@@ -52,6 +56,12 @@ const MAX_IDENTITY_BINDINGS_PER_SCOPE: usize = 100_000;
 const MAX_IDENTITY_RECORD_VERSIONS: usize = 1_024;
 const MAX_IDENTITY_RECORD_BYTES: usize = 64 * 1024;
 const MAX_IDENTITY_CATALOG_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_IDENTITY_SCAN_READERS: usize = 4;
+const MIN_IDENTITIES_PER_SCAN_READER: usize = 16;
+/// Directory listings above this size keep the single complete scan.
+const MAX_IDENTITY_SELECTED_UPDATES: usize = 16;
+const MAX_IDENTITY_DECODE_MEMO_ENTRIES: usize = 8_192;
+const MAX_IDENTITY_DECODE_MEMO_BYTES: usize = 4 * 1024 * 1024;
 
 static IDENTITY_CATALOG_LOCK: Mutex<()> = Mutex::new(());
 
@@ -323,6 +333,8 @@ impl DurableEditRecoveryProvider {
             owner_account_id: self.scope.account_id().to_owned(),
             owner_server_origin: self.scope.server_origin().to_owned(),
             owner_root_identity: self.root_identity,
+            decode_memo: Mutex::default(),
+            membership: Mutex::default(),
         })
     }
 }
@@ -385,23 +397,29 @@ impl crate::opencloud::ProviderIdentityCatalog for DurableProviderIdentityCatalo
             let _guard = IDENTITY_CATALOG_LOCK
                 .lock()
                 .map_err(|_| BackendError::Unavailable)?;
-            // Authenticate the complete bounded catalog once, including all
-            // history/tombstones, before deriving any updates for this listing.
-            let entries = self.load_all().map_err(|_| BackendError::Unavailable)?;
+            // A small update lists the live catalog and authenticates only the
+            // histories it writes. Anything unexpected uses the complete scan.
+            let selected = self
+                .select_for_update(&scope_key, &identities)
+                .map_err(|_| BackendError::Unavailable)?;
+            let IdentityUpdateBase {
+                current,
+                mut membership,
+            } = match selected {
+                Some(base) => base,
+                None => self
+                    .scan_for_update(&scope_key)
+                    .map_err(|_| BackendError::Unavailable)?,
+            };
             ensure_current()?;
-            let mut existing_bytes = identity_catalog_bytes(&entries)?;
-            let mut record_count = entries
-                .iter()
-                .try_fold(entries.len() as u64, |count, entry| {
-                    count.checked_add(entry.generation)
-                })
-                .ok_or(BackendError::Unavailable)?;
-            let current = entries
-                .iter()
-                .filter(|entry| entry.scope_key == scope_key)
-                .map(|entry| (entry.identity, entry))
-                .collect::<std::collections::HashMap<_, _>>();
-            let mut binding_count = current.len();
+            let mut existing_bytes = membership.bytes;
+            if existing_bytes > MAX_IDENTITY_CATALOG_BYTES {
+                return Err(BackendError::Unavailable);
+            }
+            let mut record_count = membership.records;
+            let scope_count = membership.scopes.len();
+            let contains_target_scope = membership.scopes.contains_key(&scope_key);
+            let mut binding_count = membership.scopes.get(&scope_key).map_or(0, HashMap::len);
             let mut records = Vec::new();
             for binding in bindings {
                 ensure_current()?;
@@ -450,11 +468,16 @@ impl crate::opencloud::ProviderIdentityCatalog for DurableProviderIdentityCatalo
                     binding: Some(binding.clone()),
                 });
             }
+            // Empty scope directories count toward the inventory limit as well.
+            if !records.is_empty() && !contains_target_scope && scope_count >= MAX_IDENTITY_SCOPES {
+                return Err(BackendError::Unavailable);
+            }
             // Individual immutable appends preserve a safe prefix on failure;
             // callers must not expose native identities until all have succeeded.
             // A concurrent process winning an append requires fresh full auth,
             // never a name-based rebind or an unverified generation increment.
             let mut raced = false;
+            let readback = IdentityReadBudget::new(0);
             for record in records {
                 ensure_current()?;
                 match self.append_record(&record, &scope_key, existing_bytes) {
@@ -462,6 +485,19 @@ impl crate::opencloud::ProviderIdentityCatalog for DurableProviderIdentityCatalo
                         existing_bytes = existing_bytes
                             .checked_add(bytes)
                             .ok_or(BackendError::Unavailable)?;
+                        // Retain only what the durable history now proves.
+                        let path = self
+                            .directory()
+                            .join(&scope_key)
+                            .join(identity_hex(&record.identity));
+                        let entry = self
+                            .read_identity_history(&scope_key, record.identity, &path, &readback)
+                            .map_err(|_| BackendError::Unavailable)?;
+                        if entry.generation != record.generation || entry.binding != record.binding
+                        {
+                            return Err(BackendError::Unavailable);
+                        }
+                        membership.record(&entry).ok_or(BackendError::Unavailable)?;
                     }
                     Err(IdentityAppendError::AlreadyExists) => {
                         raced = true;
@@ -471,6 +507,10 @@ impl crate::opencloud::ProviderIdentityCatalog for DurableProviderIdentityCatalo
                 }
             }
             if !raced {
+                *self
+                    .membership
+                    .lock()
+                    .map_err(|_| BackendError::Unavailable)? = Some(membership);
                 return ensure_current();
             }
         }
@@ -488,6 +528,11 @@ impl crate::opencloud::ProviderIdentityCatalog for DurableProviderIdentityCatalo
             let _guard = IDENTITY_CATALOG_LOCK
                 .lock()
                 .map_err(|_| BackendError::Unavailable)?;
+            // A tombstone changes the totals. The next update rescans.
+            self.membership
+                .lock()
+                .map_err(|_| BackendError::Unavailable)?
+                .take();
             let entries = self.load_all().map_err(|_| BackendError::Unavailable)?;
             let existing_bytes = identity_catalog_bytes(&entries)?;
             let scope_key = identity_scope_key(scope).map_err(|_| BackendError::Unavailable)?;
@@ -530,6 +575,90 @@ struct DurableProviderIdentityCatalog {
     owner_account_id: String,
     owner_server_origin: String,
     owner_root_identity: ConfiguredRootIdentity,
+    decode_memo: Mutex<IdentityDecodeMemo>,
+    membership: Mutex<Option<IdentityMembership>>,
+}
+
+/// Sizes of every history in the last completely authenticated scan, advanced
+/// only by this catalog's own verified appends. It carries no binding and
+/// answers no identity question: each written identity is authenticated again
+/// from its live history. A live listing that differs in any name discards it.
+struct IdentityMembership {
+    scopes: HashMap<String, HashMap<[u8; 16], IdentityHistorySize>>,
+    bytes: u64,
+    /// Identity directories plus their versions, as the full scan counts them.
+    records: u64,
+}
+
+#[derive(Clone, Copy)]
+struct IdentityHistorySize {
+    generation: u64,
+    bytes: u64,
+}
+
+impl IdentityMembership {
+    fn from_inventory(inventory: &IdentityCatalogInventory) -> Option<Self> {
+        let mut membership = Self {
+            scopes: inventory
+                .scope_keys
+                .iter()
+                .map(|key| (key.clone(), HashMap::new()))
+                .collect(),
+            bytes: 0,
+            records: 0,
+        };
+        for entry in &inventory.entries {
+            membership.record(entry)?;
+        }
+        Some(membership)
+    }
+
+    /// Install one freshly authenticated history and adjust both totals.
+    fn record(&mut self, entry: &LoadedIdentityRecord) -> Option<()> {
+        let size = IdentityHistorySize {
+            generation: entry.generation,
+            bytes: entry.history_bytes,
+        };
+        let prior = self
+            .scopes
+            .entry(entry.scope_key.clone())
+            .or_default()
+            .insert(entry.identity, size);
+        if let Some(prior) = prior {
+            self.bytes = self.bytes.checked_sub(prior.bytes)?;
+            self.records = self.records.checked_sub(prior.generation.checked_add(1)?)?;
+        }
+        self.bytes = self.bytes.checked_add(size.bytes)?;
+        self.records = self.records.checked_add(size.generation.checked_add(1)?)?;
+        Some(())
+    }
+
+    fn matches(&self, layout: &IdentityCatalogLayout) -> bool {
+        self.scopes.len() == layout.scope_keys.len()
+            && self.scopes.values().map(HashMap::len).sum::<usize>() == layout.tasks.len()
+            && layout
+                .scope_keys
+                .iter()
+                .all(|key| self.scopes.contains_key(key))
+            && layout.tasks.iter().all(|task| {
+                self.scopes[&layout.scope_keys[task.scope_index]].contains_key(&task.identity)
+            })
+    }
+}
+
+/// Validated live names of every scope and identity directory. No record read.
+#[derive(Default)]
+struct IdentityCatalogLayout {
+    scope_keys: Vec<String>,
+    tasks: Vec<IdentityHistoryTask>,
+}
+
+type IdentityDecodeKey = (Vec<u8>, [u8; 32]);
+
+#[derive(Default)]
+struct IdentityDecodeMemo {
+    records: HashMap<IdentityDecodeKey, Arc<ProtectedIdentityRecord>>,
+    bytes: usize,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -542,6 +671,55 @@ struct ProtectedIdentityRecord {
     binding: Option<crate::opencloud::ProviderIdentityBinding>,
 }
 
+impl ProtectedIdentityRecord {
+    fn memo_bytes(&self) -> usize {
+        use crate::opencloud::ProviderIdentityBinding::*;
+
+        let scope = &self.scope;
+        let binding_bytes = match &self.binding {
+            Some(Directory {
+                space_id,
+                root_resource_id,
+                path,
+                remote_id,
+                ..
+            }) => {
+                space_id.capacity()
+                    + root_resource_id.capacity()
+                    + path.capacity()
+                    + remote_id.capacity()
+            }
+            Some(File {
+                space_id,
+                root_resource_id,
+                path,
+                remote_id,
+                etag,
+                ..
+            }) => {
+                space_id.capacity()
+                    + root_resource_id.capacity()
+                    + path.capacity()
+                    + remote_id.capacity()
+                    + etag.capacity()
+            }
+            Some(SpacesNamespace {
+                personal_space_id,
+                personal_root_resource_id,
+                ..
+            }) => personal_space_id.capacity() + personal_root_resource_id.capacity(),
+            None => 0,
+        };
+        std::mem::size_of::<Self>()
+            + scope.profile_id.capacity()
+            + scope.account_id.capacity()
+            + scope.server_origin.capacity()
+            + scope.personal_space_id.capacity()
+            + scope.personal_root_resource_id.capacity()
+            + binding_bytes
+    }
+}
+
 struct LoadedIdentityRecord {
     scope_key: String,
     scope: crate::opencloud::ProviderIdentityCatalogScope,
@@ -551,12 +729,94 @@ struct LoadedIdentityRecord {
     history_bytes: u64,
 }
 
+#[derive(Default)]
+struct IdentityCatalogInventory {
+    entries: Vec<LoadedIdentityRecord>,
+    scope_keys: Vec<String>,
+}
+
+/// Authenticated histories for one update and the totals it must respect.
+struct IdentityUpdateBase {
+    current: HashMap<[u8; 16], LoadedIdentityRecord>,
+    membership: IdentityMembership,
+}
+
+struct IdentityHistoryTask {
+    scope_index: usize,
+    name: String,
+    identity: [u8; 16],
+}
+
+struct IdentityReadBudget {
+    stopped: AtomicBool,
+    error: Mutex<Option<crate::JournalError>>,
+    records: AtomicUsize,
+    bytes: AtomicU64,
+}
+
+impl IdentityReadBudget {
+    fn new(records: usize) -> Self {
+        Self {
+            stopped: AtomicBool::new(false),
+            error: Mutex::new(None),
+            records: AtomicUsize::new(records),
+            bytes: AtomicU64::new(0),
+        }
+    }
+
+    fn fail(&self, error: crate::JournalError) -> crate::JournalError {
+        let first_error = self
+            .error
+            .lock()
+            .map(|mut first| *first.get_or_insert(error))
+            .unwrap_or(crate::JournalError::Io);
+        self.stopped.store(true, Ordering::Relaxed);
+        first_error
+    }
+}
+
 enum IdentityAppendError {
     AlreadyExists,
     Failed,
 }
 
 impl DurableProviderIdentityCatalog {
+    fn decode_identity_record(
+        &self,
+        aad: Vec<u8>,
+        sealed: &[u8],
+    ) -> Result<Arc<ProtectedIdentityRecord>, crate::JournalError> {
+        let key = (aad, Sha256::digest(sealed).into());
+        if let Some(record) = self
+            .decode_memo
+            .lock()
+            .ok()
+            .and_then(|memo| memo.records.get(&key).cloned())
+        {
+            return Ok(record);
+        }
+        let plain = Zeroizing::new(self.protector.open(&key.0, sealed)?);
+        let record = Arc::new(
+            serde_json::from_slice::<ProtectedIdentityRecord>(&plain)
+                .map_err(|_| crate::JournalError::CorruptRecord)?,
+        );
+        if self.validate_owner_scope(&record.scope).is_ok()
+            && let Ok(mut memo) = self.decode_memo.lock()
+        {
+            // Charge the retained strings and an allowance for map slots and
+            // allocation headers. Keep the warmed prefix when the memo fills.
+            let bytes = record.memo_bytes() + key.0.capacity() + 256;
+            if memo.records.len() < MAX_IDENTITY_DECODE_MEMO_ENTRIES
+                && bytes <= MAX_IDENTITY_DECODE_MEMO_BYTES - memo.bytes
+                && !memo.records.contains_key(&key)
+            {
+                memo.records.insert(key, Arc::clone(&record));
+                memo.bytes += bytes;
+            }
+        }
+        Ok(record)
+    }
+
     fn validate_owner_scope(
         &self,
         scope: &crate::opencloud::ProviderIdentityCatalogScope,
@@ -576,22 +836,32 @@ impl DurableProviderIdentityCatalog {
     }
 
     fn load_all(&self) -> Result<Vec<LoadedIdentityRecord>, crate::JournalError> {
+        Ok(self.load_inventory()?.entries)
+    }
+
+    fn load_inventory(&self) -> Result<IdentityCatalogInventory, crate::JournalError> {
+        let scan = || self.scan_inventory();
+        #[cfg(windows)]
+        let result = crate::recovery_checkpoint_timing::measure_identity_catalog_scan(scan);
+        #[cfg(not(windows))]
+        let result = scan();
+        result
+    }
+
+    fn list_layout(&self) -> Result<IdentityCatalogLayout, crate::JournalError> {
         verify_identity_directory(&self.state_directory)?;
         let directory = self.directory();
         match fs::symlink_metadata(&directory) {
-            Ok(_) => verify_identity_directory(&directory)?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Ok(metadata) => validate_identity_directory_metadata(&metadata)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(IdentityCatalogLayout::default());
+            }
             Err(_) => return Err(crate::JournalError::Io),
         }
-        let mut output = Vec::new();
-        let mut scope_count = 0usize;
-        let mut record_count = 0usize;
-        let mut total_bytes = 0u64;
+        let mut scope_keys = Vec::new();
+        let mut tasks = Vec::new();
         for entry in fs::read_dir(&directory).map_err(|_| crate::JournalError::Io)? {
-            scope_count = scope_count
-                .checked_add(1)
-                .ok_or(crate::JournalError::ScanLimit)?;
-            if scope_count > MAX_IDENTITY_SCOPES {
+            if scope_keys.len() >= MAX_IDENTITY_SCOPES {
                 return Err(crate::JournalError::ScanLimit);
             }
             let entry = entry.map_err(|_| crate::JournalError::Io)?;
@@ -604,6 +874,8 @@ impl DurableProviderIdentityCatalog {
             }
             let scope_directory = entry.path();
             verify_identity_directory(&scope_directory)?;
+            let scope_index = scope_keys.len();
+            scope_keys.push(scope_key);
             let mut bindings_in_scope = 0usize;
             for identity_entry in
                 fs::read_dir(&scope_directory).map_err(|_| crate::JournalError::Io)?
@@ -614,10 +886,8 @@ impl DurableProviderIdentityCatalog {
                 if bindings_in_scope > MAX_IDENTITY_BINDINGS_PER_SCOPE {
                     return Err(crate::JournalError::ScanLimit);
                 }
-                record_count = record_count
-                    .checked_add(1)
-                    .ok_or(crate::JournalError::ScanLimit)?;
-                if record_count > MAX_IDENTITY_CATALOG_RECORDS {
+                // Every identity directory must have at least one version.
+                if tasks.len() >= MAX_IDENTITY_CATALOG_RECORDS / 2 {
                     return Err(crate::JournalError::ScanLimit);
                 }
                 let identity_entry = identity_entry.map_err(|_| crate::JournalError::Io)?;
@@ -626,19 +896,160 @@ impl DurableProviderIdentityCatalog {
                     .into_string()
                     .map_err(|_| crate::JournalError::CorruptRecord)?;
                 let identity = parse_identity_hex(&identity_name)?;
-                let identity_directory = identity_entry.path();
-                verify_identity_directory(&identity_directory)?;
-                let loaded = self.read_identity_history(
-                    &scope_key,
+                tasks.push(IdentityHistoryTask {
+                    scope_index,
+                    name: identity_name,
                     identity,
-                    &identity_directory,
-                    &mut record_count,
-                    &mut total_bytes,
-                )?;
-                output.push(loaded);
+                });
             }
         }
-        Ok(output)
+        Ok(IdentityCatalogLayout { scope_keys, tasks })
+    }
+
+    fn scan_inventory(&self) -> Result<IdentityCatalogInventory, crate::JournalError> {
+        let directory = self.directory();
+        let IdentityCatalogLayout { scope_keys, tasks } = self.list_layout()?;
+        if scope_keys.is_empty() {
+            return Ok(IdentityCatalogInventory::default());
+        }
+        // The catalog's aggregate record limit counts both identity
+        // directories and their individual history versions.
+        let budget = IdentityReadBudget::new(tasks.len());
+        let read = |tasks: &[IdentityHistoryTask]| {
+            let mut entries = Vec::with_capacity(tasks.len());
+            let mut scope_index = None;
+            let mut scope_directory = PathBuf::new();
+            for task in tasks {
+                if budget.stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                let scope_key = &scope_keys[task.scope_index];
+                if scope_index != Some(task.scope_index) {
+                    scope_directory = directory.join(scope_key);
+                    verify_identity_directory(&scope_directory)
+                        .map_err(|error| budget.fail(error))?;
+                    scope_index = Some(task.scope_index);
+                }
+                let path = scope_directory.join(&task.name);
+                match self.read_identity_history(scope_key, task.identity, &path, &budget) {
+                    Ok(entry) => entries.push(entry),
+                    Err(error) => return Err(budget.fail(error)),
+                }
+            }
+            Ok(entries)
+        };
+        let task_count = tasks.len();
+        let readers =
+            (task_count / MIN_IDENTITIES_PER_SCAN_READER).clamp(1, MAX_IDENTITY_SCAN_READERS);
+        let entries = if readers == 1 {
+            read(&tasks)?
+        } else {
+            let chunks = std::thread::scope(|threads| {
+                let mut workers = Vec::with_capacity(readers);
+                let read = &read;
+                for chunk in tasks.chunks(task_count.div_ceil(readers)) {
+                    match std::thread::Builder::new().spawn_scoped(threads, move || read(chunk)) {
+                        Ok(worker) => workers.push(worker),
+                        Err(_) => {
+                            let error = budget.fail(crate::JournalError::Io);
+                            for worker in workers {
+                                let _ = worker.join();
+                            }
+                            return Err(error);
+                        }
+                    }
+                }
+                // Join all workers before propagating any error. Chunks are
+                // joined in discovery order, regardless of read completion.
+                let results: Vec<_> = workers
+                    .into_iter()
+                    .map(|worker| worker.join().unwrap_or(Err(crate::JournalError::Io)))
+                    .collect();
+                results.into_iter().collect::<Result<Vec<_>, _>>()
+            })?;
+            drop(tasks);
+            let mut chunks = chunks.into_iter();
+            let mut entries = chunks.next().unwrap_or_default();
+            entries.reserve_exact(task_count - entries.len());
+            for chunk in chunks {
+                entries.extend(chunk);
+            }
+            entries
+        };
+        if entries.len() != task_count {
+            return Err(crate::JournalError::Io);
+        }
+        Ok(IdentityCatalogInventory {
+            entries,
+            scope_keys,
+        })
+    }
+
+    /// Select the histories a small update needs. The live names of the whole
+    /// catalog must equal the retained membership, and each target's complete
+    /// history is then read and authenticated again. `None` requires the full
+    /// scan: nothing retained, a large batch, or any name this catalog did not
+    /// append itself.
+    fn select_for_update(
+        &self,
+        scope_key: &str,
+        identities: &std::collections::HashSet<[u8; 16]>,
+    ) -> Result<Option<IdentityUpdateBase>, crate::JournalError> {
+        if identities.len() > MAX_IDENTITY_SELECTED_UPDATES {
+            return Ok(None);
+        }
+        let mut slot = self
+            .membership
+            .lock()
+            .map_err(|_| crate::JournalError::Io)?;
+        // Taking it makes every error, refusal or race require a full scan.
+        let Some(membership) = slot.take() else {
+            return Ok(None);
+        };
+        if !membership.matches(&self.list_layout()?) {
+            return Ok(None);
+        }
+        let mut current = HashMap::new();
+        if let Some(retained) = membership.scopes.get(scope_key) {
+            let directory = self.directory().join(scope_key);
+            let budget = IdentityReadBudget::new(0);
+            for identity in identities {
+                let Some(size) = retained.get(identity) else {
+                    continue;
+                };
+                let entry = self.read_identity_history(
+                    scope_key,
+                    *identity,
+                    &directory.join(identity_hex(identity)),
+                    &budget,
+                )?;
+                // Another writer advanced this history. Recount everything.
+                if entry.generation != size.generation || entry.history_bytes != size.bytes {
+                    return Ok(None);
+                }
+                current.insert(*identity, entry);
+            }
+        }
+        Ok(Some(IdentityUpdateBase {
+            current,
+            membership,
+        }))
+    }
+
+    /// Full authenticated scan, including all history/tombstones.
+    fn scan_for_update(&self, scope_key: &str) -> Result<IdentityUpdateBase, crate::JournalError> {
+        let inventory = self.load_inventory()?;
+        let membership =
+            IdentityMembership::from_inventory(&inventory).ok_or(crate::JournalError::ScanLimit)?;
+        Ok(IdentityUpdateBase {
+            current: inventory
+                .entries
+                .into_iter()
+                .filter(|entry| entry.scope_key == scope_key)
+                .map(|entry| (entry.identity, entry))
+                .collect(),
+            membership,
+        })
     }
 
     fn read_identity_history(
@@ -646,11 +1057,14 @@ impl DurableProviderIdentityCatalog {
         expected_scope_key: &str,
         identity: [u8; 16],
         directory: &Path,
-        total_records: &mut usize,
-        total_bytes: &mut u64,
+        budget: &IdentityReadBudget,
     ) -> Result<LoadedIdentityRecord, crate::JournalError> {
+        verify_identity_directory(directory)?;
         let mut paths = Vec::new();
         for entry in fs::read_dir(directory).map_err(|_| crate::JournalError::Io)? {
+            if budget.stopped.load(Ordering::Relaxed) {
+                return Err(crate::JournalError::Io);
+            }
             if paths.len() >= MAX_IDENTITY_RECORD_VERSIONS {
                 return Err(crate::JournalError::ScanLimit);
             }
@@ -660,14 +1074,6 @@ impl DurableProviderIdentityCatalog {
                 .into_string()
                 .map_err(|_| crate::JournalError::CorruptRecord)?;
             let generation = parse_identity_generation(&name)?;
-            let metadata =
-                fs::symlink_metadata(entry.path()).map_err(|_| crate::JournalError::Io)?;
-            if !metadata.is_file()
-                || metadata.file_type().is_symlink()
-                || has_reparse_attribute(&metadata)
-            {
-                return Err(crate::JournalError::CorruptRecord);
-            }
             paths.push((generation, entry.path()));
         }
         if paths.is_empty() {
@@ -680,28 +1086,39 @@ impl DurableProviderIdentityCatalog {
         let mut removed = false;
         let mut history_bytes = 0u64;
         for (generation, path) in paths {
-            *total_records = total_records
-                .checked_add(1)
-                .ok_or(crate::JournalError::ScanLimit)?;
-            if *total_records > MAX_IDENTITY_CATALOG_RECORDS || generation != expected_generation {
+            if budget.stopped.load(Ordering::Relaxed) {
+                return Err(crate::JournalError::Io);
+            }
+            if generation != expected_generation {
                 return Err(crate::JournalError::ScanLimit);
             }
+            budget
+                .records
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                    count
+                        .checked_add(1)
+                        .filter(|next| *next <= MAX_IDENTITY_CATALOG_RECORDS)
+                })
+                .map_err(|_| crate::JournalError::ScanLimit)?;
+            // The bounded read validates both the path and the opened handle.
             let sealed = read_private_catalog_file_bounded(&path, MAX_IDENTITY_RECORD_BYTES)?;
             let sealed_len =
                 u64::try_from(sealed.len()).map_err(|_| crate::JournalError::ScanLimit)?;
-            *total_bytes = total_bytes
-                .checked_add(sealed_len)
-                .ok_or(crate::JournalError::ScanLimit)?;
+            budget
+                .bytes
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                    count
+                        .checked_add(sealed_len)
+                        .filter(|next| *next <= MAX_IDENTITY_CATALOG_BYTES)
+                })
+                .map_err(|_| crate::JournalError::ScanLimit)?;
             history_bytes = history_bytes
                 .checked_add(sealed_len)
                 .ok_or(crate::JournalError::ScanLimit)?;
-            if *total_bytes > MAX_IDENTITY_CATALOG_BYTES {
-                return Err(crate::JournalError::ScanLimit);
-            }
             let aad = identity_record_aad(expected_scope_key, identity, generation);
-            let plain = Zeroizing::new(self.protector.open(&aad, &sealed)?);
-            let record: ProtectedIdentityRecord =
-                serde_json::from_slice(&plain).map_err(|_| crate::JournalError::CorruptRecord)?;
+            // Reuse only the decode. Every scan reads, charges and validates
+            // the live file and its ordered history, including memo hits.
+            let record = self.decode_identity_record(aad, &sealed)?;
             if record.schema_version != 1
                 || record.identity != identity
                 || record.generation != generation
@@ -1065,7 +1482,13 @@ fn ensure_identity_directory(
 
 fn verify_identity_directory(path: &Path) -> Result<(), crate::JournalError> {
     let metadata = fs::symlink_metadata(path).map_err(|_| crate::JournalError::Io)?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() || has_reparse_attribute(&metadata) {
+    validate_identity_directory_metadata(&metadata)
+}
+
+fn validate_identity_directory_metadata(
+    metadata: &fs::Metadata,
+) -> Result<(), crate::JournalError> {
+    if !metadata.is_dir() || metadata.file_type().is_symlink() || has_reparse_attribute(metadata) {
         return Err(crate::JournalError::CorruptRecord);
     }
     Ok(())
@@ -1092,6 +1515,28 @@ impl EditRecoveryProvider for DurableEditRecoveryProvider {
             return Err(BackendError::Unavailable);
         }
         let catalog = self.catalog();
+        // Packed (format-3) state: bind this provider/root's complete decoded
+        // history ONCE here, at connect, outside any per-create deadline, so
+        // later fresh-create queries refold only the committed delta.
+        #[cfg(windows)]
+        if let Some(streamed) = self.streamed.as_ref()
+            && let Some(owner) = crate::streamed_store::packed_runtime_directory::installed_for(
+                streamed.state.identity(),
+            )
+        {
+            let _ = owner.prewarm_history(&self.scope, self.root_identity);
+            // Owner decision "Auto-close unsent": close retained directory
+            // intents that provably never left this machine (strict proof,
+            // witnessed event); everything else stays exactly as it is.
+            for scope in owner.unsent_directory_scopes(&self.scope, self.root_identity) {
+                let _ = crate::streamed_store::namespace_store::close_unsent_directory_intents(
+                    Arc::clone(&streamed.state),
+                    scope,
+                    Arc::clone(&self.protector),
+                    streamed.policy,
+                );
+            }
+        }
         // Guard retained/unknown namespace evidence even when this startup
         // did not opt into namespace writers. Explicitly admitted Pending
         // history remains connectable for recovery; it is never healthy zero.
@@ -1102,10 +1547,14 @@ impl EditRecoveryProvider for DurableEditRecoveryProvider {
             &catalog,
             &self.scope,
             self.root_identity,
-        )?;
+        )
+        .inspect_err(|error| prepare_failure("prepare_namespace_summary", format!("{error:?}")))?;
         let pending = catalog
             .preflight_pending(&self.scope, self.root_identity)
-            .map_err(|_| BackendError::Unavailable)?;
+            .map_err(|error| {
+                prepare_failure("prepare_legacy_pending", format!("{error:?}"));
+                BackendError::Unavailable
+            })?;
         #[cfg(windows)]
         let pending = {
             let metadata = streamed_unresolved_metadata(
@@ -1114,7 +1563,10 @@ impl EditRecoveryProvider for DurableEditRecoveryProvider {
                 &self.scope,
                 self.root_identity,
             )
-            .map_err(|_| BackendError::Unavailable)?;
+            .map_err(|error| {
+                prepare_failure("prepare_streamed_pending", format!("{error:?}"));
+                BackendError::Unavailable
+            })?;
             let mut pending = pending;
             for item in metadata {
                 insert_pending(&mut pending, &item);
@@ -1312,6 +1764,40 @@ struct DurablePreparedEditRecovery {
     namespace_rename: Option<namespace_storage::NamespaceRenameStoreContext>,
 }
 
+#[cfg(windows)]
+impl DurablePreparedEditRecovery {
+    fn inspect_existing_file_creates<T>(
+        &self,
+        scope: &EditJournalScope,
+        authorization: crate::namespace_intent::CapturedAuthorization,
+        read: impl FnOnce(
+            Arc<crate::streamed_store::namespace_file_store::FileCreateStore>,
+            &crate::streamed_store::sqlite_recovery_runtime::SqliteRecoveryInspection<'_>,
+        ) -> Result<T, crate::streamed_store::StoreError>,
+    ) -> Result<Option<T>, BackendError> {
+        use crate::streamed_store::{
+            namespace_file_store::FileCreateStore, sqlite_recovery_runtime,
+        };
+
+        let context = self
+            .namespace_rename
+            .as_ref()
+            .ok_or(BackendError::Unavailable)?;
+        let owner = sqlite_recovery_runtime::installed_for(context.state.identity())
+            .ok_or(BackendError::Unavailable)?;
+        let Some(existing) = self.existing_file_rename_store(scope, authorization)? else {
+            return Ok(None);
+        };
+        let store = FileCreateStore::new(existing.snapshot_store().clone())
+            .map_err(|_| BackendError::Unavailable)?;
+        owner
+            .inspect(&context.state, |inspection| read(store, inspection))
+            .and_then(|result| result)
+            .map(Some)
+            .map_err(|_| BackendError::Unavailable)
+    }
+}
+
 // None is sticky: a collision or exhausted allowance cannot become a healthy
 // zero merely because a later completion removes one tuple.
 fn insert_pending(
@@ -1359,11 +1845,48 @@ fn streamed_unresolved_metadata(
     let Some(context) = context else {
         return Ok(Vec::new());
     };
+    if let Some(owner) =
+        crate::streamed_store::sqlite_recovery_runtime::installed_for(context.state.identity())
+    {
+        return owner
+            .inspect(&context.state, |inspection| {
+                streamed_unresolved_metadata_at_root(
+                    context,
+                    protector,
+                    scope,
+                    root,
+                    Some(inspection),
+                )
+            })
+            .map_err(crate::edit_journal::admission_error)?;
+    }
+    streamed_unresolved_metadata_at_root(context, protector, scope, root, None)
+}
+
+#[cfg(windows)]
+fn streamed_unresolved_metadata_at_root(
+    context: &StreamedRecoveryContext,
+    protector: &Arc<dyn EditRecordProtector>,
+    scope: &ProviderScope,
+    root: ConfiguredRootIdentity,
+    inspection: Option<
+        &crate::streamed_store::sqlite_recovery_runtime::SqliteRecoveryInspection<'_>,
+    >,
+) -> Result<Vec<LocalEditMetadata>, crate::JournalError> {
+    // ONE complete pass over every retained snapshot record and join of this
+    // provider: its allowance is bounded by what the policy lets the store
+    // retain (state bytes, 4 x row limit), never a fixed per-scan slice that
+    // a store admitted under quota can outgrow.
     let mut scan_policy = context.policy;
-    scan_policy.max_entries = scan_policy.max_entries.min(20_000);
-    scan_policy.max_metadata_bytes_per_scan = scan_policy
-        .max_metadata_bytes_per_scan
-        .min(64 * 1024 * 1024);
+    scan_policy.max_entries = scan_policy
+        .max_entries
+        .saturating_mul(4)
+        .min(crate::streamed_store::HISTORY_SCAN_ENTRIES_CEILING);
+    scan_policy.max_metadata_bytes_per_scan = scan_policy.max_metadata_bytes_per_scan.max(
+        scan_policy
+            .max_state_bytes
+            .min(crate::streamed_store::HISTORY_SCAN_BYTES_CEILING),
+    );
     let mut budget = crate::streamed_store::DiscoveryBudget::new(scan_policy);
     let mut scopes = crate::streamed_store::SnapshotStore::discover_state_scopes_bounded(
         Arc::clone(&context.state),
@@ -1394,28 +1917,71 @@ fn streamed_unresolved_metadata(
     let mut output = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut scanned_records = 0usize;
+    let mut inspected_joins = None;
     for selected in scopes
         .into_iter()
         .filter(|item| scope_matches_provider(item, scope, root))
     {
+        // Read-only discovery store: its per-call ceiling is the same
+        // complete-pass allowance, not the fixed per-scan policy.
         let store = crate::streamed_store::SnapshotStore::open_existing_admitted(
             Arc::clone(&context.state),
             selected,
             Arc::clone(protector),
-            context.policy,
+            scan_policy,
         )
         .map_err(crate::edit_journal::admission_error)?;
-        let records = store
-            .discover_records_bounded(&mut budget)
+        let discovered = store
+            .discover_recovery_records_bounded(&mut budget)
             .map_err(crate::edit_journal::admission_error)?;
+        let records = discovered.complete;
+        for binding in discovered.held {
+            scanned_records = scanned_records
+                .checked_add(1)
+                .ok_or(crate::JournalError::ScanLimit)?;
+            if scanned_records > raiun_core::windows_recovery_policy::MAX_STATE_ENTRIES_LIMIT
+                || !seen.insert((binding.record_id.clone(), binding.generation))
+            {
+                return Err(crate::JournalError::ScanLimit);
+            }
+            // A reservation proves the intended target, not any saved digest,
+            // verified remote baseline or replayable body.
+            output.push(LocalEditMetadata {
+                record_id: binding.record_id,
+                generation: binding.generation,
+                scope: binding.scope,
+                local_file: binding.local_file,
+                relative_path: binding.relative_path,
+                remote: None,
+                content_len: binding.content_len,
+                content_sha256: String::new(),
+                state: crate::LocalEditState::Uncertain,
+            });
+        }
         // A snapshot ACK alone cannot close its namespace commit gap. Read the
         // joins on every scan, sharing the same allowance as record discovery.
         // These are authenticated metadata/reference reads, never body reads
         // or permission to replay the original create.
-        let joins =
-            crate::streamed_store::namespace_file_store::FileCreateStore::new(store.clone())
-                .and_then(|store| store.discover_existing_locked_bounded(&mut budget))
-                .map_err(crate::edit_journal::admission_error)?;
+        use crate::streamed_store::namespace_file_store::FileCreateStore;
+        let joins = (|| {
+            if let Some(inspection) = inspection {
+                let groups = match &mut inspected_joins {
+                    Some(groups) => groups,
+                    slot @ None => slot.insert(
+                        FileCreateStore::new(Arc::clone(&store))?
+                            .discover_existing_with_sqlite_inspection_bounded(
+                                &mut budget,
+                                inspection,
+                            )?,
+                    ),
+                };
+                groups.take_scope(&store)
+            } else {
+                FileCreateStore::new(Arc::clone(&store))?
+                    .discover_existing_locked_bounded(&mut budget)
+            }
+        })()
+        .map_err(crate::edit_journal::admission_error)?;
         let mut records_by_key = std::collections::HashMap::new();
         for record in &records {
             let key = (record.key.record_id().to_owned(), record.key.generation());
@@ -1451,7 +2017,9 @@ fn streamed_unresolved_metadata(
             scanned_records = scanned_records
                 .checked_add(1)
                 .ok_or(crate::JournalError::ScanLimit)?;
-            if scanned_records > 2000
+            // Every record holds retained rows: the write path's row limit
+            // bounds them (a fixed 2,000 refused connect after ~2,000 files).
+            if scanned_records > raiun_core::windows_recovery_policy::MAX_STATE_ENTRIES_LIMIT
                 || !seen.insert((record.key.record_id().to_owned(), record.key.generation()))
             {
                 return Err(crate::JournalError::ScanLimit);
@@ -1729,6 +2297,46 @@ impl PreparedEditRecovery for DurablePreparedEditRecovery {
         BackendError,
     > {
         namespace_storage::prepared_existing_store(self, scope, authorization)
+    }
+
+    #[cfg(windows)]
+    fn list_verified_original_creates(
+        &self,
+        scope: &EditJournalScope,
+        authorization: crate::namespace_intent::CapturedAuthorization,
+        case_folder: &str,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<
+        Vec<crate::streamed_store::namespace_file_store::VerifiedOriginalCreate>,
+        BackendError,
+    > {
+        self.inspect_existing_file_creates(scope, authorization, |store, inspection| {
+            store.inspect_verified_originals(inspection, case_folder, stopped)
+        })
+        .map(Option::unwrap_or_default)
+    }
+
+    #[cfg(windows)]
+    fn select_verified_original_create(
+        &self,
+        scope: &EditJournalScope,
+        authorization: crate::namespace_intent::CapturedAuthorization,
+        record_id: &str,
+        generation: u64,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<
+        (
+            Arc<crate::streamed_store::namespace_file_store::FileCreateStore>,
+            crate::streamed_store::namespace_file_store::StoredFileJoin,
+        ),
+        BackendError,
+    > {
+        self.inspect_existing_file_creates(scope, authorization, |store, inspection| {
+            let join =
+                store.inspect_verified_original(inspection, record_id, generation, stopped)?;
+            Ok((store, join))
+        })?
+        .ok_or(BackendError::Unavailable)
     }
 
     #[cfg(windows)]
@@ -3372,6 +3980,7 @@ mod tests {
         catalog
             .upsert(&exact_scope, &identity_binding("etag-a", 5))
             .unwrap();
+        assert_eq!(catalog.load(&exact_scope).unwrap().len(), 1);
 
         let other_account_client =
             OpenCloudClient::new("https://example.test", "fixture".into()).unwrap();
@@ -3428,6 +4037,159 @@ mod tests {
         assert!(provider.identity_catalog().load(&catalog_scope).is_err());
     }
 
+    fn numbered_binding(index: u8, etag: &str) -> crate::opencloud::ProviderIdentityBinding {
+        crate::opencloud::ProviderIdentityBinding::File {
+            identity: [index; 16],
+            space_id: "personal".into(),
+            root_resource_id: "root-1".into(),
+            path: format!("/file-{index}.bin"),
+            remote_id: format!("remote-{index}"),
+            etag: etag.into(),
+            size: 5,
+        }
+    }
+
+    #[test]
+    fn small_identity_update_reads_only_its_own_history_until_membership_changes() {
+        let temp = private_tempdir();
+        let (provider_scope, root) = fixture();
+        let scope = identity_catalog_scope(&provider_scope, root);
+        let provider = DurableEditRecoveryProvider::new(
+            temp.path().to_path_buf(),
+            provider_scope,
+            root,
+            TestProtector,
+        );
+        let catalog = provider.identity_catalog();
+        catalog.upsert(&scope, &numbered_binding(1, "a")).unwrap();
+        catalog.upsert(&scope, &numbered_binding(2, "a")).unwrap();
+        let scope_directory = temp
+            .path()
+            .join(IDENTITY_CATALOG_DIRECTORY)
+            .join(identity_scope_key(&scope).unwrap());
+        let history = |index: u8| scope_directory.join(identity_hex(&[index; 16]));
+        let version = |generation: u64| format!("{generation:020}{IDENTITY_RECORD_SUFFIX}");
+        // Damage an unrelated history without changing any catalog name. A
+        // small update does not read it, while a complete load still refuses.
+        let unrelated = history(1).join(version(1));
+        let original = fs::read(&unrelated).unwrap();
+        fs::write(&unrelated, b"damaged").unwrap();
+        catalog.upsert(&scope, &numbered_binding(3, "a")).unwrap();
+        catalog.upsert(&scope, &numbered_binding(3, "b")).unwrap();
+        assert!(history(3).join(version(2)).exists());
+        assert!(catalog.load(&scope).is_err());
+        // The damaged history itself can never be extended, and that refusal
+        // also discards the retained membership.
+        assert!(catalog.upsert(&scope, &numbered_binding(1, "b")).is_err());
+        assert!(catalog.upsert(&scope, &numbered_binding(4, "a")).is_err());
+        assert!(!history(4).exists());
+        fs::write(&unrelated, original).unwrap();
+        catalog.upsert(&scope, &numbered_binding(4, "a")).unwrap();
+        // Any unexpected name requires the complete authenticated scan.
+        fs::create_dir(history(9)).unwrap();
+        assert!(catalog.upsert(&scope, &numbered_binding(5, "a")).is_err());
+        assert!(!history(5).exists());
+        fs::remove_dir(history(9)).unwrap();
+        catalog.upsert(&scope, &numbered_binding(5, "a")).unwrap();
+        assert_eq!(catalog.load(&scope).unwrap().len(), 5);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "explicit local identity-update measurement on synthetic temporary state"]
+    fn measure_identity_update_against_a_large_catalog() {
+        let identities: u32 = std::env::var("RAIUN_BENCH_IDENTITIES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1_000);
+        // Never under the installed app's own state root.
+        let temp = tempfile::tempdir().unwrap();
+        let parent = raiun_control_windows::PinnedDirectory::open(temp.path()).unwrap();
+        let state = raiun_control_windows::PrivateDirectory::create_or_open_under(
+            &parent,
+            std::ffi::OsStr::new("state"),
+        )
+        .unwrap();
+        let state_directory = state.path().to_path_buf();
+        let protector =
+            DpapiEditRecordProtector::from_existing_private_directory(Arc::new(state)).unwrap();
+        let (provider_scope, root) = fixture();
+        let scope = identity_catalog_scope(&provider_scope, root);
+        let provider =
+            DurableEditRecoveryProvider::new(state_directory, provider_scope, root, protector);
+        let binding = |index: u32| {
+            let mut identity = [1; 16];
+            identity[..4].copy_from_slice(&index.to_le_bytes());
+            crate::opencloud::ProviderIdentityBinding::File {
+                identity,
+                space_id: "personal".into(),
+                root_resource_id: "root-1".into(),
+                path: format!("/folder/file-{index}.bin"),
+                remote_id: format!("remote-{index}"),
+                etag: "\"v1\"".into(),
+                size: 5,
+            }
+        };
+        let catalog = provider.identity_catalog();
+        let all: Vec<_> = (0..identities).map(binding).collect();
+        let start = std::time::Instant::now();
+        for batch in all.chunks(crate::MAX_DIRECTORY_CHILDREN) {
+            catalog.upsert_many(&scope, batch, &|| Ok(())).unwrap();
+        }
+        println!("  seeding         {:>8.1} s", start.elapsed().as_secs_f64());
+        let start = std::time::Instant::now();
+        for _ in 0..5 {
+            assert_eq!(catalog.load(&scope).unwrap().len(), all.len());
+        }
+        println!(
+            "  complete scan   {:>8.1} ms",
+            start.elapsed().as_secs_f64() * 200.0
+        );
+        let start = std::time::Instant::now();
+        for index in 0..20 {
+            catalog
+                .upsert(&scope, &binding(identities + index))
+                .unwrap();
+        }
+        println!(
+            "  one new file    {:>8.1} ms",
+            start.elapsed().as_secs_f64() * 50.0
+        );
+        assert_eq!(catalog.load(&scope).unwrap().len(), all.len() + 20);
+    }
+
+    #[test]
+    fn small_identity_update_observes_another_writers_history_and_tombstone() {
+        let temp = private_tempdir();
+        let (provider_scope, root) = fixture();
+        let scope = identity_catalog_scope(&provider_scope, root);
+        let open = || {
+            DurableEditRecoveryProvider::new(
+                temp.path().to_path_buf(),
+                provider_scope.clone(),
+                root,
+                TestProtector,
+            )
+            .identity_catalog()
+        };
+        let (first, second) = (open(), open());
+        first.upsert(&scope, &numbered_binding(1, "a")).unwrap();
+        first.upsert(&scope, &numbered_binding(2, "a")).unwrap();
+        // Same names, newer generations, written by a separate catalog.
+        second.upsert(&scope, &numbered_binding(1, "b")).unwrap();
+        first.upsert(&scope, &numbered_binding(1, "c")).unwrap();
+        assert!(
+            first
+                .load(&scope)
+                .unwrap()
+                .contains(&numbered_binding(1, "c"))
+        );
+        let removed = numbered_binding(2, "a").identity();
+        second.remove(&scope, removed).unwrap();
+        assert!(first.upsert(&scope, &numbered_binding(2, "b")).is_err());
+        assert_eq!(first.load(&scope).unwrap(), [numbered_binding(1, "c")]);
+    }
+
     #[test]
     fn catalog_byte_budget_rejects_append_before_creating_empty_identity_directories() {
         let temp = private_tempdir();
@@ -3442,6 +4204,8 @@ mod tests {
             owner_account_id: provider_scope.account_id().to_owned(),
             owner_server_origin: provider_scope.server_origin().to_owned(),
             owner_root_identity: root,
+            decode_memo: Mutex::default(),
+            membership: Mutex::default(),
         };
         let record = ProtectedIdentityRecord {
             schema_version: 1,
@@ -3724,13 +4488,23 @@ mod tests {
     fn recovered_verified_proof_rechecks_remote_without_reupload_and_never_acknowledges_from_outcome()
      {
         let temp = private_tempdir();
+        // Windows checks the state directory ACL before examining a recovered
+        // receipt, including when the test uses an in-memory protector.
+        #[cfg(windows)]
+        let state = {
+            let parent = raiun_control_windows::PinnedDirectory::open(temp.path()).unwrap();
+            raiun_control_windows::PrivateDirectory::create_or_open_under(
+                &parent,
+                std::ffi::OsStr::new("state"),
+            )
+            .unwrap()
+            .path()
+            .to_path_buf()
+        };
+        #[cfg(not(windows))]
+        let state = temp.path().to_path_buf();
         let (scope, root) = fixture();
-        let provider = DurableEditRecoveryProvider::new(
-            temp.path().into(),
-            scope.clone(),
-            root,
-            TestProtector,
-        );
+        let provider = DurableEditRecoveryProvider::new(state, scope.clone(), root, TestProtector);
         let prepared = provider.prepare(&scope, root).unwrap();
         assert_eq!(prepared.cached_ordinary_pending_count(), Some(0));
         let receipt = append_receipt(prepared.as_ref(), b"first");
@@ -4672,3 +5446,11 @@ mod content_health_tests;
 #[cfg(all(test, windows))]
 #[path = "recovery_legacy_auth_tests.rs"]
 mod legacy_auth_tests;
+
+/// Fixed-label connect-preparation failure (label + error variant only).
+fn prepare_failure(label: &'static str, kind: String) {
+    #[cfg(windows)]
+    crate::recovery_pack_runtime::prepare_failure(label, kind);
+    #[cfg(not(windows))]
+    let _ = (label, kind);
+}

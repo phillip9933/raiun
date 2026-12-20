@@ -127,6 +127,40 @@ fn namespace_history_query(
         };
         (state, policy)
     };
+    #[cfg(windows)]
+    if !diagnostics
+        && let Some(owner) =
+            crate::streamed_store::sqlite_recovery_runtime::installed_for(state.identity())
+    {
+        return crate::streamed_store::SnapshotStore::sqlite_namespace_summary(
+            &state,
+            &owner,
+            provider,
+            physical_root,
+        )
+        .map_err(DiagnosticError::Store);
+    }
+    // Packed (format-3) state: the connect-time prewarm already decoded this
+    // exact provider/root history with the original decoders, bound to the
+    // current witnessed head. Reuse its summary instead of a second complete
+    // pass. Explicit support diagnostics keep the full pending-phase reader.
+    #[cfg(windows)]
+    if !diagnostics
+        && let Some(owner) =
+            crate::streamed_store::packed_runtime_directory::installed_for(state.identity())
+    {
+        if let Some(summary) = owner.bound_namespace_summary(provider, physical_root) {
+            return Ok(summary);
+        }
+        // Unbound (e.g. a refold was impossible): rebuild the bound history
+        // with its own retained-history allowance instead of a complete
+        // walk under the fixed per-scan policy, which refuses once history
+        // outgrows it. Same original decoders, same non-holding view.
+        let _ = owner.prewarm_history(provider, physical_root);
+        if let Some(summary) = owner.bound_namespace_summary(provider, physical_root) {
+            return Ok(summary);
+        }
+    }
     let inspect = if diagnostics {
         crate::streamed_store::SnapshotStore::namespace_history_diagnostic_existing
     } else {

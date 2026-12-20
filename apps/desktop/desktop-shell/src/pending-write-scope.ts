@@ -116,6 +116,9 @@ export function pendingWritePresentation(item: PendingOfflineWrite): { label: st
       conflict: { label: 'Stopped · needs review', help: 'This upload is stopped and will not retry automatically. Compare the cloud copy or save a separate backup. Cancelling cannot undo a file that may already have reached the cloud; the saved copy remains protected.' }
     };
     const status = presentation[item.create_state];
+    if (item.create_state === 'claimed' && item.local_handoff_acknowledged === false) {
+      return { ...status, help: status.help + ' Local acceptance has not been confirmed.' };
+    }
     return status;
   }
   return item.state === 'conflict'

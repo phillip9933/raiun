@@ -207,6 +207,17 @@ enum Command {
     },
     /// Read a bounded secret-bearing control request from stdin, never argv.
     RequestStdin,
+    /// Compare a separate SQLite recovery database to the original packed store.
+    RecoverySqlitePrecheck {
+        /// Verify the existing side copy without importing again.
+        #[arg(long)]
+        verify_existing: bool,
+    },
+    /// Select a verified side database while the Desktop broker is stopped.
+    RecoverySqliteActivate,
+    /// Initialize SQLite after an offline removal of the recovery-only state.
+    #[command(hide = true)]
+    RecoverySqliteBootstrapEmpty,
 }
 
 trait SessionStore: Send + Sync {
@@ -702,6 +713,21 @@ struct PendingNativeVaultCleanup {
 
 type PendingVaultCleanupTicket = windows_vault_cleanup_holds::PendingCleanupTicket;
 
+enum VerifiedCreateSelection {
+    List {
+        case_folder: String,
+    },
+    Finish {
+        record_id: String,
+        record_generation: u64,
+    },
+}
+
+enum VerifiedCreateResult {
+    Listed(Vec<raiun_cloudfiles_windows::VerifiedOriginalCreate>),
+    Completed,
+}
+
 enum ProviderCommand {
     DisconnectCachedForReconnect {
         binding: ActiveProviderBinding,
@@ -904,6 +930,13 @@ enum ProviderCommand {
             Result<raiun_cloudfiles_windows::FileCreateContinuationOutcome, String>,
         >,
     },
+    VerifiedFileCreate {
+        agent_generation: u64,
+        scope: raiun_cloudfiles_windows::EditJournalScope,
+        selection: VerifiedCreateSelection,
+        deadline: Instant,
+        response: std::sync::mpsc::SyncSender<Result<VerifiedCreateResult, String>>,
+    },
     DispatchRecoveryAndComplete {
         agent_generation: u64,
         recovery: Arc<dyn raiun_cloudfiles_windows::PreparedEditRecovery>,
@@ -1031,6 +1064,9 @@ impl ProviderManager {
         let worker = thread::Builder::new()
             .name("raiun-windows-cloud-files".into())
             .spawn(move || {
+                // The serialized owner is the copy's critical path: keep it at
+                // full execution speed on hybrid processors (scheduling only).
+                let _ = raiun_cloudfiles_windows::favor_owner_thread();
                 let mut connection: Option<raiun_cloudfiles_windows::ConfiguredRootConnection> =
                     None;
                 let mut backend: Option<Arc<raiun_cloudfiles_windows::OpenCloudPlaceholderBackend>> =
@@ -1048,13 +1084,94 @@ impl ProviderManager {
                 let mut create_workers:Option<windows_file_create_producer::Workers>=None;
                 let mut namespace_dispatcher:Option<windows_namespace_dispatcher::Dispatcher>=None;
                 let mut pending_command = None;
+                let mut recent_immediate_create_completions: Vec<(u64, u64, u64)> = Vec::new();
+                // Scheduling only: the last dispatcher tick changed observable
+                // owner state (a lane phase, cursor, wave, flight or reply), so
+                // the next step is likely runnable now. Bounded streak; every
+                // original gate, currentness and deadline check still runs.
+                let mut owner_progressed = false;
+                let mut progress_streak = 0u32;
                 loop {
-                    let command = match pending_command.take().map_or_else(
-                        || receiver.recv_timeout(Duration::from_millis(250)), Ok,
-                    ) {
-                        Ok(command) => Some(command),
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    // One owner step: recovery-store lease checks run at the
+                    // step's first access and before every write commit.
+                    let _owner_step = raiun_cloudfiles_windows::OwnerStepScope::enter();
+                    let command = if let Some(command) = pending_command.take() {
+                        Some(command)
+                    } else {
+                        // Queued commands keep priority. SDK replies use a
+                        // separate channel and cannot wake recv_timeout; avoid
+                        // that idle delay once per eligible original flight.
+                        match receiver.try_recv() {
+                            Ok(command) => Some(command),
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                let immediate = match (
+                                    namespace_dispatcher.as_ref(), connection.as_ref(),
+                                    backend.as_ref(), active_binding.as_ref(),
+                                    create_workers.as_mut(),
+                                ) {
+                                    (Some(dispatcher), Some(active), Some(backend), Some(binding), Some(workers))
+                                        if binding.generation == worker_generation.load(Ordering::Acquire)
+                                            && (!worker_initial_save_activation.load(Ordering::Acquire)
+                                                || matches!(active.has_pending_initial_edit(), Ok(false))) =>
+                                    {
+                                        let observed = recent_immediate_create_completions.iter()
+                                            .filter(|(generation, _, _)| *generation == binding.generation)
+                                            .map(|(_, candidate, id)| (*candidate, *id))
+                                            .collect::<Vec<_>>();
+                                        dispatcher.completed_create_for_idle_wait(
+                                            active, backend, binding.identity, workers, &observed,
+                                        ).map(|(candidate, id)| (binding.generation, candidate, id))
+                                    }
+                                    _ => None,
+                                };
+                                if let Some(completion) = immediate {
+                                    // A blocked completion cannot spin the owner:
+                                    // the same key retains the normal bounded wait.
+                                    if recent_immediate_create_completions.len() == windows_create_executor::WORKERS {
+                                        recent_immediate_create_completions.remove(0);
+                                    }
+                                    recent_immediate_create_completions.push(completion);
+                                    None
+                                } else if std::mem::take(&mut owner_progressed) && progress_streak < 256 {
+                                    // Drive the next immediately runnable step
+                                    // now instead of after a 250 ms idle tick.
+                                    progress_streak += 1;
+                                    None
+                                } else {
+                                    progress_streak = 0;
+                                    // While file work or SDK flights are live, a
+                                    // short slice bounds reply/step latency (SDK
+                                    // replies cannot wake this channel); idle
+                                    // keeps the original 250 ms tick.
+                                    let busy = namespace_dispatcher.as_ref().is_some_and(
+                                        windows_namespace_dispatcher::Dispatcher::has_file_work,
+                                    ) || create_workers.as_ref().is_some_and(|workers| {
+                                        workers.activity_snapshot().outstanding != 0
+                                    });
+                                    let slice = if busy { 10 } else { 250 };
+                                    // Never keep a recovery quota hold while waiting.
+                                    raiun_cloudfiles_windows::release_step_quota();
+                                    // During an active flight, wake at the first new
+                                    // completion. Recheck commands before doing any
+                                    // work, even when a result arrived immediately.
+                                    let timeout = Duration::from_millis(slice);
+                                    if busy && create_workers.as_mut().is_some_and(|w| w.wait_for_new_reply(timeout)) {
+                                        match receiver.try_recv() {
+                                            Ok(command) => Some(command),
+                                            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                                            Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                                        }
+                                    } else {
+                                        match receiver.recv_timeout(timeout) {
+                                            Ok(command) => Some(command),
+                                            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                                            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     };
                     // Sweep on every command and the existing bounded idle tick.
                     cleanup_holds.sweep(Instant::now());
@@ -1775,7 +1892,19 @@ impl ProviderManager {
                                         composite_root_identity,
                                         recovery,
                                     )
-                                    .map_err(|_| "Durable recovery checks failed; the Windows drive was not connected".to_owned())?;
+                                    .map_err(|_| match raiun_cloudfiles_windows::last_prepare_failure() {
+                                        Some(stage) => format!("Durable recovery checks failed; the Windows drive was not connected (prepare: {stage})"),
+                                        None => "Durable recovery checks failed; the Windows drive was not connected".to_owned(),
+                                    })?;
+                                    // The multi-minute recovery prepare can span a session
+                                    // refresh that retires this generation (and its
+                                    // credentials/backend). Never bind native callbacks to
+                                    // a retired authorization: stop here with the account-
+                                    // changed outcome; the refresh worker's own connect
+                                    // re-runs for the CURRENT generation.
+                                    if worker_generation.load(Ordering::Acquire) != generation {
+                                        return Err("The account changed while the Windows drive was preparing; it reconnects with the current sign-in".into());
+                                    }
                                     let prepared = if let Some(history) = custody.as_ref() {
                                         raiun_cloudfiles_windows::attach_vault_published_history(
                                             prepared, Arc::clone(history) as Arc<dyn raiun_cloudfiles_windows::vault_custody::VaultPublishedHistorySource>,
@@ -1796,7 +1925,22 @@ impl ProviderManager {
                                         )
                                     };
                                     connected.map(|active| (active, custody, composite_root_identity))
-                                        .map_err(|_| "Could not connect the Windows Cloud Files drive".to_owned())
+                                        .map_err(|error| {
+                                            // Non-secret diagnostic: native error VARIANT
+                                            // name only (payload stripped) plus any cached
+                                            // packed history refusal variant.
+                                            let debug = format!("{error:?}");
+                                            let variant = debug
+                                                .split(['(', ' ', '{'])
+                                                .next()
+                                                .unwrap_or("Unknown")
+                                                .to_owned();
+                                            let packed = raiun_cloudfiles_windows::installed_packed_recovery()
+                                                .and_then(|handle| handle.history_refusal())
+                                                .map(|refusal| format!("; packed history: {refusal:?}"))
+                                                .unwrap_or_default();
+                                            format!("Could not connect the Windows Cloud Files drive (connect: {variant}{packed})")
+                                        })
                                 });
                                 match lease {
                                     Ok((mut active, custody, composite))
@@ -2003,6 +2147,58 @@ impl ProviderManager {
                                     return Err("The account changed during file continuation".to_owned());
                                 }
                                 Ok(outcome)
+                            })();
+                            let _ = response.send(result);
+                        }
+                        ProviderCommand::VerifiedFileCreate {
+                            agent_generation, scope, selection, deadline, response,
+                        } => {
+                            let result = (|| {
+                                let connection = connection.as_ref().ok_or("Connect the original Windows drive before completing this file")?;
+                                let backend = backend.as_ref().ok_or("The connected account is unavailable")?;
+                                let binding = active_binding.as_ref()
+                                    .filter(|binding| binding.generation == agent_generation)
+                                    .ok_or("The connected Windows drive changed")?;
+                                if worker_generation.load(Ordering::Acquire) != agent_generation
+                                    || backend.is_revoked()
+                                    || scope.root_volume_serial != binding.identity.volume_serial
+                                    || scope.root_file_index != binding.identity.file_index
+                                    || Instant::now() >= deadline
+                                {
+                                    return Err("The selected file cannot be completed in the current recovery context".to_owned());
+                                }
+                                let generation_check = Arc::clone(&worker_generation);
+                                let backend_check = Arc::downgrade(backend);
+                                let auth = raiun_cloudfiles_windows::namespace_intent::CapturedAuthorization {
+                                    agent_generation, token_generation: backend.scope().token_generation(),
+                                };
+                                let current: Arc<dyn Fn(raiun_cloudfiles_windows::namespace_intent::CapturedAuthorization) -> bool + Send + Sync> =
+                                    Arc::new(move |expected| {
+                                        expected == auth
+                                            && Instant::now() < deadline
+                                            && generation_check.load(Ordering::Acquire) == expected.agent_generation
+                                            && backend_check.upgrade().is_some_and(|active| {
+                                                !active.is_revoked() && active.scope().token_generation() == expected.token_generation
+                                            })
+                                    });
+                                let result = match selection {
+                                    VerifiedCreateSelection::List { case_folder } => {
+                                        let rows = connection.list_verified_file_creates(
+                                            backend, &scope, &case_folder, auth, deadline, current,
+                                        ).map_err(|_| "The selected verified uploads could not be inspected safely")?;
+                                        VerifiedCreateResult::Listed(rows)
+                                    }
+                                    VerifiedCreateSelection::Finish { record_id, record_generation } => {
+                                        connection.finish_verified_file_create(
+                                            backend, &scope, &record_id, record_generation, auth, deadline, current,
+                                        ).map_err(|error| format!("The interrupted file remains safely retained; {error}"))?;
+                                        VerifiedCreateResult::Completed
+                                    }
+                                };
+                                if worker_generation.load(Ordering::Acquire) != agent_generation {
+                                    return Err("The account changed during file completion".to_owned());
+                                }
+                                Ok(result)
                             })();
                             let _ = response.send(result);
                         }
@@ -2273,7 +2469,7 @@ impl ProviderManager {
                             worker_native_activity.publish(owner, binding, &worker_generation, &worker_connected, dispatcher.activity_snapshot(Some(&*workers)), true, None);
                         }
                         let owner_started = Instant::now();
-                        dispatcher.drain_create(active,workers);
+                        raiun_cloudfiles_windows::measure_owner(raiun_cloudfiles_windows::OwnerCost::DrainCreate, || dispatcher.drain_create(active,workers));
                         let owner_elapsed = owner_started.elapsed();
                         if let (Some(owner), Some(binding)) = (native_activity_owner.as_ref(), active_binding.as_ref()) {
                             worker_native_activity.publish(owner, binding, &worker_generation, &worker_connected, dispatcher.activity_snapshot(Some(&*workers)), false, Some(owner_elapsed));
@@ -2288,9 +2484,9 @@ impl ProviderManager {
                             worker_native_activity.publish(owner, binding, &worker_generation, &worker_connected, activity, true, None);
                         }
                         let owner_started = Instant::now();
-                        let result = dispatch_one_initial_edit_checked(
+                        let result = raiun_cloudfiles_windows::measure_owner(raiun_cloudfiles_windows::OwnerCost::InitialSave, || dispatch_one_initial_edit_checked(
                             connection.as_ref(), backend.as_ref(), active_binding.as_ref(),
-                            &worker_generation);
+                            &worker_generation));
                         let owner_elapsed = owner_started.elapsed();
                         if let (Some(owner), Some(binding), Some(dispatcher)) = (native_activity_owner.as_ref(), active_binding.as_ref(), namespace_dispatcher.as_ref()) {
                             let mut activity = dispatcher.activity_snapshot(create_workers.as_ref());
@@ -2340,9 +2536,13 @@ impl ProviderManager {
                                 worker_native_activity.publish(owner, binding, &worker_generation, &worker_connected, producer.activity_snapshot(create_workers.as_ref()), true, None);
                             }
                             let owner_started = Instant::now();
-                            let result=if let Some(workers)=create_workers.as_mut() {
+                            let before = producer.progress_key(create_workers.as_ref());
+                            raiun_cloudfiles_windows::sample_owner_core();
+                            let result=raiun_cloudfiles_windows::measure_owner(raiun_cloudfiles_windows::OwnerCost::Tick, || if let Some(workers)=create_workers.as_mut() {
                                 producer.tick_with_create(active,backend,binding.identity,false,Some(workers))
-                            } else {producer.tick(active,backend,binding.identity,false)};
+                            } else {producer.tick(active,backend,binding.identity,false)});
+                            owner_progressed = result.is_ok()
+                                && producer.progress_key(create_workers.as_ref()) != before;
                             let owner_elapsed = owner_started.elapsed();
                             if let Some(owner) = native_activity_owner.as_ref() {
                                 worker_native_activity.publish(owner, binding, &worker_generation, &worker_connected, producer.activity_snapshot(create_workers.as_ref()), false, Some(owner_elapsed));
@@ -3224,6 +3424,29 @@ impl ProviderManager {
         result
             .recv()
             .map_err(|_| "Windows recovery manager stopped during file continuation")?
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn verified_file_create(
+        &self,
+        agent_generation: u64,
+        scope: raiun_cloudfiles_windows::EditJournalScope,
+        selection: VerifiedCreateSelection,
+        deadline: Instant,
+    ) -> Result<VerifiedCreateResult, String> {
+        let (response, result) = std::sync::mpsc::sync_channel(1);
+        self.commands
+            .send(ProviderCommand::VerifiedFileCreate {
+                agent_generation,
+                scope,
+                selection,
+                deadline,
+                response,
+            })
+            .map_err(|_| "Windows recovery manager is unavailable")?;
+        result
+            .recv()
+            .map_err(|_| "Windows recovery manager stopped during file completion")?
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4185,6 +4408,10 @@ impl WindowsAgent {
             }
             "windows_recovery_retry" => Ok((self.retry_recovered_edit(request)?, false)),
             "windows_recovery_check_cloud" => Ok((self.check_saved_edit_cloud(request)?, false)),
+            action @ (crate::windows_recovery_request::FINISH_VERIFIED_CREATE
+            | crate::windows_recovery_request::LIST_VERIFIED_CREATES) => {
+                Ok((self.verified_saved_create(request, action)?, false))
+            }
             "windows_device_cache_quota_set" => {
                 Ok((self.windows_device_cache_quota_set(request)?, false))
             }
@@ -6445,10 +6672,14 @@ impl WindowsAgent {
                 .refresh_thread
                 .lock()
                 .map_err(|_| "Session refresh worker state is unavailable")?;
-            if worker.as_ref().is_some_and(JoinHandle::is_finished) {
-                if let Some(finished) = worker.take() {
-                    let _ = finished.join();
-                }
+            // A strict refresh can publish the verified session before it
+            // finishes reconnecting the provider. Keep its handle through
+            // that work so another refresh cannot invalidate its generation.
+            if worker.as_ref().is_some_and(|handle| !handle.is_finished()) {
+                return Ok(());
+            }
+            if let Some(finished) = worker.take() {
+                let _ = finished.join();
             }
         }
 
@@ -7656,11 +7887,42 @@ fn decode_root_metadata(bytes: &[u8], expected_profile: &str) -> Result<RootConf
     })
 }
 
+// Fixed category and existing root fallback reason only. Never include an SDK
+// diagnostic in the Spaces discovery message.
+fn account_verification_error_kind(
+    kind: raiun_core::backend::ErrorKind,
+) -> (&'static str, &'static str) {
+    use raiun_core::backend::ErrorKind;
+    match kind {
+        ErrorKind::Unauthorized => (
+            "unauthorized",
+            "the server rejected authentication or the session changed",
+        ),
+        ErrorKind::Forbidden => ("forbidden", "the server denied access to the drive root"),
+        ErrorKind::NotFound => ("not found", "the server did not return the drive root"),
+        ErrorKind::Conflict => ("conflict", "the drive root changed during verification"),
+        ErrorKind::Offline => (
+            "offline",
+            "the server could not be reached or the request timed out",
+        ),
+        ErrorKind::InvalidResponse => (
+            "invalid response",
+            "the server returned an unexpected drive root response",
+        ),
+        ErrorKind::Unsupported => ("unsupported", "the drive root operation is unsupported"),
+        ErrorKind::Io => ("io", "the drive root metadata could not be read"),
+    }
+}
+
+fn personal_spaces_verification_error(error: raiun_core::backend::CloudError) -> String {
+    let (category, _) = account_verification_error_kind(error.kind);
+    format!("Could not verify this account's Personal drive: Spaces discovery failed ({category})")
+}
+
 // Root verification fails closed, but its reason must survive the account and
 // folder setup layers. Only fixed local messages are exposed: never copy an
 // arbitrary server diagnostic, URL, resource identifier or request ID here.
 fn personal_root_verification_error(error: raiun_core::backend::CloudError) -> String {
-    use raiun_core::backend::ErrorKind;
     if let Some(status) = error
         .message
         .strip_prefix("OpenCloud WebDAV request failed with HTTP ")
@@ -7706,16 +7968,7 @@ fn personal_root_verification_error(error: raiun_core::backend::CloudError) -> S
         | "DAV response omitted an entity tag"
         | "DAV property exceeds its size limit"
         | "server response exceeds its size limit") => reason,
-        _ => match error.kind {
-            ErrorKind::Unauthorized => "the server rejected authentication or the session changed",
-            ErrorKind::Forbidden => "the server denied access to the drive root",
-            ErrorKind::NotFound => "the server did not return the drive root",
-            ErrorKind::Conflict => "the drive root changed during verification",
-            ErrorKind::Offline => "the server could not be reached or the request timed out",
-            ErrorKind::InvalidResponse => "the server returned an unexpected drive root response",
-            ErrorKind::Unsupported => "the drive root operation is unsupported",
-            ErrorKind::Io => "the drive root metadata could not be read",
-        },
+        _ => account_verification_error_kind(error.kind).1,
     };
     format!("Could not verify the Personal drive root identity: {reason}")
 }
@@ -7725,7 +7978,7 @@ fn verified_personal_root_identity(
 ) -> Result<(String, String, String), String> {
     let client = session
         .opencloud_client()
-        .map_err(|_| "Could not verify this account's Personal drive")?;
+        .map_err(|_| "Could not prepare the client for this account's Personal drive")?;
     let token_generation = client.token_generation();
     let context = RangeReadContext {
         deadline: std::time::Instant::now() + Duration::from_secs(30),
@@ -7733,7 +7986,7 @@ fn verified_personal_root_identity(
     };
     let spaces = client
         .spaces_with_context(context)
-        .map_err(|_| "Could not verify this account's Personal drive")?;
+        .map_err(personal_spaces_verification_error)?;
     let (personal_drive_id, account_id) =
         verified_personal_identity_from_spaces(&session.server, &spaces)?;
     let personal = spaces
@@ -8765,6 +9018,13 @@ fn session_store_factory() -> Result<impl SessionStore, String> {
 pub(super) fn run() -> Result<(), String> {
     let args = Args::parse();
     match args.command {
+        Command::RecoverySqlitePrecheck { verify_existing } => {
+            windows_profiles::precheck_sqlite_recovery(verify_existing)
+        }
+        Command::RecoverySqliteActivate => windows_profiles::activate_sqlite_recovery(),
+        Command::RecoverySqliteBootstrapEmpty => {
+            windows_profiles::bootstrap_empty_sqlite_recovery()
+        }
         Command::Request { message } => request_once(&message),
         Command::RequestStdin => {
             let mut input = std::io::stdin().lock();
@@ -8800,14 +9060,29 @@ fn request_once(message: &str) -> Result<(), String> {
 
 fn request_value(request: &Value) -> Result<(), String> {
     let timeout = request_timeout(request);
-    let mut stream = connect_current_user(timeout)
-        .map_err(|_| "Raiun agent is not running for this Windows user".to_owned())?;
+    let mut stream = connect_current_user(timeout).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::TimedOut {
+            "Timed out waiting for Raiun's control pipe"
+        } else {
+            "Could not connect to the Raiun agent pipe"
+        }
+        .to_owned()
+    })?;
     write_json_line(&mut stream, &request)
         .map_err(|_| "Could not send control request".to_owned())?;
     if request["action"].as_str() == Some("windows_recovery_check_cloud") {
         // This read-only full-content comparison can use the configured
         // recovery job's 24-hour maximum; connecting/sending stays bounded.
         stream.set_io_timeout(Duration::from_secs(24 * 60 * 60 + 30));
+    }
+    if matches!(
+        request["action"].as_str(),
+        Some(
+            crate::windows_recovery_request::FINISH_VERIFIED_CREATE
+                | crate::windows_recovery_request::LIST_VERIFIED_CREATES
+        )
+    ) {
+        stream.set_io_timeout(VERIFIED_FILE_COMPLETION_LIMIT + Duration::from_secs(30));
     }
     let mut response = Vec::new();
     stream
@@ -8931,6 +9206,7 @@ pub(super) mod tests {
     mod windows_folder_worker_test {
         include!("windows_folder_worker_test.rs");
     }
+    use super::ProviderManager;
     use super::{
         AccountState, ActiveProviderBinding, AgentGenerationRecoveryRemote, CloudSpace,
         PROVIDER_UNAVAILABLE, RecoveryRemoteHandle, RegistrationOwnership, SessionStore,
@@ -8940,14 +9216,13 @@ pub(super) mod tests {
         verified_account_roots, verified_personal_identity_from_spaces, windows_paths_overlap,
     };
     #[cfg(all(windows, debug_assertions))]
-    use super::{
-        NativeReadFixturePath, NativeReadOnlyObservation, NativeRestartProbePath, ProviderManager,
-    };
+    use super::{NativeReadFixturePath, NativeReadOnlyObservation, NativeRestartProbePath};
     use crate::agent_windows::auth;
     use raiun_cloudfiles_windows::verify_configured_root_identity;
     use serde_json::{Value, json};
     #[cfg(all(windows, debug_assertions))]
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
+    use std::path::PathBuf;
     use std::{
         collections::HashMap,
         io::{BufRead, BufReader, Read, Write},
@@ -9809,7 +10084,6 @@ pub(super) mod tests {
         }
     }
 
-    #[cfg(all(windows, debug_assertions))]
     fn recovery_page_fixture() -> (
         raiun_cloudfiles_windows::ProviderScope,
         raiun_cloudfiles_windows::ConfiguredRootIdentity,

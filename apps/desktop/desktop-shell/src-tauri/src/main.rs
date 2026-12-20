@@ -303,17 +303,17 @@ impl ShellState {
         if self.shutting_down.load(Ordering::Acquire) {
             return Err("Raiun Desktop is shutting down; wait and try again".into());
         }
+        let owned_child_status = process.as_mut().map(|child| child.try_wait());
+        if matches!(&owned_child_status, Some(Ok(None))) {
+            // The request authenticates its own connection. A separate probe
+            // would briefly occupy the broker's only pipe instance.
+            return Ok(());
+        }
         if connect_current_user(Duration::from_millis(150)).is_ok() {
             return Ok(());
         }
-        if let Some(child) = process.as_mut() {
-            if child
-                .try_wait()
-                .map_err(|error| format!("Could not inspect the Raiun agent process: {error}"))?
-                .is_none()
-            {
-                return Ok(());
-            }
+        if let Some(status) = owned_child_status {
+            status.map_err(|error| format!("Could not inspect the Raiun agent process: {error}"))?;
             *process = None;
         }
         let executable = sibling_agent_path(

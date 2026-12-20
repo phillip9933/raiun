@@ -1,4 +1,4 @@
-//! Four joined SDK workers. Undrained results retain their bounded capacity slot.
+//! Joined SDK workers, one per independent file create. Undrained results retain their bounded capacity slot.
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -18,7 +18,10 @@ impl Drop for CancelOnDrop {
     }
 }
 
-pub(crate) const WORKERS: usize = 4;
+pub(crate) const WORKERS: usize = 8;
+// The native connection admits exactly as many independent creates as lanes.
+#[cfg(windows)]
+const _: () = assert!(WORKERS == raiun_cloudfiles_windows::MAX_INDEPENDENT_FILE_CREATES);
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Failure {
     Cancelled,
@@ -127,6 +130,21 @@ impl<T: Send + 'static, R: Send + 'static> Executor<T, R> {
             ) => Err(task),
         }
     }
+    /// Wait for a new reply only while one is still outstanding. A buffered
+    /// reply keeps its slot and the normal publication/identity checks.
+    pub(crate) fn wait_for_new_reply(&mut self, timeout: std::time::Duration) -> bool {
+        if self.outstanding.len() <= self.ready.len() {
+            return false;
+        }
+        match self.results.recv_timeout(timeout) {
+            Ok(reply) => {
+                self.ready.push(reply);
+                true
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => true,
+            Err(mpsc::RecvTimeoutError::Disconnected) => false,
+        }
+    }
     fn collect(&mut self) {
         while let Ok(result) = self.results.try_recv() {
             self.ready.push(result);
@@ -137,6 +155,21 @@ impl<T: Send + 'static, R: Send + 'static> Executor<T, R> {
     pub(crate) fn has_ready(&mut self) -> bool {
         self.collect();
         !self.ready.is_empty()
+    }
+
+    pub(crate) fn is_ready(&mut self, id: u64) -> bool {
+        self.ready_matches(id, |_| true)
+    }
+    pub(crate) fn ready_matches(
+        &mut self,
+        id: u64,
+        accept: impl FnOnce(&Completion<R>) -> bool,
+    ) -> bool {
+        self.collect();
+        self.ready
+            .iter()
+            .find(|completion| completion.id == id)
+            .is_some_and(accept)
     }
     /// A wave's metadata phases finish before any native capture is advanced.
     /// Buffered replies retain capacity until their exact owner consumes them.
@@ -154,8 +187,19 @@ impl<T: Send + 'static, R: Send + 'static> Executor<T, R> {
         })
     }
     pub(crate) fn poll_for(&mut self, id: u64) -> Option<Completion<R>> {
+        self.poll_for_if(id, |_| true)
+    }
+    /// A rejected completion retains its original position and capacity.
+    pub(crate) fn poll_for_if(
+        &mut self,
+        id: u64,
+        accept: impl FnOnce(&Completion<R>) -> bool,
+    ) -> Option<Completion<R>> {
         self.collect();
         let index = self.ready.iter().position(|result| result.id == id)?;
+        if !accept(&self.ready[index]) {
+            return None;
+        }
         let result = self.ready.remove(index);
         self.outstanding.retain(|value| *value != result.id);
         Some(result)

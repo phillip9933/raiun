@@ -96,6 +96,7 @@ impl Drop for WorkerGuard {
 }
 
 pub(crate) struct AsyncReader {
+    pipeline: bool,
     shared: Arc<Shared>,
     buffered: Option<Zeroizing<Vec<u8>>>,
     offset: usize,
@@ -149,6 +150,7 @@ pub(crate) fn start<R: Read + Send + 'static>(reader: R) -> io::Result<(WorkerGu
             worker: Some(worker),
         },
         AsyncReader {
+            pipeline: false,
             shared,
             buffered: None,
             offset: 0,
@@ -210,6 +212,28 @@ fn adapter_error(failure: WorkerCompletion) -> io::Error {
     )
 }
 impl AsyncReader {
+    /// Only for already authenticated, pinned fresh uploads. Start decoding
+    /// the first chunk during discovery. Once a chunk has been handed off,
+    /// overlap its network transfer with decoding the next. No extra queue:
+    /// the sole response slot holds at most one zeroized 64 KiB buffer.
+    pub(crate) fn pipeline_upload(&mut self) {
+        self.pipeline = true;
+        self.request_next();
+    }
+
+    fn request_next(&self) {
+        let mut state = self.shared.lock();
+        if !state.cancelled
+            && !state.requested
+            && !state.reading
+            && state.completion.is_none()
+            && state.response.is_none()
+        {
+            state.requested = true;
+            self.shared.demand.notify_one();
+        }
+    }
+
     fn fail(&mut self, failure: WorkerCompletion) -> Poll<io::Result<()>> {
         self.failure = Some(failure);
         self.buffered = None;
@@ -269,6 +293,9 @@ impl AsyncRead for AsyncReader {
         if exhausted {
             self.buffered = None;
             self.offset = 0;
+            if self.pipeline {
+                self.request_next();
+            }
         }
         Poll::Ready(Ok(()))
     }

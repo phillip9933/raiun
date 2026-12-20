@@ -309,6 +309,7 @@ impl DirectoryPins {
         &mut self,
         connection: &ConfiguredRootConnection,
         identity: &[u8; 16],
+        check_current: impl Fn() -> Result<(), Error>,
     ) -> Result<(), Error> {
         if self.attempted {
             return Err(Error::EditRecoveryUnavailable);
@@ -317,6 +318,9 @@ impl DirectoryPins {
             #[cfg(all(debug_assertions, feature = "synthetic-agent-integration"))]
             fixture_diagnostic("convert_pre_verify", Some(_error));
         })?;
+        // Native preverification can block. Recheck the caller's original
+        // authority immediately before committing to the synchronous call.
+        check_current()?;
         self.attempted = true;
         let mut usn = 0;
         // SAFETY: SAME pinned plain directory, WRITE_DATA+attributes, no
@@ -342,6 +346,7 @@ impl DirectoryPins {
         if opaque_directory_identity(self.child.0)? != *identity {
             return Err(Error::ConfiguredRootChanged);
         }
+        check_current()?;
         self.converted_identity = Some(*identity);
         Ok(())
     }
@@ -443,7 +448,7 @@ impl<'connection> PinnedNamespaceDirectory<'connection> {
         let connection = self.connection;
         publication.publish_and_complete(|| {
             self.pins
-                .convert_under_publication(connection, publication.identity())
+                .convert_under_publication(connection, publication.identity(), || Ok(()))
         })
     }
     pub(crate) fn local<'a, 'session, 'backend>(
@@ -612,12 +617,59 @@ impl ConfiguredRootConnection {
     }
 }
 
-use crate::close_capture_admission::{CloseCaptureAdmission, OwnedDirectoryAdmission};
+use crate::close_capture_admission::{
+    CloseCaptureAdmission, IndependentCreateAdmission, OwnedDirectoryAdmission,
+};
+
+/// A new directory's native admission. The original root-wide ticket is used
+/// whenever it is available. Only when it is refused while ordinary file
+/// creates hold independent claims may the directory take an independent claim
+/// on its own full components instead: that claim is refused beside any claim
+/// inside or above it, and still beside any active close, rename or unknown
+/// bookkeeping, exactly as the ticket is.
+enum DirectoryAdmission {
+    Exclusive(OwnedDirectoryAdmission),
+    Independent(IndependentCreateAdmission),
+}
+impl DirectoryAdmission {
+    fn is_current(&self) -> bool {
+        match self {
+            Self::Exclusive(admission) => admission.is_current(),
+            Self::Independent(admission) => admission.is_current(),
+        }
+    }
+    fn observation_probe(&self) -> Arc<dyn Fn() -> bool + Send + Sync> {
+        match self {
+            Self::Exclusive(admission) => admission.observation_probe(),
+            Self::Independent(admission) => admission.observation_probe(),
+        }
+    }
+    fn dispatch_probe(&self) -> Arc<dyn Fn() -> bool + Send + Sync> {
+        match self {
+            Self::Exclusive(admission) => admission.dispatch_probe(),
+            Self::Independent(admission) => admission.dispatch_probe(),
+        }
+    }
+    fn claim_dispatch(&mut self) -> bool {
+        match self {
+            Self::Exclusive(admission) => admission.claim_dispatch(),
+            Self::Independent(admission) => admission.claim_dispatch(),
+        }
+    }
+    fn claim_completion(&mut self) -> bool {
+        match self {
+            Self::Exclusive(admission) => admission.claim_completion(),
+            Self::Independent(admission) => admission.claim_completion(),
+        }
+    }
+}
 use crate::directory_create_phase::{Phase, ReplyDisposition, ReplyKey, TaskFlight};
 use crate::namespace_intent::{NamespaceEventKind, NamespaceProgressSnapshot};
 use crate::namespace_reconcile::DirectoryCreateOutcome;
 use crate::opencloud::{OwnedDirectorySend, OwnedDirectorySession, RefreshedDirectory};
-use crate::streamed_store::namespace_store::{DirectoryIntentLease, DirectoryIntentStore};
+use crate::streamed_store::namespace_store::{
+    DirectoryDispatchAdmissionError, DirectoryIntentLease, DirectoryIntentStore,
+};
 type DirectoryCurrent = Arc<dyn Fn(CapturedAuthorization) -> bool + Send + Sync>;
 #[derive(Default)]
 pub(super) struct DirectoryOwner {
@@ -632,17 +684,44 @@ struct DirectoryAttempt {
     backend: Arc<crate::OpenCloudPlaceholderBackend>,
     recovery: Arc<dyn crate::PreparedEditRecovery>,
     tracker: Arc<CloseCaptureAdmission>,
-    admission: OwnedDirectoryAdmission,
+    admission: DirectoryAdmission,
     components: Vec<String>,
     name: String,
     job: crate::StreamedRecoveryJob,
     current: DirectoryCurrent,
     ready: Arc<std::sync::atomic::AtomicBool>,
     pins: Option<DirectoryPins>,
+    admission_proof: Option<DirectoryAdmissionProof>,
     lease: Option<DirectoryIntentLease>,
     submitted: bool,
     verified: bool,
+    account_root_retry_used: bool,
     trace: Arc<Trace>,
+}
+
+struct DirectoryAdmissionProof {
+    native_facts: NativeCreateFacts,
+    parent_identity: crate::OpaqueIdentity,
+    parent_remote: crate::RemoteEditBaseline,
+    parent_remote_ancestors: Vec<String>,
+}
+/// A stopped attempt whose intent was published but never submitted closes
+/// it as never sent (owner decision "Auto-close unsent"). RemoteSubmitted is
+/// durable before any send, so `!submitted` with sequence 0 is recorded
+/// proof; the lease re-checks it under the held dispatch lock. If the closing
+/// append fails the intent simply stays unresolved, as before.
+impl Drop for DirectoryAttempt {
+    fn drop(&mut self) {
+        if std::thread::panicking() || self.submitted {
+            return;
+        }
+        if let Some(lease) = self.lease.as_mut()
+            && lease.abandon_unsent().is_ok()
+        {
+            self.trace
+                .restage(PreparationStage::DirectoryNotCreatedUnsent);
+        }
+    }
 }
 /// Move-only SDK task; no native handle, owner ticket or record lease.
 pub struct DirectoryCreateTask {
@@ -656,12 +735,52 @@ pub struct DirectoryCreateReply {
     key: Arc<ReplyKey>,
     phase: Phase,
     kind: DirectoryReplyKind,
+    trace: Arc<Trace>,
 }
 impl DirectoryCreateReply {
+    /// Read the owner's actual admission outcome after it consumes the worker reply.
+    pub fn failure_context_after_advance(
+        &self,
+    ) -> impl Fn(&Error) -> &'static str + 'static + use<> {
+        let prepared = matches!(self.kind, DirectoryReplyKind::Prepared(Ok(_)));
+        let fallback = self.failure_context();
+        let trace = Arc::clone(&self.trace);
+        move |error| {
+            if !prepared {
+                return fallback;
+            }
+            match error {
+                Error::Io {
+                    operation: "pin new namespace directory",
+                    kind: std::io::ErrorKind::PermissionDenied,
+                } => {
+                    "Folder creation paused: Windows denied access to the new directory. Recovery files have been kept."
+                }
+                Error::Io {
+                    operation: "pin new namespace directory",
+                    ..
+                } => {
+                    "Folder creation paused: Windows could not open the new directory for conversion. Recovery files have been kept."
+                }
+                Error::ConfiguredRootChanged => {
+                    "Folder creation paused: the original directory or its parent could not be verified. Recovery files have been kept."
+                }
+                Error::ProviderUnavailable => {
+                    "Folder creation paused: the original provider or account context could not be verified. Recovery files have been kept."
+                }
+                _ => trace
+                    .failure()
+                    .directory_admission_message()
+                    .unwrap_or(fallback),
+            }
+        }
+    }
+
     /// A fixed diagnostic boundary, not authorization to retry a retained intent.
     pub fn failure_context(&self) -> &'static str {
         match &self.kind {
             DirectoryReplyKind::Prepared(Err(failure)) => failure.message("Folder"),
+            DirectoryReplyKind::PrepareDeferred(_, failure) => failure.message("Folder"),
             DirectoryReplyKind::Prepared(Ok(_)) => {
                 "Folder creation paused: native directory admission or protected intent publication failed. Recovery files have been kept."
             }
@@ -679,20 +798,26 @@ impl DirectoryCreateReply {
 }
 pub enum DirectoryCreateStep {
     Task(DirectoryCreateTask),
+    /// Same uncaptured Prepare and original job; only its owner may reschedule.
+    DeferredBeforeCapture(DirectoryCreateTask),
     /// No new ticket, native capture or durable intent was created.
     BusyBeforeCapture,
     Finished(DirectoryCreateOutcome),
 }
+/// Original SDK-only inputs. No native pin, intent, lease or dispatch proof.
+struct DirectoryPreparation {
+    backend: Arc<crate::OpenCloudPlaceholderBackend>,
+    root_path: PathBuf,
+    components: Vec<String>,
+    name: String,
+    job: crate::StreamedRecoveryJob,
+    current: DirectoryCurrent,
+    recovery: Arc<dyn crate::PreparedEditRecovery>,
+    account_root_retry_used: bool,
+}
+
 enum DirectoryTaskKind {
-    Prepare {
-        backend: Arc<crate::OpenCloudPlaceholderBackend>,
-        root_path: PathBuf,
-        components: Vec<String>,
-        name: String,
-        job: crate::StreamedRecoveryJob,
-        current: DirectoryCurrent,
-        recovery: Arc<dyn crate::PreparedEditRecovery>,
-    },
+    Prepare(Box<DirectoryPreparation>),
     Preflight(OwnedDirectorySession, NamespaceIntent),
     Send(
         OwnedDirectorySession,
@@ -718,6 +843,7 @@ enum DirectoryReplyKind {
             Failure,
         >,
     ),
+    PrepareDeferred(Box<DirectoryPreparation>, Failure),
     Preflight(
         OwnedDirectorySession,
         Result<(), raiun_core::backend::CloudError>,
@@ -729,14 +855,40 @@ enum DirectoryReplyKind {
     ),
 }
 impl DirectoryCreateTask {
+    /// A newly published directory intent is still unsent throughout this
+    /// task. Only its owner's successful advancement records submission.
+    pub fn is_unsent_preflight(&self) -> bool {
+        matches!(self.kind.as_deref(), Some(DirectoryTaskKind::Preflight(..)))
+    }
+
+    /// Only these SDK tasks neither scan recovery state nor touch native
+    /// files. Their owner-side admission and publication remain serialized.
+    pub fn is_remote_directory_step(&self) -> bool {
+        matches!(
+            self.kind.as_deref(),
+            Some(
+                DirectoryTaskKind::Preflight(..)
+                    | DirectoryTaskKind::Send(..)
+                    | DirectoryTaskKind::Refresh(_)
+            )
+        )
+    }
+
     /// Fixed diagnostic classification only; no phase advancement or authority.
     pub fn activity_phase(&self) -> &'static str {
         match self.kind.as_deref() {
-            Some(DirectoryTaskKind::Prepare { .. }) => "prepare",
+            Some(DirectoryTaskKind::Prepare(_)) => "prepare",
             Some(DirectoryTaskKind::Send(..)) => "send",
             Some(DirectoryTaskKind::Refresh(_)) => "refresh",
             Some(DirectoryTaskKind::Preflight(..)) | None => "unknown",
         }
+    }
+
+    /// Observe only this invocation's existing atomic trace. The closure owns
+    /// no task, session, job, backend, record or native custody proof.
+    pub fn activity_phase_observer(&self) -> Arc<dyn Fn() -> &'static str + Send + Sync> {
+        let trace = Arc::clone(&self.trace);
+        Arc::new(move || trace.directory_activity_phase())
     }
 
     /// Fixed progress observation only. The caller must independently observe
@@ -753,21 +905,21 @@ impl DirectoryCreateTask {
             .take()
             .expect("private directory task consumed once")
         {
-            DirectoryTaskKind::Prepare {
-                backend,
-                root_path,
-                components,
-                name,
-                job,
-                current,
-                recovery,
-            } => {
+            DirectoryTaskKind::Prepare(mut preparation) => {
+                let backend = Arc::clone(&preparation.backend);
+                let root_path = &preparation.root_path;
+                let components = &preparation.components;
+                let name = &preparation.name;
+                let job = &preparation.job;
+                let current = &preparation.current;
+                let recovery = &preparation.recovery;
+                let mut sdk_prepare_failed = false;
                 let result = (|| {
                     let mut health_wait = None;
                     trace.enter(PreparationStage::Job);
                     job.check()?;
                     let refs: Vec<_> = components.iter().map(String::as_str).collect();
-                    let session = OwnedDirectorySession::prepare_traced(
+                    let session = match OwnedDirectorySession::prepare_traced(
                         backend,
                         &refs,
                         self.key.root,
@@ -775,21 +927,29 @@ impl DirectoryCreateTask {
                         job.clone(),
                         current.clone(),
                         &trace,
-                    )?;
+                    ) {
+                        Ok(session) => session,
+                        Err(error) => {
+                            // Only this SDK-only boundary may defer. Any later
+                            // native/health/custody failure keeps its old hold.
+                            sdk_prepare_failed = true;
+                            return Err(error);
+                        }
+                    };
                     trace.enter(PreparationStage::Current);
                     session.check()?;
                     trace.enter(PreparationStage::NativeCreateInspection);
                     let inspection = FreshNativeInspection::inspect(
-                        &root_path,
+                        root_path,
                         self.key.root,
                         &session.captured,
-                        &components,
-                        &name,
+                        components,
+                        name,
                         FreshCreateTargetKind::Directory,
                     )
                     .map_err(|_| BackendError::Unavailable)?;
                     let mut space = session
-                        .fresh_create_space_for_child(&components, &name)?
+                        .fresh_create_space_for_child(components, name)?
                         .with_preparation_trace(Arc::clone(&trace));
                     inspection
                         .bind_space(&mut space)
@@ -807,7 +967,7 @@ impl DirectoryCreateTask {
                     } else {
                         // Unsupported stores and verified absence retain the
                         // original health/create/recheck initialization path.
-                        if wait_for_recovery_health(&job, &trace, &mut health_wait, || {
+                        if wait_for_recovery_health(job, &trace, &mut health_wait, || {
                             trace.enter(PreparationStage::Job);
                             job.check()?;
                             trace.enter(PreparationStage::Current);
@@ -832,7 +992,7 @@ impl DirectoryCreateTask {
                     };
                     trace.enter(PreparationStage::Current);
                     session.check()?;
-                    if wait_for_recovery_health(&job, &trace, &mut health_wait, || {
+                    if wait_for_recovery_health(job, &trace, &mut health_wait, || {
                         trace.enter(PreparationStage::Job);
                         job.check()?;
                         trace.enter(PreparationStage::Current);
@@ -855,7 +1015,23 @@ impl DirectoryCreateTask {
                     trace.backend(error);
                     trace.failure()
                 });
-                (Phase::Prepare, DirectoryReplyKind::Prepared(result))
+                let kind = match result {
+                    Err(failure)
+                        if sdk_prepare_failed
+                            && failure.is_account_root_offline()
+                            && !preparation.account_root_retry_used
+                            && !preparation.job.is_stopped()
+                            && (preparation.current)(self.key.authorization) =>
+                    {
+                        // Preserve the original payload, key, ticket and job.
+                        // This does not reinterpret an earlier recorded failure
+                        // or authorize replay of a retained root or intent.
+                        preparation.account_root_retry_used = true;
+                        DirectoryReplyKind::PrepareDeferred(preparation, failure)
+                    }
+                    result => DirectoryReplyKind::Prepared(result),
+                };
+                (Phase::Prepare, kind)
             }
             DirectoryTaskKind::Preflight(session, intent) => {
                 trace.enter(PreparationStage::DirectoryPreflight);
@@ -912,6 +1088,7 @@ impl DirectoryCreateTask {
             key: self.key.clone(),
             phase,
             kind,
+            trace,
         }
     }
 }
@@ -977,7 +1154,21 @@ impl ConfiguredRootConnection {
             return Ok(DirectoryCreateStep::BusyBeforeCapture);
         }
         let (tracker, recovery) = self.file_create_guard_context(backend)?;
-        let Some(admission) = tracker.try_begin_directory() else {
+        let admission = match tracker.try_begin_directory() {
+            Some(admission) => Some(DirectoryAdmission::Exclusive(admission)),
+            None => tracker
+                .try_begin_independent_create(
+                    components
+                        .iter()
+                        .copied()
+                        .chain(std::iter::once(name))
+                        .map(str::to_owned)
+                        .collect(),
+                )
+                .ok()
+                .map(DirectoryAdmission::Independent),
+        };
+        let Some(admission) = admission else {
             if tracker.known_busy_for_create() {
                 return Ok(DirectoryCreateStep::BusyBeforeCapture);
             }
@@ -1031,15 +1222,17 @@ impl ConfiguredRootConnection {
             current: current.clone(),
             ready,
             pins: None,
+            admission_proof: None,
             lease: None,
             submitted: false,
             verified: false,
+            account_root_retry_used: false,
             trace: Arc::new(Trace::new()),
         };
         self.check_directory_attempt(&attempt)?;
         // Store the dispatch-ready bit only in owner/SDK currentness; the ticket
         // probe is armed by the actual successful one-use owner claim.
-        let kind = DirectoryTaskKind::Prepare {
+        let kind = DirectoryTaskKind::Prepare(Box::new(DirectoryPreparation {
             backend: backend.clone(),
             root_path: root.path.clone(),
             components: attempt.components.clone(),
@@ -1047,7 +1240,8 @@ impl ConfiguredRootConnection {
             job,
             current,
             recovery,
-        };
+            account_root_retry_used: false,
+        }));
         let step = attempt.task(Phase::Prepare, kind);
         // ready stays false until dispatch; observation still invalidates every close.
         slot.attempt = Some(attempt);
@@ -1122,6 +1316,44 @@ impl ConfiguredRootConnection {
             return Ok(DirectoryCreateStep::Finished(attempt.incomplete()));
         }
         let step = match reply.kind {
+            DirectoryReplyKind::PrepareDeferred(preparation, failure) => {
+                // The original reply/disposal/currentness checks above still
+                // apply. Never turn a captured, published or dispatched attempt
+                // into retryable preparation, and never mint a replacement key.
+                if !failure.is_account_root_offline()
+                    || attempt.account_root_retry_used
+                    || !preparation.account_root_retry_used
+                    || attempt.phase != Phase::Prepare
+                    || !attempt.done.load(Ordering::Acquire)
+                    || attempt.pins.is_some()
+                    || attempt.lease.is_some()
+                    || attempt.submitted
+                    || attempt.verified
+                    || attempt.ready.load(Ordering::Acquire)
+                    || !Arc::ptr_eq(&preparation.backend, &attempt.backend)
+                    || self
+                        .root
+                        .as_ref()
+                        .is_none_or(|root| preparation.root_path != root.path)
+                    || preparation.components != attempt.components
+                    || preparation.name != attempt.name
+                    || !Arc::ptr_eq(&preparation.recovery, &attempt.recovery)
+                    || !Arc::ptr_eq(&preparation.current, &attempt.current)
+                    || !preparation.job.is_same_original_job(&attempt.job)
+                    || preparation.job.is_stopped()
+                    || !(preparation.current)(attempt.key.authorization)
+                {
+                    return Err(Error::EditRecoveryUnavailable);
+                }
+                attempt.account_root_retry_used = true;
+                let DirectoryCreateStep::Task(task) =
+                    attempt.task(Phase::Prepare, DirectoryTaskKind::Prepare(preparation))
+                else {
+                    return Err(Error::ConnectionStateInvalid);
+                };
+                slot.attempt = Some(attempt);
+                return Ok(DirectoryCreateStep::DeferredBeforeCapture(task));
+            }
             DirectoryReplyKind::Prepared(result) => {
                 let (session, store, native_facts) =
                     result.map_err(|_| Error::EditRecoveryUnavailable)?;
@@ -1169,19 +1401,69 @@ impl ConfiguredRootConnection {
                 ) {
                     return Err(Error::EditRecoveryUnavailable);
                 }
+                if let Some(proof) = &attempt.admission_proof {
+                    if proof.native_facts != native_facts
+                        || proof.parent_identity != session.captured.identity
+                        || proof.parent_remote != session.captured.remote
+                        || proof.parent_remote_ancestors != session.captured.remote_ancestor_ids
+                    {
+                        return Err(Error::EditRecoveryUnavailable);
+                    }
+                }
                 attempt
                     .trace
                     .enter(PreparationStage::DirectoryIntentAdmission);
-                let (published, lease) = store
-                    .publish_intent_for_dispatch(NamespaceIntent {
-                        schema_version: 1,
-                        record_id: "0".repeat(32),
-                        record_generation: attempt.key.generation,
-                        operation: NamespaceOperation::CreateDirectory {
-                            destination: pins.entry.clone(),
-                        },
-                    })
-                    .map_err(|_| Error::EditRecoveryUnavailable)?;
+                let published_result = store.publish_intent_for_dispatch(NamespaceIntent {
+                    schema_version: 1,
+                    record_id: "0".repeat(32),
+                    record_generation: attempt.key.generation,
+                    operation: NamespaceOperation::CreateDirectory {
+                        destination: pins.entry.clone(),
+                    },
+                });
+                let (published, lease) = match published_result {
+                    Ok(value) => value,
+                    Err(DirectoryDispatchAdmissionError::InitialReserveBusy) => {
+                        if attempt.admission_proof.is_some() {
+                            attempt.trace.store(crate::streamed_store::StoreError::Busy);
+                            return Err(Error::EditRecoveryUnavailable);
+                        }
+                        attempt.admission_proof = Some(DirectoryAdmissionProof {
+                            native_facts,
+                            parent_identity: session.captured.identity,
+                            parent_remote: session.captured.remote.clone(),
+                            parent_remote_ancestors: session.captured.remote_ancestor_ids.clone(),
+                        });
+                        let preparation = DirectoryPreparation {
+                            backend: Arc::clone(&attempt.backend),
+                            root_path: self
+                                .root
+                                .as_ref()
+                                .ok_or(Error::ConfiguredRootChanged)?
+                                .path
+                                .clone(),
+                            components: attempt.components.clone(),
+                            name: attempt.name.clone(),
+                            job: attempt.job.clone(),
+                            current: Arc::clone(&attempt.current),
+                            recovery: Arc::clone(&attempt.recovery),
+                            account_root_retry_used: attempt.account_root_retry_used,
+                        };
+                        attempt.pins = None;
+                        let DirectoryCreateStep::Task(task) = attempt.task(
+                            Phase::Prepare,
+                            DirectoryTaskKind::Prepare(Box::new(preparation)),
+                        ) else {
+                            return Err(Error::ConnectionStateInvalid);
+                        };
+                        slot.attempt = Some(attempt);
+                        return Ok(DirectoryCreateStep::DeferredBeforeCapture(task));
+                    }
+                    Err(DirectoryDispatchAdmissionError::Store(error)) => {
+                        attempt.trace.store(error);
+                        return Err(Error::EditRecoveryUnavailable);
+                    }
+                };
                 if !published.created || published.record.progress.sequence != 0 {
                     return Ok(DirectoryCreateStep::Finished(
                         DirectoryCreateOutcome::Retained,
@@ -1306,9 +1588,11 @@ impl ConfiguredRootConnection {
                 if !session.original_backend(&attempt.backend) {
                     return Err(Error::ProviderUnavailable);
                 }
+                let note = crate::recovery_pack_runtime::native_note;
                 let proof = match result {
                     Ok(proof) => proof,
                     Err(_) => {
+                        note("dir_refresh_unverified", None);
                         return Ok(DirectoryCreateStep::Finished(
                             DirectoryCreateOutcome::RemoteVerifiedLocalPending,
                         ));
@@ -1322,20 +1606,30 @@ impl ConfiguredRootConnection {
                 // pins/currentness checks run inside the original local fence.
                 let current = attempt.current.clone();
                 let auth = attempt.key.authorization;
-                session.publish(&proof, |identity| {
-                    if !current(auth) {
-                        return Err(Error::ProviderUnavailable);
-                    }
-                    pins.convert_under_publication(self, identity)?;
-                    if !current(auth) {
-                        return Err(Error::ProviderUnavailable);
-                    }
-                    Ok(())
-                })?;
+                let job = &attempt.job;
+                session
+                    .publish(&proof, |identity| {
+                        if !current(auth) {
+                            note("dir_publish_not_current_before_convert", None);
+                            return Err(Error::ProviderUnavailable);
+                        }
+                        pins.convert_under_publication(self, identity, || {
+                            job.check().map_err(|_| Error::ProviderUnavailable)
+                        })
+                        .inspect_err(|error| note("dir_convert", Some(error)))?;
+                        if !current(auth) {
+                            note("dir_publish_not_current_after_convert", None);
+                            return Err(Error::ProviderUnavailable);
+                        }
+                        Ok(())
+                    })
+                    .inspect_err(|error| note("dir_publish", Some(error)))?;
                 // publish has dropped backend.state and provider/token fences.
                 // No global quota/journal I/O may occur while those locks live.
-                self.check_directory_attempt(&attempt)?;
+                self.check_directory_attempt(&attempt)
+                    .inspect_err(|error| note("dir_attempt_check", Some(error)))?;
                 if !attempt.admission.claim_completion() {
+                    note("dir_completion_claim_refused", None);
                     return Ok(DirectoryCreateStep::Finished(
                         DirectoryCreateOutcome::RemoteVerifiedLocalPending,
                     ));
@@ -1344,8 +1638,10 @@ impl ConfiguredRootConnection {
                     .pins
                     .as_ref()
                     .ok_or(Error::EditRecoveryUnavailable)?;
-                pins.verify(self, true)?;
+                pins.verify(self, true)
+                    .inspect_err(|error| note("dir_converted_verify", Some(error)))?;
                 if pins.converted_identity.is_none() {
+                    note("dir_converted_identity_missing", None);
                     return Err(Error::EditRecoveryUnavailable);
                 }
                 attempt
@@ -1358,7 +1654,10 @@ impl ConfiguredRootConnection {
                     .append_event(NamespaceEventKind::LocalCompleted {
                         destination: pins.entry.clone(),
                     })
-                    .map_err(|_| Error::EditRecoveryUnavailable)?;
+                    .map_err(|_| {
+                        note("dir_local_completed_persist", None);
+                        Error::EditRecoveryUnavailable
+                    })?;
                 if !current(auth) {
                     return Ok(DirectoryCreateStep::Finished(
                         DirectoryCreateOutcome::RemoteVerifiedLocalPending,
@@ -1400,6 +1699,34 @@ impl ConfiguredRootConnection {
                 DirectoryCreateStep::Finished(outcome) => return Ok(outcome),
                 DirectoryCreateStep::Task(task) => {
                     self.advance_fresh_personal_directory_create(task.execute())?
+                }
+                DirectoryCreateStep::DeferredBeforeCapture(task) => {
+                    // This convenience caller has no scheduling owner/backoff.
+                    // Dispose first, then retire only this exact uncaptured key.
+                    // Never execute the deferred task synchronously or cancel a
+                    // job shared with another owner.
+                    let key = Arc::clone(&task.key);
+                    drop(task);
+                    let mut slot = self
+                        .directory_owner
+                        .try_borrow_mut()
+                        .map_err(|_| Error::ConnectionStateInvalid)?;
+                    let attempt = slot.attempt.as_ref().ok_or(Error::ConnectionStateInvalid)?;
+                    if !Arc::ptr_eq(&attempt.key, &key)
+                        || attempt.key.nonce != slot.nonce
+                        || attempt.phase != Phase::Prepare
+                        || !attempt.done.load(Ordering::Acquire)
+                        || (!attempt.account_root_retry_used && attempt.admission_proof.is_none())
+                        || attempt.pins.is_some()
+                        || attempt.lease.is_some()
+                        || attempt.submitted
+                        || attempt.verified
+                        || attempt.ready.load(Ordering::Acquire)
+                    {
+                        return Err(Error::ConnectionStateInvalid);
+                    }
+                    slot.attempt.take();
+                    return Ok(DirectoryCreateOutcome::Deferred);
                 }
             };
         }

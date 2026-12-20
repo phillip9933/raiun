@@ -164,6 +164,8 @@ mod connected {
     fn native_presend_error_stage(error: &raiun_cloudfiles_windows::Error) -> &'static str {
         use raiun_cloudfiles_windows::Error;
         match error {
+            Error::CreateAdmission { .. } => "native_presend_create_admission",
+            Error::FileCreateContinuation { .. } => "native_presend_file_create_continuation",
             Error::UnsupportedPlatform => "native_presend_unsupported_platform",
             Error::Native { .. } => "native_presend_native",
             Error::Io { .. } => "native_presend_io",
@@ -1084,6 +1086,7 @@ mod connected {
         #[test]
         fn presend_pristine_requires_every_progress_fence_and_broad_aliases() {
             let initial = NamespaceProgressSnapshot {
+                continued: false,
                 local_completed: false,
                 remote: NamespacePhase::Pending,
                 source_removal: None,

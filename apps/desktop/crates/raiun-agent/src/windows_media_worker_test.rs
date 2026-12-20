@@ -100,6 +100,8 @@ fn ordinary_media_worker_observes_uploads_pauses_and_reads_local_recovery() {
     let manager = ProviderManager::new();
     manager
         .install_folders(windows_folder_sync::Setup {
+            profile: profile.into(),
+            vault_sessions: Arc::new(raiun_vault::session::VaultSessionCoordinator::new()),
             source_admissions: windows_folder_sync::SourceAdmissions::Broker {
                 profile: profile.into(),
                 registry: source_admissions.clone(),

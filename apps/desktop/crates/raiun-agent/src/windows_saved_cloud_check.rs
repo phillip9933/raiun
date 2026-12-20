@@ -1,5 +1,7 @@
-// Explicit informational comparison. Never dispatch, acknowledge or retire a saved edit.
+const VERIFIED_FILE_COMPLETION_LIMIT: Duration = Duration::from_secs(5 * 60);
+
 impl WindowsAgent {
+    // Explicit informational comparison. Never dispatch, acknowledge or retire a saved edit.
     fn check_saved_edit_cloud(&self, request: &Value) -> Result<Value, String> {
         use raiun_cloudfiles_windows::{EditRecoveryProvider, SavedEditCloudCheck};
 
@@ -181,5 +183,194 @@ impl WindowsAgent {
             "read_only": true, "cloud_mutated": false, "local_completion": "unchanged",
             "original_snapshot_retained": true,
         }))
+    }
+
+    /// Inspect or complete a verified original create in the current drive.
+    /// The requested Space is a selector. The provider proves its binding.
+    fn verified_saved_create(&self, request: &Value, action: &str) -> Result<Value, String> {
+        use raiun_cloudfiles_windows::EditJournalScope;
+
+        let deadline = Instant::now() + VERIFIED_FILE_COMPLETION_LIMIT;
+        if mount_only()
+            || request["profile_id"].as_str() != Some(self.profile_scope.as_str())
+            || request["expected_generation"].as_u64()
+                != Some(self.generation.load(Ordering::Acquire))
+        {
+            return Err("Select an upload from the current desktop account and drive".into());
+        }
+        {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| "Account state is unavailable")?;
+            let configuration = state
+                .root_configuration
+                .as_ref()
+                .ok_or("Connect the original Windows drive")?;
+            if self.generation.load(Ordering::Acquire) != state.active_generation
+                || self.provider.authorized_generation.load(Ordering::Acquire)
+                    != state.active_generation
+                || !state.online_authenticated
+                || state.authenticating
+                || state.refreshing
+                || state.needs_refresh
+                || state.retiring
+                || state.logout_pending
+                || state.session_cleanup_uncertain
+            {
+                return Err(
+                    "Connect the original account before completing the saved upload".into(),
+                );
+            }
+            let current_token = self
+                .provider
+                .configuration_recovery_scope_token(configuration, state.active_generation)?;
+            crate::windows_recovery_request::validate_verified_create(
+                request,
+                &self.profile_scope,
+                state.active_generation,
+                &current_token,
+                action,
+            )?;
+        }
+        let verified = self.prepare_recovery_context()?;
+        let generation = verified.agent_generation;
+        let scope_token = self.provider.recovery_cursor_context(
+            &verified.provider_scope,
+            verified.local_root_identity,
+            generation,
+        )?;
+        crate::windows_recovery_request::validate_verified_create(
+            request,
+            &self.profile_scope,
+            generation,
+            &scope_token,
+            action,
+        )?;
+
+        let current = || -> Result<(), String> {
+            let state = self
+                .state
+                .lock()
+                .map_err(|_| "Account state is unavailable")?;
+            if self.generation.load(Ordering::Acquire) != generation
+                || self.provider.authorized_generation.load(Ordering::Acquire) != generation
+                || state.active_generation != generation
+                || !state.online_authenticated
+                || state.authenticating
+                || state.refreshing
+                || state.needs_refresh
+                || state.retiring
+                || state.logout_pending
+                || state.session_cleanup_uncertain
+                || state.root_configuration.as_ref() != Some(&verified.configuration)
+                || state.session.as_ref().is_none_or(|current| {
+                    current.server != verified.session.server
+                        || current.client_id != verified.session.client_id
+                        || !Self::same_session_authority(Some(current), Some(&verified.session))
+                        || current.expires_at
+                            <= unix_time_now().saturating_add(windows_headless::retry_seconds())
+                })
+                || !self
+                    .provider
+                    .configuration_recovery_scope_token(&verified.configuration, generation)
+                    .is_ok_and(|current| current == scope_token)
+            {
+                return Err("The selected account or Windows drive changed".into());
+            }
+            Ok(())
+        };
+        current()?;
+
+        let mut spaces = verified
+            .spaces
+            .iter()
+            .filter(|space| Some(space.id.as_str()) == request["space_id"].as_str());
+        let space = spaces
+            .next()
+            .filter(|space| !space.encrypted && space.writable)
+            .ok_or("The selected Space is unavailable or protected")?;
+        if spaces.next().is_some() {
+            return Err("The selected Space is ambiguous".into());
+        }
+        let root = verified
+            .client
+            .stat_discovered_space_root_with_context(space, verified.context)
+            .map_err(|_| "Could not verify the selected Space root")?;
+        if !root.directory || root.encrypted || !root.writable || root.id.is_empty() {
+            return Err("The selected Space root could not be verified".into());
+        }
+        let scope = EditJournalScope {
+            profile_id: verified.provider_scope.profile_id().to_owned(),
+            server_origin: verified.provider_scope.server_origin().to_owned(),
+            account_subject: verified.provider_scope.account_id().to_owned(),
+            space_id: space.id.clone(),
+            root_resource_id: root.id,
+            root_volume_serial: verified.local_root_identity.volume_serial,
+            root_file_index: verified.local_root_identity.file_index,
+        };
+        let selection = if action == crate::windows_recovery_request::LIST_VERIFIED_CREATES {
+            let case_folder = request["case_folder"]
+                .as_str()
+                .ok_or("Select a saved upload folder")?;
+            if windows_gui_recovery::local_components(case_folder)?.len() != 1 {
+                return Err("Select one original upload folder".into());
+            }
+            VerifiedCreateSelection::List {
+                case_folder: case_folder.to_owned(),
+            }
+        } else {
+            VerifiedCreateSelection::Finish {
+                record_id: request["record_id"]
+                    .as_str()
+                    .ok_or("Select a saved upload")?
+                    .to_owned(),
+                record_generation: request["generation"]
+                    .as_u64()
+                    .ok_or("Select a saved upload")?,
+            }
+        };
+        current()?;
+        let result = self
+            .provider
+            .verified_file_create(generation, scope, selection, deadline)?;
+        current()?;
+        match result {
+            VerifiedCreateResult::Listed(rows) => {
+                let items = rows
+                    .into_iter()
+                    .map(|row| {
+                        json!({
+                            "record_id": row.record_id,
+                            "generation": row.generation,
+                            "path": row.relative_path,
+                            "bytes": row.bytes,
+                            "space_id": space.id,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let data = json!({
+                    "profile_id": self.profile_scope, "auth_generation": generation,
+                    "recovery_scope_token": scope_token, "space_id": space.id,
+                    "case_folder": request["case_folder"], "items": items, "read_only": true,
+                    "cloud_mutated": false,
+                });
+                if serde_json::to_vec(&data)
+                    .map_err(|_| "Could not encode verified upload metadata")?
+                    .len()
+                    > 512 * 1024
+                {
+                    return Err("Verified uploads exceed the display bound".into());
+                }
+                Ok(data)
+            }
+            VerifiedCreateResult::Completed => Ok(json!({
+                "profile_id": self.profile_scope, "auth_generation": generation,
+                "recovery_scope_token": scope_token, "record_id": request["record_id"],
+                "generation": request["generation"], "cloud_mutated": false,
+                "local_completion": "completed", "remote_verified": true,
+                "original_snapshot_retained": true,
+            })),
+        }
     }
 }

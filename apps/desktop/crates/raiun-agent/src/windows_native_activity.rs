@@ -42,6 +42,11 @@ pub(super) struct Observation {
     owner_step_total_ms: Option<u64>,
     owner_step_max_ms: Option<u64>,
     activity: Option<ActivitySnapshot>,
+    /// Non-secret packed recovery notes (fixed labels, ms, StoreError variant).
+    packed_diagnostics: Vec<String>,
+    /// Per-file create phase timings: last completed file and rolling averages
+    /// over the last 32 (fixed labels + ms only).
+    create_timing: serde_json::Value,
 }
 impl Observation {
     pub(super) fn unavailable() -> Self {
@@ -55,6 +60,8 @@ impl Observation {
             owner_step_total_ms: None,
             owner_step_max_ms: None,
             activity: None,
+            packed_diagnostics: packed_diagnostics(),
+            create_timing: super::windows_file_create_producer::create_timing_summary(),
         }
     }
 }
@@ -174,6 +181,8 @@ impl Cache {
             owner_step_total_ms: sample.totals.map(|t| t.total_ms),
             owner_step_max_ms: sample.totals.map(|t| t.max_ms),
             activity: Some(sample.activity.clone()),
+            packed_diagnostics: packed_diagnostics(),
+            create_timing: super::windows_file_create_producer::create_timing_summary(),
         };
         if !self.current(&sample.owner, generation, connected) {
             return Observation::unavailable();
@@ -254,4 +263,24 @@ fn current_binding(agent: &WindowsAgent, state: &AccountState) -> Option<ActiveP
         personal_root_resource_id: personal_root.clone(),
     };
     Some(binding)
+}
+
+fn packed_diagnostics() -> Vec<String> {
+    let mut notes = if let Some(sqlite) =
+        raiun_cloudfiles_windows::streamed_store::installed_sqlite_recovery()
+    {
+        let mut notes = sqlite.diagnostics();
+        notes.extend(raiun_cloudfiles_windows::recent_native_notes());
+        notes.push(format!(
+            "post_put_stat_retries={}",
+            raiun_opencloud::post_put_stat_retries()
+        ));
+        notes
+    } else {
+        raiun_cloudfiles_windows::installed_packed_recovery()
+            .map(|handle| handle.diagnostics())
+            .unwrap_or_default()
+    };
+    raiun_cloudfiles_windows::append_recovery_checkpoint_timing(&mut notes);
+    notes
 }

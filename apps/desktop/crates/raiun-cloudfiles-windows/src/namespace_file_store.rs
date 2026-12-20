@@ -1,5 +1,6 @@
 //! Protected local CreateFile/snapshot joins. No network/native permission,
 //! existing-resource baseline, adoption, replay or deletion is provided here.
+use super::namespace_rename_store::HistorySelection;
 use super::*;
 use crate::namespace_intent::{
     ContinuedEditReference, NamespaceAttention, NamespaceEvent, NamespaceEventKind,
@@ -9,8 +10,10 @@ use crate::namespace_intent::{
 
 pub(super) const ROOT: &str = "namespace-file-v1";
 const DOMAIN: &[u8] = b"raiun/namespace-file-join/v1\0";
-const MAX_RECORDS: usize = 2000;
+// A record occupies at least one entry, so the entry ceiling bounds records.
+const MAX_RECORDS: usize = raiun_core::windows_recovery_policy::MAX_STATE_ENTRIES_LIMIT;
 const MAX_SCOPES: usize = 256;
+pub(super) const MAX_FILE_EVENTS: u64 = 128;
 
 /// Authenticated support metadata grouped without record IDs, paths or report
 /// text. These historical categories grant no native or recovery authority.
@@ -91,6 +94,7 @@ fn pending_classification(
         Some(NamespaceAttention::Conflict) => "conflict",
         Some(NamespaceAttention::Deferred) => "deferred",
         Some(NamespaceAttention::Uncertain) => "uncertain",
+        Some(NamespaceAttention::AbandonedBeforeDispatch) => "abandoned_before_dispatch",
     };
     let (snapshot_state, attempt_id, attempts) = match state {
         StreamedAttemptState::NotAttempted => ("not_attempted", None, None),
@@ -272,6 +276,16 @@ pub struct StoredFileJoin {
     progress: NamespaceProgressSnapshot,
     commitment: [u8; 32],
 }
+
+/// Authenticated saved-upload metadata. Selection grants no completion authority.
+#[cfg(windows)]
+#[derive(Serialize)]
+pub struct VerifiedOriginalCreate {
+    pub record_id: String,
+    pub generation: u64,
+    pub relative_path: String,
+    pub bytes: u64,
+}
 impl StoredFileJoin {
     pub fn key(&self) -> &FileCreateKey {
         &self.key
@@ -284,6 +298,10 @@ impl StoredFileJoin {
     }
     pub fn manifest_commitment_sha256(&self) -> &[u8; 32] {
         &self.joined.snapshot.manifest_commitment
+    }
+    #[cfg(windows)]
+    pub(crate) fn same_historical_revision(&self, other: &Self) -> bool {
+        self.key == other.key && self.commitment == other.commitment
     }
     /// Recovered Submitted is projected as Uncertain, never a fresh permit.
     pub fn progress(&self) -> NamespaceProgressSnapshot {
@@ -298,7 +316,582 @@ struct Loaded {
     record: StoredFileJoin,
     checked: NamespaceIntentProgress,
     remote: Option<crate::namespace_intent::NamespaceDestinationReport>,
+    #[cfg(windows)]
+    continued_snapshot: Option<StreamedRecordKey>,
 }
+
+enum JoinRead {
+    Body,
+    Metadata,
+    Refold { check_body: bool },
+}
+
+fn is_original_ack(state: StreamedAttemptState) -> bool {
+    state
+        == (StreamedAttemptState::LocallyAcknowledged {
+            attempt_id: 0,
+            attempts: 0,
+        })
+}
+
+#[cfg(windows)]
+impl Loaded {
+    fn historical_original_report(
+        &self,
+    ) -> Result<&crate::namespace_intent::NamespaceDestinationReport, StoreError> {
+        let progress = self.record.progress;
+        if progress.remote != NamespacePhase::Verified
+            || progress.sequence != 2
+            || progress.attention.is_some()
+            || progress.local_completed
+            || progress.continued
+            || progress.recorded_complete
+            || progress.source_removal.is_some()
+            || self.continued_snapshot.is_some()
+        {
+            return Err(StoreError::Invalid);
+        }
+        self.remote.as_ref().ok_or(StoreError::IncompleteEvidence)
+    }
+}
+/// ALL-scope duplicate predicate facts. Constructed only after the original
+/// FileJoin/FSM/snapshot reference decoder, including immutable body presence.
+/// Scope is sealed historical AAD, never a claim of current authentication.
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct FileDuplicateFact {
+    scope: EditJournalScope,
+    id: String,
+    generation: u64,
+    snapshot: [u8; 32],
+    file: crate::LocalFileIdentity,
+    parent: crate::LocalFileIdentity,
+    name: String,
+}
+pub(super) type DuplicateAccountRoot = (String, String, String, u32, u64);
+pub(super) type DuplicateNativeFile = (DuplicateAccountRoot, u32, u64);
+pub(super) type DuplicateNativeName = (DuplicateAccountRoot, u32, u64, String);
+impl FileDuplicateFact {
+    fn from_decoded(record: &StoredFileJoin) -> Result<Self, StoreError> {
+        let destination = destination(record.intent()).map_err(|_| StoreError::CorruptEvidence)?;
+        if destination.parent.scope != record.key.scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        Ok(Self {
+            scope: record.key.scope.clone(),
+            id: record.key.id.clone(),
+            generation: record.key.generation,
+            snapshot: record.joined.snapshot.manifest_commitment,
+            file: destination.local_file,
+            parent: destination.parent.local_file,
+            name: destination.name.clone(),
+        })
+    }
+    pub(super) fn identity(&self) -> (&EditJournalScope, &str) {
+        (&self.scope, &self.id)
+    }
+    pub(super) fn snapshot(&self) -> [u8; 32] {
+        self.snapshot
+    }
+    pub(super) fn file_key(&self) -> DuplicateNativeFile {
+        Self::candidate_keys(&self.scope, self.file, self.parent, &self.name).0
+    }
+    pub(super) fn name_key(&self) -> DuplicateNativeName {
+        Self::candidate_keys(&self.scope, self.file, self.parent, &self.name).1
+    }
+    pub(super) fn candidate_keys(
+        scope: &EditJournalScope,
+        file: crate::LocalFileIdentity,
+        parent: crate::LocalFileIdentity,
+        name: &str,
+    ) -> (DuplicateNativeFile, DuplicateNativeName) {
+        // EXACT account_root: Space/resource IDs deliberately do not participate.
+        // The original name predicate is case-sensitive equality.
+        let account = (
+            scope.profile_id.clone(),
+            scope.server_origin.clone(),
+            scope.account_subject.clone(),
+            scope.root_volume_serial,
+            scope.root_file_index,
+        );
+        (
+            (account.clone(), file.volume_serial, file.file_index),
+            (
+                account,
+                parent.volume_serial,
+                parent.file_index,
+                name.to_owned(),
+            ),
+        )
+    }
+    pub(super) fn projection_bytes(&self) -> usize {
+        // Include duplicated hash keys and logical identity strings, not merely
+        // the fact's heap storage. Existing metadata projection cap is unchanged.
+        std::mem::size_of::<Self>()
+            + std::mem::size_of::<DuplicateNativeFile>()
+            + std::mem::size_of::<DuplicateNativeName>()
+            + 32
+            + 3 * (self.scope.profile_id.len()
+                + self.scope.server_origin.len()
+                + self.scope.account_subject.len())
+            + self.scope.space_id.len()
+            + self.scope.root_resource_id.len()
+            + 2 * self.id.len()
+            + 2 * self.name.len()
+            + 64
+    }
+    pub(super) fn decode_selected_locked(
+        root: Arc<dyn Directory>,
+        protector: Arc<dyn EditRecordProtector>,
+        policy: StorePolicy,
+        scope: &EditJournalScope,
+        id: &str,
+        budget: &mut Budget,
+    ) -> Result<Self, StoreError> {
+        validate_scope(scope)?;
+        if !valid_id(id) {
+            return Err(StoreError::Invalid);
+        }
+        let files = root.child(ROOT, false)?;
+        let key = scope_key(scope)?;
+        if read_catalog(&*files, &*protector, &key, budget)? != *scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let directory = files.child(&key, false)?;
+        let indexed = directory.selected_record_entries(id, budget.remaining_entries())?;
+        let only_selected = indexed.is_some();
+        let names = match indexed {
+            Some(names) => names,
+            None => directory.entries(budget.remaining_entries())?,
+        };
+        budget.entries(names.len())?;
+        let mut unique = std::collections::HashSet::new();
+        for name in &names {
+            if !unique.insert(name) {
+                return Err(StoreError::CorruptEvidence);
+            }
+            let (record, suffix) = record_name(name)?;
+            if only_selected && record != id {
+                return Err(StoreError::CorruptEvidence);
+            }
+            if record == id && suffix == "dispatch.lock" {
+                let pin = directory.open(name)?;
+                if pin.len()? != 0 {
+                    return Err(StoreError::CorruptEvidence);
+                }
+                pin.verify()?;
+            }
+        }
+        if !names.iter().any(|name| name == &format!("{id}.intent")) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        let decoder = FileCreateStore {
+            base: SnapshotStore::from_directory(
+                Arc::clone(&root),
+                scope.clone(),
+                protector,
+                policy,
+            )?,
+        };
+        let history = decoder.base.selected_namespace_snapshot_histories();
+        let loaded = decoder.load_names_with_history(
+            &*directory,
+            id,
+            scope,
+            &names,
+            budget,
+            true,
+            Some(&history),
+        )?;
+        let fact = Self::from_decoded(&loaded.record)?;
+        directory.verify()?;
+        files.verify()?;
+        root.verify()?;
+        Ok(fact)
+    }
+}
+
+/// Complete original ALL-scope duplicate discovery. No provider filtering and
+/// no body bytes read: require_body retains original body length/pin checks.
+pub(super) fn duplicate_facts_existing_locked(
+    root: Arc<dyn Directory>,
+    protector: Arc<dyn EditRecordProtector>,
+    policy: StorePolicy,
+    budget: &mut Budget,
+) -> Result<Vec<FileDuplicateFact>, StoreError> {
+    root.verify()?;
+    let names = root.entries(budget.remaining_entries())?;
+    budget.entries(names.len())?;
+    validate_root_catalog_scope_union(&*root, &*protector, &names, budget)?;
+    if !names.contains(&ROOT.to_owned()) {
+        root.verify()?;
+        return Ok(Vec::new());
+    }
+    let files = root.child(ROOT, false)?;
+    let scopes = catalogs(&*files, &*protector, budget)?;
+    let mut result = Vec::new();
+    for (key, scope) in scopes {
+        let directory = files.child(&key, false)?;
+        let names = directory.entries(budget.remaining_entries())?;
+        budget.entries(names.len())?;
+        let members = group_record_names(&*directory, &names)?;
+        if result
+            .len()
+            .checked_add(members.len())
+            .is_none_or(|count| count > MAX_RECORDS)
+        {
+            return Err(StoreError::ScanLimit);
+        }
+        let decoder = FileCreateStore {
+            base: SnapshotStore::from_directory(
+                Arc::clone(&root),
+                scope.clone(),
+                Arc::clone(&protector),
+                policy,
+            )?,
+        };
+        let history = decoder.base.namespace_snapshot_histories();
+        for (id, names) in members {
+            let loaded = decoder.load_names_with_history(
+                &*directory,
+                id,
+                &scope,
+                &names,
+                budget,
+                true,
+                Some(&history),
+            )?;
+            result.push(FileDuplicateFact::from_decoded(&loaded.record)?);
+        }
+        directory.verify()?;
+    }
+    files.verify()?;
+    root.verify()?;
+    Ok(result)
+}
+
+/// Immutable facts emitted only by the original fully checked file/snapshot
+/// decoder. This carries dependency metadata, never source bytes or a send,
+/// native completion, replay or generic healthy-history capability.
+#[derive(Clone)]
+pub(super) struct FileDependency {
+    scope: EditJournalScope,
+    id: String,
+    generation: u64,
+    commitment: [u8; 32],
+    progress: NamespaceProgressSnapshot,
+    remote_present: bool,
+    acknowledged_gap: bool,
+    snapshot: StreamedRecordKey,
+    snapshot_state: StreamedAttemptState,
+    continued_snapshot: Option<StreamedRecordKey>,
+    parent_remote_id: String,
+    name: String,
+    relative_path: String,
+    snapshot_binding_bytes: usize,
+}
+
+/// Exact, read-only receipt eligibility derived from the authenticated
+/// FileJoin/FSM and snapshot decoder. This is metadata for a later owner-side
+/// optimization only; it grants no cleanup, replay, dispatch, or native
+/// authority.
+#[cfg(windows)]
+pub(super) struct VerifiedUploadReceipt<'a>(&'a FileDependency);
+
+#[cfg(windows)]
+impl VerifiedUploadReceipt<'_> {
+    pub(super) fn scope(&self) -> &EditJournalScope {
+        &self.0.scope
+    }
+
+    pub(super) fn join_id(&self) -> &str {
+        &self.0.id
+    }
+
+    pub(super) fn join_commitment(&self) -> &[u8; 32] {
+        &self.0.commitment
+    }
+
+    /// The complete bounded membership is exactly one original snapshot.
+    pub(super) fn snapshot(&self) -> &StreamedRecordKey {
+        &self.0.snapshot
+    }
+}
+
+impl FileDependency {
+    fn from_decoded(
+        loaded: &Loaded,
+        manifest: &SnapshotManifest,
+        snapshot_state: StreamedAttemptState,
+        acknowledged_gap: bool,
+    ) -> Result<Self, StoreError> {
+        let destination =
+            destination(&loaded.record.joined.intent).map_err(|_| StoreError::CorruptEvidence)?;
+        let snapshot = StreamedRecordKey::from_manifest(manifest)?;
+        if snapshot.scope() != &loaded.record.key.scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let encoded_binding = Zeroizing::new(
+            serde_json::to_vec(manifest.binding()).map_err(|_| StoreError::CorruptEvidence)?,
+        );
+        #[cfg(windows)]
+        let continued_snapshot = loaded.continued_snapshot.clone();
+        #[cfg(not(windows))]
+        let continued_snapshot: Option<StreamedRecordKey> = None;
+        let continued_binding_bytes = continued_snapshot
+            .as_ref()
+            .map(StreamedRecordKey::projection_metadata_bytes)
+            .transpose()?
+            .unwrap_or(0);
+        Ok(Self {
+            scope: loaded.record.key.scope.clone(),
+            id: loaded.record.key.id.clone(),
+            generation: loaded.record.key.generation,
+            commitment: loaded.record.commitment,
+            progress: loaded.record.progress,
+            remote_present: loaded.remote.is_some(),
+            acknowledged_gap,
+            snapshot,
+            snapshot_state,
+            continued_snapshot,
+            parent_remote_id: destination.parent.remote.resource_id.clone(),
+            name: destination.name.clone(),
+            relative_path: manifest.binding().relative_path.clone(),
+            snapshot_binding_bytes: encoded_binding
+                .len()
+                .checked_add(continued_binding_bytes)
+                .ok_or(StoreError::ScanLimit)?,
+        })
+    }
+    fn isolated_progress(progress: NamespaceProgressSnapshot, remote_present: bool) -> bool {
+        ((progress.remote == NamespacePhase::Submitted
+            && progress.sequence == 1
+            && progress.attention.is_none())
+            || (progress.remote == NamespacePhase::Submitted
+                && progress.sequence == 2
+                // Deferred = the server definitely refused the create PUT;
+                // it is strictly less remote evidence than Uncertain, so it
+                // is isolated (exempt for disjoint targets) on the same terms.
+                && matches!(
+                    progress.attention,
+                    Some(NamespaceAttention::Uncertain | NamespaceAttention::Deferred)
+                )
+                && !remote_present)
+            || (progress.remote == NamespacePhase::Verified
+                && progress.sequence == 2
+                && progress.attention.is_none()
+                && remote_present))
+            && !progress.local_completed
+            && !progress.continued
+            && !progress.recorded_complete
+            && progress.source_removal.is_none()
+    }
+    /// Rebuild only this record's original FSM and referenced snapshot joins
+    /// after a typed packed transaction. Caller retains owner/quota exclusion.
+    /// Names are obtained from the authoritative complete Directory, never a
+    /// caller-provided filtered event list or a saved highest sequence.
+    pub(super) fn decode_one_existing_locked(
+        root: Arc<dyn Directory>,
+        protector: Arc<dyn EditRecordProtector>,
+        policy: StorePolicy,
+        scope: &EditJournalScope,
+        id: &str,
+        check_body: bool,
+        budget: &mut DiscoveryBudget,
+    ) -> Result<(Self, FileDuplicateFact), StoreError> {
+        policy.validate()?;
+        validate_scope(scope)?;
+        if !valid_id(id) {
+            return Err(StoreError::Invalid);
+        }
+        let files = root.child(ROOT, false)?;
+        let scope_key = scope_key(scope)?;
+        if read_catalog(&*files, &*protector, &scope_key, budget)? != *scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let directory = files.child(&scope_key, false)?;
+        let indexed = directory.selected_record_entries(id, budget.remaining_entries())?;
+        let only_selected = indexed.is_some();
+        let names = match indexed {
+            Some(names) => names,
+            None => directory.entries(budget.remaining_entries())?,
+        };
+        budget.entries(names.len())?;
+        let mut unique = std::collections::HashSet::new();
+        let mut selected = Vec::new();
+        for name in &names {
+            if !unique.insert(name) {
+                return Err(StoreError::CorruptEvidence);
+            }
+            let (record, suffix) = record_name(name)?;
+            if only_selected && record != id {
+                return Err(StoreError::CorruptEvidence);
+            }
+            if record == id {
+                if suffix == "dispatch.lock" {
+                    let lock = directory.open(name)?;
+                    if lock.len()? != 0 {
+                        return Err(StoreError::CorruptEvidence);
+                    }
+                    lock.verify()?;
+                }
+                selected.push(name.clone());
+            }
+        }
+        if !selected.iter().any(|name| name == &format!("{id}.intent")) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        let decoder = FileCreateStore {
+            base: SnapshotStore::from_directory(
+                Arc::clone(&root),
+                scope.clone(),
+                Arc::clone(&protector),
+                policy,
+            )?,
+        };
+        let history = decoder.base.selected_namespace_snapshot_histories();
+        // The owner/quota lease and history head are fixed for this refold.
+        // Use the same authenticated reference for completion and gap checks.
+        let (loaded, evidence) = decoder.load_join_evidence(
+            &*directory,
+            id,
+            scope,
+            &selected,
+            budget,
+            JoinRead::Refold { check_body },
+            Some(&history),
+        )?;
+        let (manifest, original_state) = evidence.ok_or(StoreError::IncompleteEvidence)?;
+        let gap = decoder.needs_original_ack_check(&loaded)? && is_original_ack(original_state);
+        let fact = Self::from_decoded(&loaded, &manifest, original_state, gap)?;
+        directory.verify()?;
+        files.verify()?;
+        root.verify()?;
+        Ok((fact, FileDuplicateFact::from_decoded(&loaded.record)?))
+    }
+    pub(super) fn sequence(&self) -> u64 {
+        self.progress.sequence
+    }
+    pub(super) fn identity(&self) -> (&EditJournalScope, &str, u64, [u8; 32]) {
+        (&self.scope, &self.id, self.generation, self.commitment)
+    }
+    pub(super) fn unresolved(&self) -> bool {
+        !self.progress.recorded_complete
+    }
+    pub(super) fn acknowledged_gap(&self) -> bool {
+        self.acknowledged_gap
+    }
+    pub(super) fn snapshot(&self) -> &StreamedRecordKey {
+        &self.snapshot
+    }
+    pub(super) fn snapshot_state(&self) -> StreamedAttemptState {
+        self.snapshot_state
+    }
+    pub(super) fn referenced_snapshots(&self) -> impl Iterator<Item = &StreamedRecordKey> {
+        std::iter::once(&self.snapshot).chain(self.continued_snapshot.iter())
+    }
+
+    /// Return a receipt only for the strict terminal combination already
+    /// proven by the existing decoder: RemoteVerified followed by the
+    /// authenticated LocalCompleted terminal step (sequence 3), no
+    /// continuation/attention/source-removal, and the original snapshot's
+    /// zero-attempt local acknowledgement. Any unfinished/ambiguous state or
+    /// non-one-to-one membership is refused.
+    #[cfg(windows)]
+    pub(super) fn verified_upload_receipt(&self) -> Option<VerifiedUploadReceipt<'_>> {
+        if self.progress.remote != NamespacePhase::Verified
+            || self.progress.sequence != 3
+            || self.progress.attention.is_some()
+            || !self.progress.local_completed
+            || self.progress.continued
+            || !self.progress.recorded_complete
+            || self.progress.source_removal.is_some()
+            || !self.remote_present
+            || self.continued_snapshot.is_some()
+            || self.snapshot_state
+                != (StreamedAttemptState::LocallyAcknowledged {
+                    attempt_id: 0,
+                    attempts: 0,
+                })
+            || self.snapshot.scope() != &self.scope
+            || self.snapshot.generation() != self.generation
+        {
+            return None;
+        }
+        Some(VerifiedUploadReceipt(self))
+    }
+    pub(super) fn projection_bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + self.id.len()
+            + self.parent_remote_id.len()
+            + self.name.len()
+            + self.relative_path.len()
+            + self.scope.profile_id.len()
+            + self.scope.server_origin.len()
+            + self.scope.account_subject.len()
+            + self.scope.space_id.len()
+            + self.scope.root_resource_id.len()
+            + self.snapshot.record_id().len()
+            + self.snapshot_binding_bytes
+    }
+    /// `exemptible_snapshot_state` for this record's own progress.
+    pub(super) fn exemptible_state(&self, state: StreamedAttemptState) -> bool {
+        exemptible_snapshot_state(state, self.progress, self.remote_present)
+    }
+    pub(super) fn exemption_for(
+        &self,
+        candidate: &EditJournalScope,
+        target: Option<&crate::fresh_create_target::FreshCreateTarget>,
+    ) -> Option<StreamedRecordKey> {
+        let different = self.scope.space_id != candidate.space_id
+            && self.scope.root_resource_id != candidate.root_resource_id;
+        let same = self.scope.space_id == candidate.space_id
+            && self.scope.root_resource_id == candidate.root_resource_id;
+        if (!different && !(same && target.is_some()))
+            || !Self::isolated_progress(self.progress, self.remote_present)
+            || !exemptible_snapshot_state(self.snapshot_state, self.progress, self.remote_present)
+        {
+            return None;
+        }
+        (different
+            || (same
+                && target.is_some_and(|target| {
+                    target.definitely_disjoint_from_file(
+                        &self.parent_remote_id,
+                        &self.name,
+                        &self.relative_path,
+                    )
+                })))
+        .then(|| self.snapshot.clone())
+    }
+}
+
+/// Snapshot states a pending fresh-create record may have and still be
+/// exempt for a DEFINITELY DISJOINT target: never attempted, or exactly the
+/// create-acknowledgement intermediate (`VerifiedApplied` with zero snapshot
+/// ledger PUTs, written by `acknowledge_create` before its LocallyAcknowledged
+/// step) and only for a RemoteVerified / sequence 2 / remote-present /
+/// no-attention / not-completed file record. Every other state still blocks.
+pub(super) fn exemptible_snapshot_state(
+    state: StreamedAttemptState,
+    progress: NamespaceProgressSnapshot,
+    remote_present: bool,
+) -> bool {
+    state == StreamedAttemptState::NotAttempted
+        || (state
+            == (StreamedAttemptState::VerifiedApplied {
+                attempt_id: 0,
+                attempts: 0,
+            })
+            && progress.remote == NamespacePhase::Verified
+            && progress.sequence == 2
+            && progress.attention.is_none()
+            && remote_present
+            && !progress.local_completed
+            && !progress.continued
+            && !progress.recorded_complete
+            && progress.source_removal.is_none())
+}
+
 /// Complete local byte authentication only. This is not server/native evidence.
 pub struct VerifiedFileJoin {
     record: StoredFileJoin,
@@ -339,6 +932,12 @@ impl VerifiedFileJoin {
 /// authority and cannot be reconstructed from a serialized header.
 pub struct PublishedFileJoin {
     verified: VerifiedFileJoin,
+    /// Dispatch lock created in the same transaction as the intent. It marks
+    /// no earlier claim; `claimed` keeps the fresh handoff single use.
+    #[cfg(windows)]
+    fresh_lock: Option<Identity>,
+    #[cfg(windows)]
+    claimed: std::sync::atomic::AtomicBool,
 }
 impl PublishedFileJoin {
     pub fn record(&self) -> &StoredFileJoin {
@@ -351,6 +950,26 @@ impl PublishedFileJoin {
 pub struct FileCreateStore {
     base: Arc<SnapshotStore>,
 }
+
+#[cfg(windows)]
+pub(crate) struct SqliteInspectedFileJoins {
+    by_scope: std::collections::HashMap<String, Vec<StoredFileJoin>>,
+}
+
+#[cfg(windows)]
+impl SqliteInspectedFileJoins {
+    pub(crate) fn take_scope(
+        &mut self,
+        store: &SnapshotStore,
+    ) -> Result<Vec<StoredFileJoin>, StoreError> {
+        let records = self.by_scope.remove(&store.key).unwrap_or_default();
+        if records.iter().any(|record| record.key.scope != store.scope) {
+            return Err(StoreError::CorruptEvidence);
+        }
+        Ok(records)
+    }
+}
+
 impl FileCreateStore {
     /// Existing-only authenticated join scopes, including scopes whose
     /// referenced snapshot catalog must still be checked by the caller.
@@ -402,6 +1021,10 @@ impl FileCreateStore {
     }
     fn reserve(&self, bytes: u64, entries: usize) -> Result<Box<dyn PinnedRead>, StoreError> {
         let lease = self.base.acquire_lock()?;
+        self.check_capacity_while_locked(bytes, entries)?;
+        Ok(lease)
+    }
+    fn check_capacity_while_locked(&self, bytes: u64, entries: usize) -> Result<(), StoreError> {
         let usage = self.base.inventory()?;
         if usage
             .bytes
@@ -417,7 +1040,7 @@ impl FileCreateStore {
         {
             return Err(StoreError::ScanLimit);
         }
-        Ok(lease)
+        Ok(())
     }
     fn directory(&self, create: bool) -> Result<Arc<dyn Directory>, StoreError> {
         if create {
@@ -453,10 +1076,38 @@ impl FileCreateStore {
     }
     pub fn publish_fresh(
         self: &Arc<Self>,
-        mut draft: NamespaceIntent,
+        draft: NamespaceIntent,
         committed: CommittedSnapshot,
         path: CapturedCreatePath,
         cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<PublishedFileJoin, StoreError> {
+        self.publish_fresh_inner(draft, &committed, path, cancelled, None)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn publish_fresh_retained(
+        self: &Arc<Self>,
+        draft: NamespaceIntent,
+        committed: RetainedCommittedSnapshot,
+        path: CapturedCreatePath,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<PublishedFileJoin, StoreError> {
+        self.publish_fresh_inner(
+            draft,
+            &committed.committed,
+            path,
+            cancelled,
+            Some(&*committed.lease),
+        )
+    }
+
+    fn publish_fresh_inner(
+        self: &Arc<Self>,
+        mut draft: NamespaceIntent,
+        committed: &CommittedSnapshot,
+        path: CapturedCreatePath,
+        cancelled: &mut dyn FnMut() -> bool,
+        retained_quota: Option<&dyn PinnedRead>,
     ) -> Result<PublishedFileJoin, StoreError> {
         // Metadata equality cannot prove same-root capture provenance.
         if !Arc::ptr_eq(&committed.store, &self.base) {
@@ -484,26 +1135,48 @@ impl FileCreateStore {
         if path.local_components != local {
             return Err(StoreError::Invalid);
         }
-        // Full body authentication is deliberately BEFORE any quota lease.
-        let snapshot = self.base.open_verified_key(&key, cancelled)?;
+        // The commit already decoded this exact ciphertext in this process.
+        // The ordinary path rechecks it before acquiring quota.
+        let snapshot = self.base.open_committed(committed, cancelled)?;
         if StreamedRecordKey::from_manifest(snapshot.manifest())? != key {
             return Err(StoreError::CorruptEvidence);
         }
         if cancelled() {
             return Err(StoreError::Snapshot(SnapshotError::Cancelled));
         }
-        let quota = self.reserve((META_LIMIT as u64) * 4, 7)?;
-        let prior = self.discover_all_while_locked(&*quota)?;
+        let acquired_quota;
+        let quota = if let Some(quota) = retained_quota {
+            quota.verify()?;
+            self.check_capacity_while_locked((META_LIMIT as u64) * 4, 7)?;
+            quota
+        } else {
+            acquired_quota = self.reserve((META_LIMIT as u64) * 4, 7)?;
+            &*acquired_quota
+        };
         let desired = destination(&draft)?;
-        for record in prior {
-            let old = destination(record.intent())?;
-            if record.joined.snapshot.manifest_commitment == joined.snapshot.manifest_commitment
-                || (account_root(&old.parent.scope, &desired.parent.scope)
-                    && (old.local_file == desired.local_file
-                        || (old.parent.local_file == desired.parent.local_file
-                            && old.name == desired.name)))
-            {
-                return Err(StoreError::Invalid);
+        match self.base.root.file_create_duplicate(
+            &desired.parent.scope,
+            &joined.snapshot.manifest_commitment,
+            desired.local_file,
+            desired.parent.local_file,
+            &desired.name,
+        )? {
+            Some(true) => return Err(StoreError::Invalid),
+            Some(false) => {}
+            None => {
+                let prior = self.discover_all_while_locked(quota)?;
+                for record in prior {
+                    let old = destination(record.intent())?;
+                    if record.joined.snapshot.manifest_commitment
+                        == joined.snapshot.manifest_commitment
+                        || (account_root(&old.parent.scope, &desired.parent.scope)
+                            && (old.local_file == desired.local_file
+                                || (old.parent.local_file == desired.parent.local_file
+                                    && old.name == desired.name)))
+                    {
+                        return Err(StoreError::Invalid);
+                    }
+                }
             }
         }
         snapshot.verify_pin()?;
@@ -536,8 +1209,24 @@ impl FileCreateStore {
         if bytes.len() > META_LIMIT {
             return Err(StoreError::Quota);
         }
-        persist_metadata(&*directory, &format!("{}.intent", key.id), &bytes)
+        let intent_name = format!("{}.intent", key.id);
+        let lock_name = format!("{}.dispatch.lock", key.id);
+        let published = directory
+            .persist_group_atomic(&MemberGroup {
+                body: None,
+                members: &[
+                    NewMember::Metadata {
+                        name: &intent_name,
+                        sealed: &bytes,
+                    },
+                    NewMember::Lock { name: &lock_name },
+                ],
+            })
             .map_err(|_| StoreError::PublicationUncertain)?;
+        if published.is_none() {
+            persist_metadata(&*directory, &intent_name, &bytes)
+                .map_err(|_| StoreError::PublicationUncertain)?;
+        }
         let loaded = self.load(
             &*directory,
             &key.id,
@@ -558,6 +1247,17 @@ impl FileCreateStore {
                 #[cfg(windows)]
                 remote_report: loaded.remote,
             },
+            #[cfg(windows)]
+            fresh_lock: published
+                .map(|members| {
+                    members
+                        .get(1)
+                        .copied()
+                        .ok_or(StoreError::PublicationUncertain)
+                })
+                .transpose()?,
+            #[cfg(windows)]
+            claimed: std::sync::atomic::AtomicBool::new(false),
         })
     }
     /// Authenticated metadata/reference discovery; no body bytes read.
@@ -594,14 +1294,227 @@ impl FileCreateStore {
             return Err(StoreError::CorruptEvidence);
         }
         quota.lock_exclusive()?;
+        let mut records = self.discover_existing_with_quota_bounded(budget, &*quota)?;
+        records.retain(|record| record.key.scope == self.base.scope);
+        Ok(records)
+    }
+
+    /// Authenticate all joins once under the caller's retained SQLite inspection lease.
+    #[cfg(windows)]
+    pub(crate) fn discover_existing_with_sqlite_inspection_bounded(
+        &self,
+        budget: &mut DiscoveryBudget,
+        inspection: &sqlite_recovery_runtime::SqliteRecoveryInspection<'_>,
+    ) -> Result<SqliteInspectedFileJoins, StoreError> {
+        if !self.base.root.has_atomic_capture_admission() {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        let records = self.discover_existing_with_quota_bounded(budget, inspection.quota())?;
+        let mut by_scope = std::collections::HashMap::<_, Vec<_>>::new();
+        for record in records {
+            by_scope
+                .entry(scope_key(&record.key.scope)?)
+                .or_default()
+                .push(record);
+        }
+        Ok(SqliteInspectedFileJoins { by_scope })
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn inspect_verified_originals(
+        &self,
+        inspection: &sqlite_recovery_runtime::SqliteRecoveryInspection<'_>,
+        case_folder: &str,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<Vec<VerifiedOriginalCreate>, StoreError> {
+        if !crate::opencloud::valid_windows_component(case_folder) {
+            return Err(StoreError::Invalid);
+        }
+        let mut rows = Vec::new();
+        let mut selectors = std::collections::HashSet::new();
+        let mut response_bytes = 0usize;
+        self.inspect_originals_in_scope(
+            inspection,
+            stopped,
+            |record| {
+                Ok(record
+                    .joined
+                    .snapshot
+                    .space_relative_path
+                    .split_once('/')
+                    .is_some_and(|(folder, _)| folder == case_folder))
+            },
+            |record, report| {
+                if rows.len() == 100 {
+                    return Err(StoreError::ScanLimit);
+                }
+                if !selectors.insert((record.snapshot_id().to_owned(), record.key.generation)) {
+                    return Err(StoreError::CorruptEvidence);
+                }
+                let row = VerifiedOriginalCreate {
+                    record_id: record.snapshot_id().to_owned(),
+                    generation: record.key.generation,
+                    relative_path: record.joined.snapshot.space_relative_path,
+                    bytes: report.remote.byte_len,
+                };
+                let bytes = serde_json::to_vec(&row)
+                    .map_err(|_| StoreError::Invalid)?
+                    .len();
+                response_bytes = response_bytes
+                    .checked_add(bytes + 1)
+                    .ok_or(StoreError::ScanLimit)?;
+                if response_bytes > 512 * 1024 {
+                    return Err(StoreError::ScanLimit);
+                }
+                rows.push(row);
+                Ok(())
+            },
+        )?;
+        rows.sort_unstable_by(|left, right| {
+            (&left.relative_path, &left.record_id, left.generation).cmp(&(
+                &right.relative_path,
+                &right.record_id,
+                right.generation,
+            ))
+        });
+        Ok(rows)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn inspect_verified_original(
+        &self,
+        inspection: &sqlite_recovery_runtime::SqliteRecoveryInspection<'_>,
+        snapshot_id: &str,
+        generation: u64,
+        stopped: &mut dyn FnMut() -> bool,
+    ) -> Result<StoredFileJoin, StoreError> {
+        if !valid_id(snapshot_id) || generation == 0 {
+            return Err(StoreError::Invalid);
+        }
+        let mut selected = None;
+        let mut seen = false;
+        self.inspect_originals_in_scope(
+            inspection,
+            stopped,
+            |record| {
+                if record.snapshot_id() != snapshot_id || record.key.generation != generation {
+                    return Ok(false);
+                }
+                if seen {
+                    return Err(StoreError::CorruptEvidence);
+                }
+                seen = true;
+                Ok(true)
+            },
+            |record, _| {
+                selected = Some(record);
+                Ok(())
+            },
+        )?;
+        selected.ok_or(StoreError::IncompleteEvidence)
+    }
+
+    #[cfg(windows)]
+    fn inspect_originals_in_scope(
+        &self,
+        inspection: &sqlite_recovery_runtime::SqliteRecoveryInspection<'_>,
+        stopped: &mut dyn FnMut() -> bool,
+        mut select: impl FnMut(&StoredFileJoin) -> Result<bool, StoreError>,
+        mut visit: impl FnMut(
+            StoredFileJoin,
+            crate::namespace_intent::NamespaceDestinationReport,
+        ) -> Result<(), StoreError>,
+    ) -> Result<(), StoreError> {
+        let base = &self.base;
+        if !base.root.has_atomic_capture_admission() {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        let check_current = |stopped: &mut dyn FnMut() -> bool| {
+            if stopped() {
+                return Err(StoreError::Snapshot(SnapshotError::Cancelled));
+            }
+            inspection.quota().verify()?;
+            base.root.verify()
+        };
+        check_current(stopped)?;
+        let policy = base
+            .policy
+            .retained_history(base.policy.max_state_bytes, base.policy.max_entries);
+        let mut budget = Budget::new(policy);
+        let root = base.root.child(ROOT, false)?;
+        if read_catalog(&*root, &*base.protector, &base.key, &mut budget)? != base.scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let directory = root.child(&base.key, false)?;
+        let names = directory.entries(budget.remaining_entries())?;
+        check_current(stopped)?;
+        budget.entries(names.len())?;
+        let groups = group_record_names_checked(&*directory, &names, false)?;
+        if groups.len() > MAX_RECORDS {
+            return Err(StoreError::ScanLimit);
+        }
+        for (id, names) in groups {
+            if stopped() {
+                return Err(StoreError::Snapshot(SnapshotError::Cancelled));
+            }
+            // A verified original has exactly these visible members. The
+            // decoder still authenticates both events, order and transitions.
+            if names.len() != 4
+                || !names.iter().any(|name| name.ends_with(".dispatch.lock"))
+                || !names
+                    .iter()
+                    .any(|name| name.ends_with(".event.00000000000000000001"))
+                || !names
+                    .iter()
+                    .any(|name| name.ends_with(".event.00000000000000000002"))
+            {
+                continue;
+            }
+            let lock = directory.open(&format!("{id}.dispatch.lock"))?;
+            if lock.len()? != 0 {
+                return Err(StoreError::CorruptEvidence);
+            }
+            lock.verify()?;
+            let loaded =
+                self.load_names_checked(&*directory, id, &base.scope, &names, &mut budget, false)?;
+            if !select(&loaded.record)? {
+                continue;
+            }
+            let report = match loaded.historical_original_report() {
+                Ok(report) => report.clone(),
+                Err(StoreError::Invalid) => continue,
+                Err(error) => return Err(error),
+            };
+            let (manifest, snapshot_directory) =
+                self.reference_manifest_metadata(&loaded.record.joined, &base.scope, &mut budget)?;
+            let body = snapshot_directory.open(&format!("{}.body", loaded.record.snapshot_id()))?;
+            if body.len()? != manifest.container_len() {
+                return Err(StoreError::IncompleteEvidence);
+            }
+            body.verify()?;
+            let key = StreamedRecordKey::from_manifest(&manifest)?;
+            match base.check_historical_create_history(&*snapshot_directory, &key, &mut budget) {
+                Ok(()) => (),
+                Err(StoreError::Invalid) => continue,
+                Err(error) => return Err(error),
+            }
+            visit(loaded.record, report)?;
+        }
+        directory.verify()?;
+        root.verify()?;
+        check_current(stopped)
+    }
+
+    #[cfg(windows)]
+    fn discover_existing_with_quota_bounded(
+        &self,
+        budget: &mut DiscoveryBudget,
+        quota: &dyn PinnedRead,
+    ) -> Result<Vec<StoredFileJoin>, StoreError> {
         quota.verify()?;
         self.base.root.verify()?;
         let result = budget.within_policy(self.base.policy, |budget| {
-            Ok(self
-                .discover_all_bounded_with_history(budget, Some(&*quota))?
-                .into_iter()
-                .filter(|r| r.key.scope == self.base.scope)
-                .collect())
+            self.discover_all_bounded_with_history(budget, Some(quota))
         });
         quota.verify()?;
         self.base.root.verify()?;
@@ -637,22 +1550,8 @@ impl FileCreateStore {
             let directory = root.child(&key, false)?;
             let names = directory.entries(budget.remaining_entries())?;
             budget.entries(names.len())?;
-            let mut ids = std::collections::BTreeSet::new();
-            for name in &names {
-                let (id, suffix) = record_name(name)?;
-                if !names.contains(&format!("{id}.intent")) {
-                    return Err(StoreError::IncompleteEvidence);
-                }
-                if suffix == "dispatch.lock" {
-                    let pin = directory.open(name)?;
-                    if pin.len()? != 0 {
-                        return Err(StoreError::CorruptEvidence);
-                    }
-                    pin.verify()?;
-                }
-                ids.insert(id.to_owned());
-            }
-            if result.len() + ids.len() > MAX_RECORDS {
+            let members = group_record_names(&*directory, &names)?;
+            if result.len() + members.len() > MAX_RECORDS {
                 return Err(StoreError::ScanLimit);
             }
             if let Some(quota) = quota {
@@ -669,12 +1568,12 @@ impl FileCreateStore {
                     )?,
                 };
                 let history = decoder.base.namespace_snapshot_histories();
-                for id in ids {
+                for (id, names) in members {
                     result.push(
                         decoder
                             .load_names_with_history(
                                 &*directory,
-                                &id,
+                                id,
                                 &scope,
                                 &names,
                                 budget,
@@ -687,9 +1586,9 @@ impl FileCreateStore {
                 directory.verify()?;
                 quota.verify()?;
             } else {
-                for id in ids {
+                for (id, names) in members {
                     result.push(
-                        self.load_names(&*directory, &id, &scope, &names, budget)?
+                        self.load_names(&*directory, id, &scope, &names, budget)?
                             .record,
                     );
                 }
@@ -748,16 +1647,38 @@ impl FileCreateStore {
         if checked.record.key != *key {
             return Err(StoreError::CorruptEvidence);
         }
+        self.finish_dispatch(key, directory, quota)
+    }
+    fn finish_dispatch(
+        self: &Arc<Self>,
+        key: &FileCreateKey,
+        directory: Arc<dyn Directory>,
+        quota: Box<dyn PinnedRead>,
+    ) -> Result<FileCreateLease, StoreError> {
         let name = format!("{}.dispatch.lock", key.id);
-        if let Ok((file, _)) = directory.create(&name) {
-            file.sync()?;
-            drop(file);
-        }
-        let mut lock = directory.open(&name)?;
+        let lock = match directory.open(&name) {
+            Ok(lock) => lock,
+            Err(_) => {
+                if let Ok((file, _)) = directory.create(&name) {
+                    file.sync()?;
+                    drop(file);
+                }
+                directory.open(&name)?
+            }
+        };
+        drop(quota); // Never acquire a record lock under quota.lock.
+        self.lock_dispatch(key, directory, lock)
+    }
+
+    fn lock_dispatch(
+        self: &Arc<Self>,
+        key: &FileCreateKey,
+        directory: Arc<dyn Directory>,
+        mut lock: Box<dyn PinnedRead>,
+    ) -> Result<FileCreateLease, StoreError> {
         if lock.len()? != 0 {
             return Err(StoreError::CorruptEvidence);
         }
-        drop(quota); // Never acquire a record lock under quota.lock.
         lock.lock_exclusive()?;
         lock.verify()?;
         let loaded = self.load(
@@ -776,7 +1697,143 @@ impl FileCreateStore {
             loaded,
             submitted_here: false,
             poisoned: false,
+            fresh_step: None,
         })
+    }
+    /// A grouped publication already paid for its dispatch lock. Take that
+    /// exact lock without allocating anything or queuing behind snapshot
+    /// writers. Submitted still needs fresh quota and a durable readback.
+    #[cfg(windows)]
+    pub(crate) fn acquire_dispatch_fresh(
+        self: &Arc<Self>,
+        published: &PublishedFileJoin,
+    ) -> Result<FileCreateLease, StoreError> {
+        let key = published.record().key();
+        if key.scope != self.base.scope {
+            return Err(StoreError::Invalid);
+        }
+        published.verified.verify_pin()?;
+        let directory = self.directory(false)?;
+        let mut lease = if let Some(identity) = published.fresh_lock {
+            let lock_name = format!("{}.dispatch.lock", key.id);
+            let lock = directory.open(&lock_name)?;
+            if lock.identity() != identity {
+                return Err(StoreError::IncompleteEvidence);
+            }
+            // The scope-wide load runs under the record lock. Recheck the
+            // complete indexed membership there too, including the absence
+            // of events. Never create a replacement for a missing lock.
+            let lease = self.lock_dispatch(key, directory, lock)?;
+            let names = lease
+                .directory
+                .selected_record_entries(&key.id, self.base.policy.max_entries)?
+                .ok_or(StoreError::IncompleteEvidence)?;
+            if names.len() != 2
+                || !names.contains(&format!("{}.intent", key.id))
+                || !names.contains(&lock_name)
+            {
+                return Err(StoreError::IncompleteEvidence);
+            }
+            lease._lock.verify()?;
+            lease
+        } else {
+            // Loose publication still needs capacity to create its lock.
+            let quota = self.reserve(0, 1)?;
+            let mut budget = Budget::new(self.base.policy);
+            let loaded = if let Some(names) =
+                directory.selected_record_entries(&key.id, self.base.policy.max_entries)?
+            {
+                budget.entries(names.len())?;
+                if names.len() != 1 || names[0] != format!("{}.intent", key.id) {
+                    return Err(StoreError::IncompleteEvidence);
+                }
+                self.load_names(&*directory, &key.id, &key.scope, &names, &mut budget)?
+            } else {
+                self.load(&*directory, &key.id, &key.scope, &mut budget)?
+            };
+            if loaded.record.key != *key
+                || loaded.record.commitment != published.record().commitment
+            {
+                return Err(StoreError::CorruptEvidence);
+            }
+            if loaded.checked.snapshot().sequence != 0 {
+                return Err(StoreError::IncompleteEvidence);
+            }
+            directory.verify()?;
+            self.base.root.verify()?;
+            published.verified.verify_pin()?;
+            let snapshot_key = StreamedRecordKey::from_manifest(published.verified.manifest())?;
+            if published.record().snapshot_id() != snapshot_key.record_id()
+                || self.base.record_key(snapshot_key.record_id())? != snapshot_key
+            {
+                return Err(StoreError::CorruptEvidence);
+            }
+            self.finish_dispatch(key, directory, quota)?
+        };
+        if lease.loaded.record.commitment != published.record().commitment
+            || lease.loaded.checked.snapshot().sequence != 0
+            || lease.loaded.checked.snapshot().remote != NamespacePhase::Pending
+            || lease.loaded.remote.is_some()
+        {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        lease.directory.verify()?;
+        self.base.root.verify()?;
+        published.verified.verify_pin()?;
+        let snapshot_key = StreamedRecordKey::from_manifest(published.verified.manifest())?;
+        if published.record().snapshot_id() != snapshot_key.record_id()
+            || self.base.record_key(snapshot_key.record_id())? != snapshot_key
+        {
+            return Err(StoreError::CorruptEvidence);
+        }
+        if published.fresh_lock.is_some()
+            && published
+                .claimed
+                .swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        lease.fresh_step = Some(crate::owner_step::current_step());
+        Ok(lease)
+    }
+    /// Take custody of one existing verified join without creating a dispatch
+    /// lock or granting the fresh-create transition.
+    #[cfg(windows)]
+    pub(crate) fn acquire_historical_original(
+        self: &Arc<Self>,
+        key: &FileCreateKey,
+    ) -> Result<HistoricalFileCreateLease, StoreError> {
+        if key.scope != self.base.scope {
+            return Err(StoreError::Invalid);
+        }
+        let directory = self.directory(false)?;
+        let mut lock = directory.open(&format!("{}.dispatch.lock", key.id))?;
+        if lock.len()? != 0 {
+            return Err(StoreError::CorruptEvidence);
+        }
+        lock.lock_exclusive()?;
+        lock.verify()?;
+        let loaded = self.load(
+            &*directory,
+            &key.id,
+            &key.scope,
+            &mut Budget::new(self.base.policy),
+        )?;
+        if loaded.record.key != *key {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let lease = FileCreateLease {
+            store: Arc::clone(self),
+            directory,
+            _lock: lock,
+            loaded,
+            submitted_here: false,
+            poisoned: false,
+            fresh_step: None,
+        };
+        lease.historical_original_report()?;
+        lease.historical_original_snapshot_key()?;
+        Ok(HistoricalFileCreateLease(lease))
     }
     fn reference_manifest(
         &self,
@@ -785,12 +1842,34 @@ impl FileCreateStore {
         budget: &mut Budget,
     ) -> Result<SnapshotManifest, StoreError> {
         let (manifest, directory) = self.reference_manifest_metadata(joined, scope, budget)?;
+        Self::verify_reference_body(joined, &manifest, &*directory)?;
+        Ok(manifest)
+    }
+
+    fn verify_reference_body(
+        joined: &FileJoin,
+        manifest: &SnapshotManifest,
+        directory: &dyn Directory,
+    ) -> Result<(), StoreError> {
         let body = directory.open(&format!("{}.body", joined.snapshot.id))?;
         if body.len()? != manifest.container_len() {
             return Err(StoreError::IncompleteEvidence);
         }
-        body.verify()?;
-        Ok(manifest)
+        body.verify()
+    }
+
+    #[cfg(windows)]
+    fn historical_original_snapshot_key(
+        &self,
+        record: &StoredFileJoin,
+        budget: &mut Budget,
+    ) -> Result<StreamedRecordKey, StoreError> {
+        let base = &self.base;
+        let (manifest, directory) =
+            self.reference_manifest_metadata(&record.joined, &base.scope, budget)?;
+        let key = StreamedRecordKey::from_manifest(&manifest)?;
+        base.check_historical_create_history(&*directory, &key, budget)?;
+        Ok(key)
     }
     // Same authenticated join/reservation/manifest checks without touching body
     // handles. Only the existing-lock history reader uses this distinction.
@@ -809,20 +1888,9 @@ impl FileCreateStore {
         if joined.version != 1 || !valid_id(&reference.id) || reference.generation == 0 {
             return Err(StoreError::CorruptEvidence);
         }
-        let sealed = read_metadata(&*directory, &format!("{}.manifest", reference.id), budget)?;
-        let manifest = open_manifest(
-            &sealed,
-            &*self.base.protector,
-            scope,
-            &reference.id,
-            self.base.policy.codec()?,
-        )?;
-        let reserve =
+        let manifest =
             self.base
-                .authenticate_reservation(&*directory, &reference.id, scope, budget)?;
-        if reserve.binding != *manifest.binding() {
-            return Err(StoreError::CorruptEvidence);
-        }
+                .authenticated_manifest(&*directory, &reference.id, scope, budget)?;
         validate_join(joined, scope, &manifest).map_err(|_| StoreError::CorruptEvidence)?;
         Ok((manifest, directory))
     }
@@ -833,9 +1901,49 @@ impl FileCreateStore {
         scope: &EditJournalScope,
         budget: &mut Budget,
     ) -> Result<Loaded, StoreError> {
-        let names = directory.entries(budget.remaining_entries())?;
+        #[cfg(windows)]
+        if let Some(listing) = directory.scoped_file_join_entries(id, budget.remaining_entries())? {
+            budget.entries(listing.visible_entries)?;
+            return self.load_names(directory, id, scope, &listing.names, budget);
+        }
+        let names = directory.file_join_entries(budget.remaining_entries())?;
         budget.entries(names.len())?;
         self.load_names(directory, id, scope, &names, budget)
+    }
+
+    fn load_for_append(
+        &self,
+        directory: &dyn Directory,
+        key: &FileCreateKey,
+        settling: bool,
+    ) -> Result<Loaded, StoreError> {
+        let mut budget = Budget::new(self.base.policy);
+        if !settling {
+            return self.load(directory, &key.id, &key.scope, &mut budget);
+        }
+        // The typed backend must provide complete indexed membership. The
+        // join has one intent, one dispatch lock, and a bounded event chain.
+        let limit = budget.remaining_entries().min(MAX_FILE_EVENTS as usize + 2);
+        let names = directory
+            .selected_record_entries(&key.id, limit)?
+            .ok_or(StoreError::IncompleteEvidence)?;
+        if names.len() > limit {
+            return Err(StoreError::ScanLimit);
+        }
+        budget.entries(names.len())?;
+        let (mut saw_intent, mut saw_lock) = (false, false);
+        for name in &names {
+            let (record, suffix) = record_name(name)?;
+            if record != key.id.as_str() {
+                return Err(StoreError::CorruptEvidence);
+            }
+            saw_intent |= suffix == "intent";
+            saw_lock |= suffix == "dispatch.lock";
+        }
+        if !(saw_intent && saw_lock) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        self.load_names(directory, &key.id, &key.scope, &names, &mut budget)
     }
     fn load_names(
         &self,
@@ -869,44 +1977,54 @@ impl FileCreateStore {
         require_body: bool,
         history: Option<&super::events::NamespaceSnapshotHistories<'_>>,
     ) -> Result<Loaded, StoreError> {
+        let mode = if require_body {
+            JoinRead::Body
+        } else {
+            JoinRead::Metadata
+        };
+        self.load_join_evidence(directory, id, scope, names, budget, mode, history)
+            .map(|(loaded, _)| loaded)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn load_join_evidence(
+        &self,
+        directory: &dyn Directory,
+        id: &str,
+        scope: &EditJournalScope,
+        names: &[String],
+        budget: &mut Budget,
+        mode: JoinRead,
+        history: Option<&super::events::NamespaceSnapshotHistories<'_>>,
+    ) -> Result<(Loaded, Option<(SnapshotManifest, StreamedAttemptState)>), StoreError> {
         if !valid_id(id) {
             return Err(StoreError::Invalid);
         }
         let bytes = read_metadata(directory, &format!("{id}.intent"), budget)?;
-        let envelope: Envelope =
-            serde_json::from_slice(&bytes).map_err(|_| StoreError::CorruptEvidence)?;
-        if envelope.generation == 0 || !valid_key(&envelope.digest) {
-            return Err(StoreError::CorruptEvidence);
-        }
-        let key = FileCreateKey {
-            scope: scope.clone(),
-            id: id.into(),
-            generation: envelope.generation,
-            digest: envelope.digest,
+        let (key, joined, mut commitment) = self.decode_intent(id, scope, &bytes)?;
+        let reference = match mode {
+            JoinRead::Body => {
+                self.reference_manifest(&joined, scope, budget)?;
+                None
+            }
+            JoinRead::Metadata => {
+                self.reference_manifest_metadata(&joined, scope, budget)?;
+                None
+            }
+            JoinRead::Refold { check_body } => {
+                let (manifest, original) =
+                    self.reference_manifest_metadata(&joined, scope, budget)?;
+                if check_body {
+                    Self::verify_reference_body(&joined, &manifest, &*original)?;
+                }
+                Some((manifest, original))
+            }
         };
-        let plain = self.open(&key, 0, &[0; 32], &envelope.sealed)?;
-        if hex(&join_hash(&plain)) != key.digest {
-            return Err(StoreError::CorruptEvidence);
-        }
-        let joined: FileJoin =
-            serde_json::from_slice(&plain).map_err(|_| StoreError::CorruptEvidence)?;
-        if joined.version != 1
-            || joined.intent.record_id != id
-            || joined.intent.record_generation != key.generation
-        {
-            return Err(StoreError::CorruptEvidence);
-        }
-        if require_body {
-            self.reference_manifest(&joined, scope, budget)?;
-        } else {
-            self.reference_manifest_metadata(&joined, scope, budget)?;
-        }
         let mut remote = None;
         #[cfg(windows)]
         let mut continued_edit = None;
         let mut checked = NamespaceIntentProgress::new(joined.intent.clone())
             .map_err(|_| StoreError::CorruptEvidence)?;
-        let mut commitment = join_hash(&plain);
         let mut events = Vec::new();
         let mut unique = std::collections::HashSet::new();
         for name in names {
@@ -927,14 +2045,7 @@ impl FileCreateStore {
                 return Err(StoreError::IncompleteEvidence);
             }
             let bytes = read_metadata(directory, name, budget)?;
-            let plain = self.open(&key, seq, &commitment, &bytes)?;
-            let event: NamespaceEvent =
-                serde_json::from_slice(&plain).map_err(|_| StoreError::CorruptEvidence)?;
-            check_transition(checked.snapshot(), &event.event)
-                .map_err(|_| StoreError::CorruptEvidence)?;
-            checked
-                .record(&event)
-                .map_err(|_| StoreError::CorruptEvidence)?;
+            let event = self.decode_event(&key, seq, &mut commitment, &mut checked, &bytes)?;
             if let NamespaceEventKind::RemoteVerified { report } = &event.event {
                 remote = Some(report.clone());
             }
@@ -942,37 +2053,46 @@ impl FileCreateStore {
             if let NamespaceEventKind::LocalContinued { edit, .. } = &event.event {
                 continued_edit = Some(edit.clone());
             }
-            commitment = event_hash(&commitment, &plain);
         }
         let progress = checked.snapshot();
+        let evidence = match reference {
+            Some((manifest, original_directory)) => {
+                let state =
+                    self.original_snapshot_state(&manifest, &*original_directory, budget, history)?;
+                Some((manifest, state))
+            }
+            None => None,
+        };
         if progress.recorded_complete && !progress.continued {
-            let (manifest, directory) = self.reference_manifest_metadata(&joined, scope, budget)?;
-            let acknowledged = match history {
-                Some(history) => {
-                    history.original_state(&manifest, budget)?
-                        == (StreamedAttemptState::LocallyAcknowledged {
-                            attempt_id: 0,
-                            attempts: 0,
-                        })
+            let acknowledged = if let Some((_, state)) = &evidence {
+                is_original_ack(*state)
+            } else {
+                let (manifest, directory) =
+                    self.reference_manifest_metadata(&joined, scope, budget)?;
+                match history {
+                    Some(history) => is_original_ack(history.original_state(&manifest, budget)?),
+                    None => {
+                        self.base
+                            .create_acknowledged_metadata(&manifest, &*directory, budget)?
+                    }
                 }
-                None => self
-                    .base
-                    .create_acknowledged_metadata(&manifest, &*directory, budget)?,
             };
             if !acknowledged {
                 return Err(StoreError::IncompleteEvidence);
             }
         }
         #[cfg(windows)]
+        let mut continued_snapshot = None;
+        #[cfg(windows)]
         if progress.continued {
             let report = remote.as_ref().ok_or(StoreError::IncompleteEvidence)?;
             let edit = continued_edit
                 .as_ref()
                 .ok_or(StoreError::IncompleteEvidence)?;
-            if scope == &self.base.scope {
+            continued_snapshot = Some(if scope == &self.base.scope {
                 self.validate_continued_edit_with_history(
                     &joined, report, edit, budget, true, history,
-                )?;
+                )?
             } else {
                 // Discovery authenticates every retained scope before filtering
                 // the caller's rows. Decode this foreign continuation against
@@ -988,23 +2108,81 @@ impl FileCreateStore {
                 };
                 decoder.validate_continued_edit_with_history(
                     &joined, report, edit, budget, true, history,
-                )?;
-            }
+                )?
+            });
         }
         #[cfg(not(windows))]
         if progress.continued {
             return Err(StoreError::CorruptEvidence);
         }
-        Ok(Loaded {
-            record: StoredFileJoin {
-                key,
-                joined,
-                progress,
-                commitment,
+        Ok((
+            Loaded {
+                record: StoredFileJoin {
+                    key,
+                    joined,
+                    progress,
+                    commitment,
+                },
+                checked,
+                remote,
+                #[cfg(windows)]
+                continued_snapshot,
             },
-            checked,
-            remote,
-        })
+            evidence,
+        ))
+    }
+
+    fn decode_intent(
+        &self,
+        id: &str,
+        scope: &EditJournalScope,
+        bytes: &[u8],
+    ) -> Result<(FileCreateKey, FileJoin, [u8; 32]), StoreError> {
+        let envelope: Envelope =
+            serde_json::from_slice(bytes).map_err(|_| StoreError::CorruptEvidence)?;
+        if envelope.generation == 0 || !valid_key(&envelope.digest) {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let key = FileCreateKey {
+            scope: scope.clone(),
+            id: id.into(),
+            generation: envelope.generation,
+            digest: envelope.digest,
+        };
+        let plain = self.open(&key, 0, &[0; 32], &envelope.sealed)?;
+        let commitment = join_hash(&plain);
+        if hex(&commitment) != key.digest {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let joined: FileJoin =
+            serde_json::from_slice(&plain).map_err(|_| StoreError::CorruptEvidence)?;
+        if joined.version != 1
+            || joined.intent.record_id != id
+            || joined.intent.record_generation != key.generation
+        {
+            return Err(StoreError::CorruptEvidence);
+        }
+        Ok((key, joined, commitment))
+    }
+
+    fn decode_event(
+        &self,
+        key: &FileCreateKey,
+        sequence: u64,
+        commitment: &mut [u8; 32],
+        checked: &mut NamespaceIntentProgress,
+        bytes: &[u8],
+    ) -> Result<NamespaceEvent, StoreError> {
+        let plain = self.open(key, sequence, commitment, bytes)?;
+        let event: NamespaceEvent =
+            serde_json::from_slice(&plain).map_err(|_| StoreError::CorruptEvidence)?;
+        check_transition(checked.snapshot(), &event.event)
+            .map_err(|_| StoreError::CorruptEvidence)?;
+        checked
+            .record(&event)
+            .map_err(|_| StoreError::CorruptEvidence)?;
+        *commitment = event_hash(commitment, &plain);
+        Ok(event)
     }
 
     /// Historical metadata only. This cannot prove current native completion
@@ -1022,6 +2200,26 @@ impl FileCreateStore {
         budget: &mut DiscoveryBudget,
         history: Option<&super::events::NamespaceSnapshotHistories<'_>>,
     ) -> Result<bool, StoreError> {
+        if !self.needs_original_ack_check(loaded)? {
+            return Ok(false);
+        }
+        let (manifest, directory) = self.reference_manifest_metadata(
+            &loaded.record.joined,
+            &loaded.record.key.scope,
+            budget,
+        )?;
+        match history {
+            Some(history) => Ok(history.original_state(&manifest, budget)?
+                == (StreamedAttemptState::LocallyAcknowledged {
+                    attempt_id: 0,
+                    attempts: 0,
+                })),
+            None => self
+                .base
+                .create_acknowledged_metadata(&manifest, &*directory, budget),
+        }
+    }
+    fn needs_original_ack_check(&self, loaded: &Loaded) -> Result<bool, StoreError> {
         let progress = loaded.record.progress;
         if progress.remote != NamespacePhase::Verified
             || progress.attention.is_some()
@@ -1051,21 +2249,7 @@ impl FileCreateStore {
         {
             return Err(StoreError::CorruptEvidence);
         }
-        let (manifest, directory) = self.reference_manifest_metadata(
-            &loaded.record.joined,
-            &loaded.record.key.scope,
-            budget,
-        )?;
-        match history {
-            Some(history) => Ok(history.original_state(&manifest, budget)?
-                == (StreamedAttemptState::LocallyAcknowledged {
-                    attempt_id: 0,
-                    attempts: 0,
-                })),
-            None => self
-                .base
-                .create_acknowledged_metadata(&manifest, &*directory, budget),
-        }
+        Ok(true)
     }
     fn original_snapshot_state(
         &self,
@@ -1193,8 +2377,484 @@ pub struct FileCreateLease {
     loaded: Loaded,
     submitted_here: bool,
     poisoned: bool,
+    /// Owner step of a fresh dispatch whose lock-held load is still the
+    /// latest state; cleared by the first append attempt.
+    fresh_step: Option<u64>,
 }
+
+/// Exclusive custody of an already verified original. It exposes no
+/// submission or remote verification transition.
+#[cfg(windows)]
+pub(crate) struct HistoricalFileCreateLease(FileCreateLease);
+
+#[cfg(windows)]
+impl HistoricalFileCreateLease {
+    pub(crate) fn record(&self) -> &StoredFileJoin {
+        self.0.record()
+    }
+
+    pub(crate) fn historical_original_verified(
+        &self,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<VerifiedFileJoin, StoreError> {
+        self.0.historical_original_verified(cancelled)
+    }
+
+    pub(crate) fn require_no_continuation(
+        &self,
+        current_parents: &[crate::LocalFileIdentity],
+    ) -> Result<(), StoreError> {
+        if self.0.continuation_candidate(current_parents)?.is_some() {
+            return Err(StoreError::Invalid);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn record_historical_local_completed(
+        &mut self,
+        completion: &crate::native::HistoricalNativeFileCreateCompletion<'_>,
+    ) -> Result<(), StoreError> {
+        self.0.record_historical_local_completed(completion)
+    }
+}
+
+#[cfg(windows)]
+pub(super) struct ReservationToSettle {
+    pub(super) record_id: String,
+    pub(super) object: Identity,
+    pub(super) digest: [u8; 32],
+    pub(super) bytes: u64,
+    pub(super) content_len: u64,
+}
+
+#[cfg(windows)]
+struct FileJoinSettlement {
+    revision: FileJoinRevision,
+    original: ReservationToSettle,
+    successor: Option<ReservationToSettle>,
+    /// Sealed snapshot acknowledgement events for the original record, stored
+    /// in the same transaction. Empty when the snapshot was acknowledged before.
+    acknowledgement: Vec<(String, Vec<u8>)>,
+}
+
+/// Produced only after the FileJoin decoder and terminal transition validate.
+#[cfg(windows)]
+pub(super) struct SealedFileJoinSettlement<'a> {
+    settlement: &'a FileJoinSettlement,
+    scope_key: &'a str,
+    join_id: &'a str,
+    event_name: &'a str,
+    event: &'a [u8],
+    external_usage: (u64, usize),
+}
+
+#[cfg(windows)]
+impl SealedFileJoinSettlement<'_> {
+    pub(super) fn event(&self) -> (&str, &[u8]) {
+        (self.event_name, self.event)
+    }
+
+    pub(super) fn external_usage(&self) -> (u64, usize) {
+        self.external_usage
+    }
+
+    pub(super) fn read_set(&self) -> FileJoinReadSet<'_> {
+        FileJoinReadSet {
+            scope_key: self.scope_key,
+            join_id: self.join_id,
+            original_id: &self.settlement.original.record_id,
+            successor_id: self
+                .settlement
+                .successor
+                .as_ref()
+                .map(|record| record.record_id.as_str()),
+        }
+    }
+
+    pub(super) fn revision(&self) -> &FileJoinRevision {
+        &self.settlement.revision
+    }
+
+    pub(super) fn acknowledgement(&self) -> &[(String, Vec<u8>)] {
+        &self.settlement.acknowledgement
+    }
+
+    pub(super) fn reservations(&self) -> impl Iterator<Item = &ReservationToSettle> {
+        std::iter::once(&self.settlement.original).chain(self.settlement.successor.as_ref())
+    }
+}
+
+#[cfg(windows)]
+pub(super) enum RemoteVerifiedParent {
+    JoinRoot,
+    JoinScope,
+    SnapshotRoot,
+    SnapshotScope,
+}
+
+/// Read operations bound to exactly one writer-owned or committed view.
+#[cfg(windows)]
+pub(super) trait RemoteVerifiedRead {
+    fn read_metadata(
+        &mut self,
+        parent: RemoteVerifiedParent,
+        name: &str,
+        metadata_limit: u64,
+        debit: &mut dyn FnMut(u64) -> Result<(), StoreError>,
+    ) -> Result<Vec<u8>, StoreError>;
+
+    fn verify_body(&mut self, expected_len: u64) -> Result<(), StoreError>;
+}
+
+#[cfg(windows)]
+pub(crate) type RemoteVerifiedGroupRequest<'a> = (
+    &'a mut FileCreateLease,
+    &'a crate::opencloud::file_create::VerifiedCreateReadback,
+    &'a dyn Fn() -> Result<(), StoreError>,
+);
+
+#[cfg(windows)]
+const FRESH_SUBMITTED: NamespaceProgressSnapshot = NamespaceProgressSnapshot {
+    local_completed: false,
+    continued: false,
+    remote: NamespacePhase::Submitted,
+    source_removal: None,
+    attention: None,
+    recorded_complete: false,
+    sequence: 1,
+};
+
+#[cfg(windows)]
+const FRESH_VERIFIED: NamespaceProgressSnapshot = NamespaceProgressSnapshot {
+    remote: NamespacePhase::Verified,
+    sequence: 2,
+    ..FRESH_SUBMITTED
+};
+
+/// The live dispatch lease and its authenticated remote readback are required
+/// to create a sequence-two event. Only committed validation yields new state.
+#[cfg(windows)]
+pub(super) struct PreparedRemoteVerified<'a> {
+    lease: &'a FileCreateLease,
+    directory_identity: RemoteVerifiedDirectoryIdentity,
+    admission: &'a dyn Fn() -> Result<(), StoreError>,
+    event: NamespaceEvent,
+    event_name: String,
+    sealed: Vec<u8>,
+    commitment: [u8; 32],
+    published: std::cell::RefCell<Option<Loaded>>,
+}
+
+#[cfg(windows)]
+impl PreparedRemoteVerified<'_> {
+    pub(super) fn directory_identity(&self) -> RemoteVerifiedDirectoryIdentity {
+        self.directory_identity
+    }
+
+    pub(super) fn dispatch_lock_identity(&self) -> Identity {
+        self.lease._lock.identity()
+    }
+
+    pub(super) fn read_set(&self) -> FileJoinReadSet<'_> {
+        FileJoinReadSet {
+            scope_key: &self.lease.store.base.key,
+            join_id: &self.lease.loaded.record.key.id,
+            original_id: self.lease.loaded.record.snapshot_id(),
+            successor_id: None,
+        }
+    }
+
+    pub(super) fn limit(&self) -> usize {
+        self.policy().max_entries
+    }
+
+    pub(super) fn policy(&self) -> StorePolicy {
+        self.lease.store.base.policy
+    }
+
+    pub(super) fn event(&self) -> (&str, &[u8]) {
+        (&self.event_name, &self.sealed)
+    }
+
+    pub(super) fn check_live_admission(&self) -> Result<(), StoreError> {
+        (self.admission)()
+    }
+
+    fn verify_reference(
+        &self,
+        joined: &FileJoin,
+        read: &mut dyn RemoteVerifiedRead,
+        budget: &mut Budget,
+    ) -> Result<(), StoreError> {
+        let base = &self.lease.store.base;
+        let scope_name = format!("{}.scope", base.key);
+        let catalog = read_remote_verified_metadata(
+            read,
+            RemoteVerifiedParent::SnapshotRoot,
+            &scope_name,
+            budget,
+        )?;
+        if decode_scope_catalog(&*base.protector, &base.key, &catalog)? != base.scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let reference = &joined.snapshot;
+        if !valid_id(&reference.id) || reference.generation == 0 {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let sealed = read_remote_verified_metadata(
+            read,
+            RemoteVerifiedParent::SnapshotScope,
+            &format!("{}.manifest", reference.id),
+            budget,
+        )?;
+        let manifest = open_manifest(
+            &sealed,
+            &*base.protector,
+            &base.scope,
+            &reference.id,
+            base.policy.codec()?,
+        )?;
+        let sealed = read_remote_verified_metadata(
+            read,
+            RemoteVerifiedParent::SnapshotScope,
+            &format!("{}.reserve", reference.id),
+            budget,
+        )?;
+        let reservation = decode_reservation_record(
+            &*base.protector,
+            &base.key,
+            &reference.id,
+            &base.scope,
+            &sealed,
+        )?;
+        if reservation.binding != *manifest.binding() {
+            return Err(StoreError::CorruptEvidence);
+        }
+        validate_join(joined, &base.scope, &manifest).map_err(|_| StoreError::CorruptEvidence)?;
+        read.verify_body(manifest.container_len())
+    }
+
+    pub(super) fn validate_live(
+        &self,
+        read: &mut dyn RemoteVerifiedRead,
+        listing: &ScopedFileJoinEntries,
+        committed: bool,
+    ) -> Result<(), StoreError> {
+        let store = &self.lease.store;
+        let base = &store.base;
+        let prior = &self.lease.loaded.record;
+        let id = &prior.key.id;
+        let intent_name = format!("{id}.intent");
+        let submitted_name = format!("{id}.event.{:020}", 1);
+        let mut expected = vec![
+            format!("{id}.dispatch.lock"),
+            intent_name.clone(),
+            submitted_name.clone(),
+        ];
+        if committed {
+            expected.push(self.event_name.clone());
+        }
+        let mut budget = Budget::new(base.policy);
+        budget.entries(listing.visible_entries)?;
+        if listing.names.len() != expected.len()
+            || !expected.iter().all(|name| listing.names.contains(name))
+        {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        // Directory selection originally authenticates this catalog under its
+        // own allowance, separate from the FileJoin and snapshot decode.
+        let catalog = read_remote_verified_metadata(
+            read,
+            RemoteVerifiedParent::JoinRoot,
+            &format!("{}.scope", base.key),
+            &mut Budget::new(base.policy),
+        )?;
+        if decode_catalog(&*base.protector, &base.key, &catalog)? != base.scope {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let bytes = read_remote_verified_metadata(
+            read,
+            RemoteVerifiedParent::JoinScope,
+            &intent_name,
+            &mut budget,
+        )?;
+        let (key, joined, mut commitment) = store.decode_intent(id, &base.scope, &bytes)?;
+        if key != prior.key || joined.snapshot.id != prior.snapshot_id() {
+            return Err(StoreError::CorruptEvidence);
+        }
+        self.verify_reference(&joined, read, &mut budget)?;
+        let mut checked = NamespaceIntentProgress::new(joined.intent.clone())
+            .map_err(|_| StoreError::CorruptEvidence)?;
+        let bytes = read_remote_verified_metadata(
+            read,
+            RemoteVerifiedParent::JoinScope,
+            &submitted_name,
+            &mut budget,
+        )?;
+        let event = store.decode_event(&key, 1, &mut commitment, &mut checked, &bytes)?;
+        if !matches!(event.event, NamespaceEventKind::RemoteSubmitted)
+            || checked.snapshot() != FRESH_SUBMITTED
+            || commitment != prior.commitment
+        {
+            return Err(StoreError::CorruptEvidence);
+        }
+        if !committed {
+            check_transition(checked.snapshot(), &self.event.event)?;
+            checked
+                .record(&self.event)
+                .map_err(|_| StoreError::Invalid)?;
+            return (checked.snapshot() == FRESH_VERIFIED)
+                .then_some(())
+                .ok_or(StoreError::CorruptEvidence);
+        }
+        let bytes = read_remote_verified_metadata(
+            read,
+            RemoteVerifiedParent::JoinScope,
+            &self.event_name,
+            &mut budget,
+        )?;
+        if bytes != self.sealed {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let event = store.decode_event(&key, 2, &mut commitment, &mut checked, &bytes)?;
+        if event != self.event {
+            return Err(StoreError::CorruptEvidence);
+        }
+        let NamespaceEventKind::RemoteVerified { report } = event.event else {
+            return Err(StoreError::CorruptEvidence);
+        };
+        let progress = checked.snapshot();
+        if commitment != self.commitment || progress != FRESH_VERIFIED {
+            return Err(StoreError::CorruptEvidence);
+        }
+        *self.published.borrow_mut() = Some(Loaded {
+            record: StoredFileJoin {
+                key,
+                joined,
+                progress,
+                commitment,
+            },
+            checked,
+            remote: Some(report),
+            continued_snapshot: None,
+        });
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn read_remote_verified_metadata(
+    read: &mut dyn RemoteVerifiedRead,
+    parent: RemoteVerifiedParent,
+    name: &str,
+    budget: &mut Budget,
+) -> Result<Vec<u8>, StoreError> {
+    read.read_metadata(parent, name, META_LIMIT as u64, &mut |length| {
+        budget.charge_bytes(length)
+    })
+}
+
 impl FileCreateLease {
+    #[cfg(windows)]
+    fn historical_original_report(
+        &self,
+    ) -> Result<&crate::namespace_intent::NamespaceDestinationReport, StoreError> {
+        if self.submitted_here || self.poisoned {
+            return Err(StoreError::Invalid);
+        }
+        self.loaded.historical_original_report()
+    }
+
+    #[cfg(windows)]
+    fn historical_original_snapshot_key(&self) -> Result<StreamedRecordKey, StoreError> {
+        self.store.historical_original_snapshot_key(
+            &self.loaded.record,
+            &mut Budget::new(self.store.base.policy),
+        )
+    }
+
+    /// Authenticate the selected original body and zero-attempt receipt before
+    /// releasing record custody for current cloud/native verification.
+    #[cfg(windows)]
+    fn historical_original_verified(
+        &self,
+        cancelled: &mut dyn FnMut() -> bool,
+    ) -> Result<VerifiedFileJoin, StoreError> {
+        let report = self.historical_original_report()?;
+        let key = self.historical_original_snapshot_key()?;
+        let snapshot = self.store.base.open_verified_key(&key, cancelled)?;
+        Ok(VerifiedFileJoin {
+            record: self.loaded.record.clone(),
+            snapshot,
+            remote_report: Some(report.clone()),
+        })
+    }
+
+    /// Close only the historical original for which the caller holds fresh
+    /// readback and native completion custody. The exact journal revision is
+    /// checked again by the SQLite transaction that releases the reservation.
+    #[cfg(windows)]
+    fn record_historical_local_completed(
+        &mut self,
+        completion: &crate::native::HistoricalNativeFileCreateCompletion<'_>,
+    ) -> Result<(), StoreError> {
+        let report = self.historical_original_report()?;
+        let base = &self.store.base;
+        if !completion.matches(base, &self.loaded.record, report) {
+            return Err(StoreError::Invalid);
+        }
+        let (proof_store, key) = completion.snapshot();
+        if !Arc::ptr_eq(base, proof_store) {
+            return Err(StoreError::Invalid);
+        }
+        let mut budget = Budget::new(base.policy);
+        let (manifest, directory) = self.store.reference_manifest_metadata(
+            &self.loaded.record.joined,
+            &base.scope,
+            &mut budget,
+        )?;
+        if StreamedRecordKey::from_manifest(&manifest)? != *key {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        let read_set = FileJoinReadSet {
+            scope_key: &base.key,
+            join_id: &self.loaded.record.key.id,
+            original_id: key.record_id(),
+            successor_id: None,
+        };
+        // Historical closure requires typed settlement. Confirm the backend
+        // supports it before changing the snapshot receipt.
+        self.directory
+            .file_join_revision(&read_set)?
+            .ok_or(StoreError::IncompleteEvidence)?;
+        if !completion.matches(base, &self.loaded.record, report) {
+            return Err(StoreError::Invalid);
+        }
+        let _acknowledged = base.acknowledge_historical_create(completion)?;
+        let revision = self
+            .directory
+            .file_join_revision(&read_set)?
+            .ok_or(StoreError::IncompleteEvidence)?;
+        if !base.create_acknowledged_metadata(&manifest, &*directory, &mut budget)? {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        let settlement = FileJoinSettlement {
+            revision,
+            original: self.reservation_to_settle(key, &mut budget)?,
+            successor: None,
+            acknowledgement: Vec::new(),
+        };
+        if !completion.matches(base, &self.loaded.record, report) {
+            return Err(StoreError::Invalid);
+        }
+        self.append_authorized_with_settlement(
+            NamespaceEventKind::LocalCompleted {
+                destination: destination(self.loaded.record.intent())?.clone(),
+            },
+            Some(settlement),
+        )
+    }
+
     /// Read-only classification of the exact selected historical join. A true
     /// result grants no current native authority and must not replay its create.
     #[cfg(windows)]
@@ -1216,6 +2876,121 @@ impl FileCreateLease {
             .map_err(|_| StoreError::Invalid)?;
         self.append(NamespaceEventKind::RemoteVerified { report })
     }
+
+    /// False means the leases have no common grouped backend and can still
+    /// follow the ordinary path. A writer failure leaves the group unresolved.
+    #[cfg(windows)]
+    pub(crate) fn record_remote_verified_group(
+        requests: &mut [RemoteVerifiedGroupRequest<'_>],
+    ) -> Result<bool, StoreError> {
+        if !(2..=4).contains(&requests.len()) {
+            return Ok(false);
+        }
+        let first = &*requests[0].0;
+        let base = Arc::clone(&first.store.base);
+        let directory = Arc::clone(&first.directory);
+        let Some(identity) = directory.remote_verified_group_identity() else {
+            return Ok(false);
+        };
+        if requests.iter().any(|(lease, _, _)| {
+            let candidate = &lease.store.base;
+            candidate.scope != base.scope
+                || candidate.key != base.key
+                || !Arc::ptr_eq(&base.protector, &candidate.protector)
+                || candidate.policy.max_content_bytes != base.policy.max_content_bytes
+                || candidate.policy.max_state_bytes != base.policy.max_state_bytes
+                || candidate.policy.max_entries != base.policy.max_entries
+                || candidate.policy.max_metadata_bytes_per_scan
+                    != base.policy.max_metadata_bytes_per_scan
+                || lease.directory.remote_verified_group_identity() != Some(identity)
+        }) {
+            return Ok(false);
+        }
+        let persisted = {
+            let prepared = requests
+                .iter()
+                .map(|(lease, proof, admission)| {
+                    lease.prepare_remote_verified(proof, *admission, identity)
+                })
+                .collect::<Result<Vec<_>, StoreError>>()?;
+            let _quota = base.acquire_lock()?;
+            let external_usage = base.root.external_recovery_usage(base.policy)?;
+            directory
+                .persist_remote_verified_group(&prepared, external_usage)
+                .and_then(|()| {
+                    prepared
+                        .into_iter()
+                        .map(|request| {
+                            request
+                                .published
+                                .into_inner()
+                                .ok_or(StoreError::PublicationUncertain)
+                        })
+                        .collect::<Result<Vec<_>, _>>()
+                })
+        };
+        match persisted {
+            Ok(loaded) => {
+                for ((lease, _, _), loaded) in requests.iter_mut().zip(loaded) {
+                    lease.loaded = loaded;
+                }
+                Ok(true)
+            }
+            Err(error) => {
+                if error == StoreError::PublicationUncertain {
+                    for (lease, _, _) in requests {
+                        lease.poisoned = true;
+                    }
+                }
+                Err(error)
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn prepare_remote_verified<'a>(
+        &'a self,
+        proof: &crate::opencloud::file_create::VerifiedCreateReadback,
+        admission: &'a dyn Fn() -> Result<(), StoreError>,
+        directory_identity: RemoteVerifiedDirectoryIdentity,
+    ) -> Result<PreparedRemoteVerified<'a>, StoreError> {
+        if self.poisoned {
+            return Err(StoreError::PublicationUncertain);
+        }
+        if !self.submitted_here
+            || self.loaded.record.progress != FRESH_SUBMITTED
+            || self.loaded.remote.is_some()
+            || self.loaded.continued_snapshot.is_some()
+        {
+            return Err(StoreError::Invalid);
+        }
+        admission()?;
+        self._lock.verify()?;
+        let prior = &self.loaded.record;
+        let intent = prior.intent();
+        let report = proof.report_for(intent).map_err(|_| StoreError::Invalid)?;
+        let event = NamespaceEvent {
+            context: intent.event_context().map_err(|_| StoreError::Invalid)?,
+            sequence: prior.progress.sequence + 1,
+            event: NamespaceEventKind::RemoteVerified { report },
+        };
+        check_transition(prior.progress, &event.event)?;
+        let plain = Zeroizing::new(serde_json::to_vec(&event).map_err(|_| StoreError::Invalid)?);
+        let sealed = self
+            .store
+            .seal(&prior.key, event.sequence, &prior.commitment, &plain)?;
+        Ok(PreparedRemoteVerified {
+            lease: self,
+            directory_identity,
+            admission,
+            event_name: format!("{}.event.{:020}", prior.key.id, event.sequence),
+            event,
+            sealed,
+            commitment: event_hash(&prior.commitment, &plain),
+            published: std::cell::RefCell::new(None),
+        })
+    }
+
     #[cfg(windows)]
     pub(crate) fn record_local_completed(
         &mut self,
@@ -1229,9 +3004,123 @@ impl FileCreateLease {
         {
             return Err(StoreError::Invalid);
         }
-        self.append_authorized(NamespaceEventKind::LocalCompleted {
-            destination: destination(self.loaded.record.intent())?.clone(),
-        })
+        let settlement = self
+            .directory
+            .file_join_revision(&FileJoinReadSet {
+                scope_key: &self.store.base.key,
+                join_id: &self.loaded.record.key.id,
+                original_id: self.loaded.record.snapshot_id(),
+                successor_id: None,
+            })?
+            .map(|revision| {
+                let mut budget = Budget::new(self.store.base.policy);
+                let (manifest, directory) = self.store.reference_manifest_metadata(
+                    &self.loaded.record.joined,
+                    &self.store.base.scope,
+                    &mut budget,
+                )?;
+                let key = StreamedRecordKey::from_manifest(&manifest)?;
+                if completion.snapshot().1 != &key
+                    || !self.store.base.create_acknowledged_metadata(
+                        &manifest,
+                        &*directory,
+                        &mut budget,
+                    )?
+                {
+                    return Err(StoreError::IncompleteEvidence);
+                }
+                Ok(FileJoinSettlement {
+                    revision,
+                    original: self.reservation_to_settle(&key, &mut budget)?,
+                    successor: None,
+                    acknowledgement: Vec::new(),
+                })
+            })
+            .transpose()?;
+        self.append_authorized_with_settlement(
+            NamespaceEventKind::LocalCompleted {
+                destination: destination(self.loaded.record.intent())?.clone(),
+            },
+            settlement,
+        )
+    }
+    /// Acknowledge the original snapshot and record LocalCompleted in one
+    /// store write, after the exact native completion. The rows are the same
+    /// ones the two separate writes store; only the state between them (ack
+    /// written, join not completed) no longer exists. Backends without a typed
+    /// FileJoin revision keep the two separate writes.
+    #[cfg(windows)]
+    pub(crate) fn record_create_completion(
+        &mut self,
+        completion: &crate::native::NativeFileCreateCompletion<'_>,
+        snapshot: &mut crate::streamed_store::StreamedDispatchLease,
+    ) -> Result<(), StoreError> {
+        let report = self.loaded.remote.as_ref().ok_or(StoreError::Invalid)?;
+        if !self.submitted_here
+            || !completion.matches(&self.store.base, &self.loaded.record, report)
+        {
+            return Err(StoreError::Invalid);
+        }
+        let Some(revision) = self.directory.file_join_revision(&FileJoinReadSet {
+            scope_key: &self.store.base.key,
+            join_id: &self.loaded.record.key.id,
+            original_id: self.loaded.record.snapshot_id(),
+            successor_id: None,
+        })?
+        else {
+            let acknowledged = snapshot.acknowledge_create(completion)?;
+            return self.record_local_completed(completion, &acknowledged);
+        };
+        let mut budget = Budget::new(self.store.base.policy);
+        let (manifest, _) = self.store.reference_manifest_metadata(
+            &self.loaded.record.joined,
+            &self.store.base.scope,
+            &mut budget,
+        )?;
+        let key = StreamedRecordKey::from_manifest(&manifest)?;
+        if completion.snapshot().1 != &key {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        // The revision above was read before these events exist; the write
+        // checks it before inserting them.
+        let acknowledgement = snapshot.seal_create_acknowledgement(completion)?;
+        self.write_combined_completion(revision, &key, acknowledgement, snapshot)
+    }
+    /// The one write after the snapshot's acknowledgement events are sealed.
+    /// Every outcome reaches `finish_create_acknowledgement`, so a refused or
+    /// uncertain write leaves the snapshot lease poisoned.
+    #[cfg(windows)]
+    fn write_combined_completion(
+        &mut self,
+        revision: FileJoinRevision,
+        key: &StreamedRecordKey,
+        acknowledgement: Vec<(String, Vec<u8>)>,
+        snapshot: &mut crate::streamed_store::StreamedDispatchLease,
+    ) -> Result<(), StoreError> {
+        let started = std::time::Instant::now();
+        let result = (|| {
+            let original =
+                self.reservation_to_settle(key, &mut Budget::new(self.store.base.policy))?;
+            self.append_authorized_with_settlement(
+                NamespaceEventKind::LocalCompleted {
+                    destination: destination(self.loaded.record.intent())?.clone(),
+                },
+                Some(FileJoinSettlement {
+                    revision,
+                    original,
+                    successor: None,
+                    acknowledgement,
+                }),
+            )
+        })();
+        let confirmed = snapshot.finish_create_acknowledgement(result.is_ok());
+        crate::recovery_checkpoint_timing::record_since(
+            crate::recovery_checkpoint_timing::OwnerCost::CreateCompletionCombined,
+            started,
+            result.is_err() || confirmed.is_err(),
+        );
+        result?;
+        confirmed
     }
     /// Continue an already verified create after a distinct conditional edit
     /// and exact native completion. The original 57-byte snapshot is marked
@@ -1321,16 +3210,71 @@ impl FileCreateLease {
             .base
             .create_superseded_metadata(&old_key, &mut Budget::new(self.store.base.policy))?
             .ok_or(StoreError::IncompleteEvidence)?;
-        self.store.validate_continued_edit(
+        // The first read identifies the candidate only. Capture both records
+        // before the existing decoder re-authenticates the exact link and ACK.
+        let revision = self.directory.file_join_revision(&FileJoinReadSet {
+            scope_key: &self.store.base.key,
+            join_id: &self.loaded.record.key.id,
+            original_id: old_key.record_id(),
+            successor_id: Some(&edit.record_id),
+        })?;
+        let new_key = self.store.validate_continued_edit(
             &self.loaded.record.joined,
             report,
             &edit,
             &mut Budget::new(self.store.base.policy),
             true,
         )?;
-        self.append_authorized(NamespaceEventKind::LocalContinued {
-            destination: destination(self.loaded.record.intent())?.clone(),
-            edit,
+        let settlement = revision
+            .map(|revision| {
+                let mut budget = Budget::new(self.store.base.policy);
+                Ok::<_, StoreError>(FileJoinSettlement {
+                    revision,
+                    original: self.reservation_to_settle(&old_key, &mut budget)?,
+                    successor: Some(self.reservation_to_settle(&new_key, &mut budget)?),
+                    acknowledgement: Vec::new(),
+                })
+            })
+            .transpose()?;
+        self.append_authorized_with_settlement(
+            NamespaceEventKind::LocalContinued {
+                destination: destination(self.loaded.record.intent())?.clone(),
+                edit,
+            },
+            settlement,
+        )
+    }
+
+    #[cfg(windows)]
+    fn reservation_to_settle(
+        &self,
+        key: &StreamedRecordKey,
+        budget: &mut Budget,
+    ) -> Result<ReservationToSettle, StoreError> {
+        let base = &self.store.base;
+        if key.scope() != &base.scope {
+            return Err(StoreError::Invalid);
+        }
+        let directory = base.root.child(&base.key, false)?;
+        let record_id = key.record_id();
+        let (sealed, pin) =
+            read_metadata_pinned(&*directory, &format!("{record_id}.reserve"), budget)?;
+        let reservation = decode_reservation_record(
+            &*base.protector,
+            &base.key,
+            record_id,
+            key.scope(),
+            &sealed,
+        )?;
+        if reservation.binding.generation != key.generation() {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        Ok(ReservationToSettle {
+            record_id: record_id.to_owned(),
+            object: pin.identity(),
+            digest: Sha256::digest(&sealed).into(),
+            bytes: reservation.reserved_bytes,
+            content_len: reservation.binding.content_len,
         })
     }
     pub fn record(&self) -> &StoredFileJoin {
@@ -1371,6 +3315,7 @@ impl FileCreateLease {
     #[cfg(windows)]
     pub(crate) fn continuation_candidate(
         &self,
+        current_parents: &[crate::LocalFileIdentity],
     ) -> Result<
         Option<(
             StreamedRecordKey,
@@ -1388,7 +3333,23 @@ impl FileCreateLease {
         let original = &self.loaded.record.joined;
         let expected = destination(&original.intent)?;
         let mut selected = None;
-        for record in self.store.base.discover_records()? {
+        let base = &self.store.base;
+        let discovery = base.discover_recovery_records_bounded(&mut Budget::new(base.policy))?;
+        if discovery.held.iter().any(|binding| {
+            binding.scope != base.scope
+                || !current_parents.contains(&expected.parent.local_file)
+                || binding.local_file.file_index == 0
+                || binding.local_file.volume_serial != expected.local_file.volume_serial
+                || binding.local_file == expected.local_file
+                || current_parents.contains(&binding.local_file)
+                || !crate::fresh_create_target::held_snapshot_paths_are_disjoint(
+                    original.snapshot.space_relative_path.split('/'),
+                    &binding.relative_path,
+                )
+        }) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+        for record in discovery.complete {
             let binding = record.manifest.binding();
             if record.key.record_id() == original.snapshot.id.as_str()
                 || binding.scope != self.store.base.scope
@@ -1404,10 +3365,11 @@ impl FileCreateLease {
             selected = Some((record.key, record.state));
         }
         if selected.as_ref().is_some_and(|(_, state)| {
-            matches!(
-                state,
-                crate::streamed_store::StreamedAttemptState::Superseded { .. }
-            )
+            base.sqlite_holds_recovered_state(*state)
+                || matches!(
+                    state,
+                    crate::streamed_store::StreamedAttemptState::Superseded { .. }
+                )
         }) {
             return Err(StoreError::IncompleteEvidence);
         }
@@ -1420,6 +3382,22 @@ impl FileCreateLease {
             self.loaded.record.progress()
         }
     }
+    /// The append base of a record with no events: the same stored join and a
+    /// new checker for its intent, exactly what a fresh load produces.
+    fn fresh_base(&self) -> Result<Loaded, StoreError> {
+        let record = self.loaded.record.clone();
+        if record.progress.sequence != 0 || self.loaded.checked.snapshot().sequence != 0 {
+            return Err(StoreError::Invalid);
+        }
+        Ok(Loaded {
+            checked: NamespaceIntentProgress::new(record.joined.intent.clone())
+                .map_err(|_| StoreError::CorruptEvidence)?,
+            record,
+            remote: None,
+            #[cfg(windows)]
+            continued_snapshot: None,
+        })
+    }
     /// Durable bookkeeping only. Historical Submitted can NEVER be resubmitted.
     pub fn mark_submitted(&mut self) -> Result<(), StoreError> {
         self.append(NamespaceEventKind::RemoteSubmitted)
@@ -1429,6 +3407,8 @@ impl FileCreateLease {
             NamespaceAttention::Conflict => NamespaceEventKind::Conflict,
             NamespaceAttention::Deferred => NamespaceEventKind::Deferred,
             NamespaceAttention::Uncertain => NamespaceEventKind::Uncertain,
+            // Directory-intent closure only; never a file-create transition.
+            NamespaceAttention::AbandonedBeforeDispatch => return Err(StoreError::Invalid),
         })
     }
     fn append(&mut self, kind: NamespaceEventKind) -> Result<(), StoreError> {
@@ -1440,19 +3420,66 @@ impl FileCreateLease {
         }
         self.append_authorized(kind)
     }
+
     fn append_authorized(&mut self, kind: NamespaceEventKind) -> Result<(), StoreError> {
+        self.append_authorized_with_settlement(
+            kind,
+            #[cfg(windows)]
+            None,
+        )
+    }
+    fn append_authorized_with_settlement(
+        &mut self,
+        kind: NamespaceEventKind,
+        #[cfg(windows)] settlement: Option<FileJoinSettlement>,
+    ) -> Result<(), StoreError> {
         if self.poisoned {
             return Err(StoreError::PublicationUncertain);
+        }
+        #[cfg(windows)]
+        if let Some(settlement) = &settlement {
+            let matches = match (&kind, &settlement.successor) {
+                (NamespaceEventKind::LocalCompleted { .. }, None) => true,
+                (NamespaceEventKind::LocalContinued { edit, .. }, Some(successor)) => {
+                    successor.record_id == edit.record_id
+                }
+                _ => false,
+            };
+            if !matches || settlement.original.record_id != self.loaded.record.snapshot_id() {
+                return Err(StoreError::Invalid);
+            }
         }
         let prior = self.progress();
         check_transition(prior, &kind)?;
         let key = &self.loaded.record.key;
-        let mut checked = self.store.load(
-            &*self.directory,
-            &key.id,
-            &key.scope,
-            &mut Budget::new(self.store.base.policy),
-        )?;
+        #[cfg(windows)]
+        let settling = settlement.is_some();
+        #[cfg(not(windows))]
+        let settling = false;
+        let fresh_step = self.fresh_step.take();
+        let mut checked = match fresh_step {
+            // A fresh dispatch's first Submitted, in the owner step that loaded
+            // it under the exclusive dispatch lock, with nothing written since:
+            // that load is the current base. The post-write readback below
+            // still proves the chain was extended from exactly this base.
+            Some(step)
+                if !settling
+                    && step != 0
+                    && step == crate::owner_step::current_step()
+                    && matches!(kind, NamespaceEventKind::RemoteSubmitted)
+                    && prior.sequence == 0
+                    && prior.remote == NamespacePhase::Pending
+                    && self.loaded.remote.is_none() =>
+            {
+                crate::recovery_checkpoint_timing::count_owner(
+                    crate::recovery_checkpoint_timing::OwnerCost::SubmittedFreshBase,
+                );
+                self.fresh_base()?
+            }
+            _ => self
+                .store
+                .load_for_append(&*self.directory, key, settling)?,
+        };
         if checked.record.key != *key || checked.record.commitment != self.loaded.record.commitment
         {
             return Err(StoreError::CorruptEvidence);
@@ -1474,20 +3501,52 @@ impl FileCreateLease {
         let sealed = self
             .store
             .seal(key, event.sequence, &checked.record.commitment, &plain)?;
+        #[cfg(windows)]
+        let (_quota, external_usage) = if settling {
+            let base = &self.store.base;
+            let mut quota = base.root.open_quota_lock()?;
+            if quota.len()? != 0 {
+                return Err(StoreError::CorruptEvidence);
+            }
+            quota.lock_exclusive()?;
+            quota.verify()?;
+            // Preserve the external storage admission fence. SQLite checks
+            // its own usage and remaining obligations in the write txn.
+            let external_usage = base.root.external_recovery_usage(base.policy)?;
+            (quota, external_usage)
+        } else {
+            (self.store.reserve(sealed.len() as u64, 2)?, (0, 0))
+        };
+        #[cfg(not(windows))]
         let _quota = self.store.reserve(sealed.len() as u64, 2)?;
         self.poisoned = true;
-        persist_metadata(
-            &*self.directory,
-            &format!("{}.event.{:020}", key.id, event.sequence),
-            &sealed,
-        )
-        .map_err(|_| StoreError::PublicationUncertain)?;
-        let loaded = self.store.load(
-            &*self.directory,
-            &key.id,
-            &key.scope,
-            &mut Budget::new(self.store.base.policy),
-        )?;
+        let event_name = format!("{}.event.{:020}", key.id, event.sequence);
+        #[cfg(windows)]
+        let result = if let Some(settlement) = &settlement {
+            self.directory
+                .persist_file_join_terminal(&SealedFileJoinSettlement {
+                    settlement,
+                    scope_key: &self.store.base.key,
+                    join_id: &key.id,
+                    event_name: &event_name,
+                    event: &sealed,
+                    external_usage,
+                })
+        } else {
+            persist_metadata(&*self.directory, &event_name, &sealed)
+        };
+        #[cfg(not(windows))]
+        let result = persist_metadata(&*self.directory, &event_name, &sealed);
+        result.map_err(|_| StoreError::PublicationUncertain)?;
+        let loaded = self
+            .store
+            .load_for_append(&*self.directory, key, settling)?;
+        if loaded.record.key != *key
+            || loaded.record.progress.sequence != event.sequence
+            || loaded.record.commitment != event_hash(&checked.record.commitment, &plain)
+        {
+            return Err(StoreError::PublicationUncertain);
+        }
         self.submitted_here |= matches!(event.event, NamespaceEventKind::RemoteSubmitted);
         self.loaded = loaded;
         self.poisoned = false;
@@ -1498,7 +3557,7 @@ fn check_transition(
     prior: NamespaceProgressSnapshot,
     kind: &NamespaceEventKind,
 ) -> Result<(), StoreError> {
-    if prior.attention.is_some() || prior.recorded_complete || prior.sequence >= 128 {
+    if prior.attention.is_some() || prior.recorded_complete || prior.sequence >= MAX_FILE_EVENTS {
         return Err(StoreError::Invalid);
     }
     match kind {
@@ -1617,9 +3676,9 @@ fn parse_event(suffix: &str) -> Option<u64> {
         return None;
     }
     let seq = digits.parse().ok()?;
-    (seq > 0 && seq <= 128).then_some(seq)
+    (seq > 0 && seq <= MAX_FILE_EVENTS).then_some(seq)
 }
-fn record_name(name: &str) -> Result<(&str, &str), StoreError> {
+pub(super) fn record_name(name: &str) -> Result<(&str, &str), StoreError> {
     let (id, suffix) = name.split_once('.').ok_or(StoreError::IncompleteEvidence)?;
     if !valid_id(id)
         || !(suffix == "intent" || suffix == "dispatch.lock" || parse_event(suffix).is_some())
@@ -1628,6 +3687,45 @@ fn record_name(name: &str) -> Result<(&str, &str), StoreError> {
     }
     Ok((id, suffix))
 }
+
+/// Validate one already debited, complete directory listing, then give each
+/// original decoder the exact names for its record in their original order.
+fn group_record_names<'a>(
+    directory: &dyn Directory,
+    names: &'a [String],
+) -> Result<std::collections::BTreeMap<&'a str, Vec<String>>, StoreError> {
+    group_record_names_checked(directory, names, true)
+}
+
+fn group_record_names_checked<'a>(
+    directory: &dyn Directory,
+    names: &'a [String],
+    verify_locks: bool,
+) -> Result<std::collections::BTreeMap<&'a str, Vec<String>>, StoreError> {
+    let mut members = std::collections::BTreeMap::<_, Vec<_>>::new();
+    let mut unique = std::collections::HashSet::new();
+    for name in names {
+        let (id, suffix) = record_name(name)?;
+        if !unique.insert(name) {
+            return Err(StoreError::CorruptEvidence);
+        }
+        if verify_locks && suffix == "dispatch.lock" {
+            let pin = directory.open(name)?;
+            if pin.len()? != 0 {
+                return Err(StoreError::CorruptEvidence);
+            }
+            pin.verify()?;
+        }
+        members.entry(id).or_default().push(name.clone());
+    }
+    for (id, names) in &members {
+        let intent = format!("{id}.intent");
+        if !names.contains(&intent) {
+            return Err(StoreError::IncompleteEvidence);
+        }
+    }
+    Ok(members)
+}
 fn read_catalog(
     root: &dyn Directory,
     protector: &dyn EditRecordProtector,
@@ -1635,9 +3733,16 @@ fn read_catalog(
     budget: &mut Budget,
 ) -> Result<EditJournalScope, StoreError> {
     let sealed = read_metadata(root, &format!("{key}.scope"), budget)?;
+    decode_catalog(protector, key, &sealed)
+}
+fn decode_catalog(
+    protector: &dyn EditRecordProtector,
+    key: &str,
+    sealed: &[u8],
+) -> Result<EditJournalScope, StoreError> {
     let plain = Zeroizing::new(
         protector
-            .open(&catalog_aad(key), &sealed)
+            .open(&catalog_aad(key), sealed)
             .map_err(|_| StoreError::CorruptEvidence)?,
     );
     if plain.len() > META_LIMIT / 2 {
@@ -1727,7 +3832,16 @@ pub(super) fn history_counts_with_acknowledged_gaps_existing(
     remaining: usize,
 ) -> Result<(usize, usize, usize), StoreError> {
     history_counts_existing_inner(
-        root, protector, policy, provider, physical, budget, remaining, false, None, None,
+        root,
+        protector,
+        policy,
+        HistorySelection::Current(provider, physical),
+        budget,
+        remaining,
+        false,
+        None,
+        None,
+        None,
     )
     .map(|(records, unresolved, gaps, _, _)| (records, unresolved, gaps))
 }
@@ -1744,7 +3858,16 @@ pub(super) fn history_counts_detailed_existing(
     remaining: usize,
 ) -> Result<(usize, usize, usize, Vec<PendingFileCreateClassification>), StoreError> {
     history_counts_existing_inner(
-        root, protector, policy, provider, physical, budget, remaining, true, None, None,
+        root,
+        protector,
+        policy,
+        HistorySelection::Current(provider, physical),
+        budget,
+        remaining,
+        true,
+        None,
+        None,
+        None,
     )
     .map(|(records, unresolved, gaps, details, _)| (records, unresolved, gaps, details))
 }
@@ -1767,15 +3890,76 @@ pub(super) fn history_counts_for_fresh_create_space_existing(
         root,
         protector,
         policy,
-        provider,
-        physical,
+        HistorySelection::Current(provider, physical),
         budget,
         remaining,
         false,
         Some(candidate_scope),
         candidate_target,
+        None,
     )
     .map(|(records, unresolved, gaps, _, keys)| (records, unresolved, gaps, keys))
+}
+
+/// Full original metadata/join scan for bootstrap projection. No partial rows
+/// escape a refused scan. Unlike ordinary count scans, this deliberately reads
+/// each original manifest/state once, under the same lock and byte allowance.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn history_dependencies_existing(
+    root: Arc<dyn Directory>,
+    protector: Arc<dyn EditRecordProtector>,
+    policy: StorePolicy,
+    provider: &crate::ProviderScope,
+    physical: crate::ConfiguredRootIdentity,
+    budget: &mut Budget,
+    remaining: usize,
+) -> Result<Vec<FileDependency>, StoreError> {
+    let mut rows = Vec::new();
+    let (records, _, _, _, _) = history_counts_existing_inner(
+        root,
+        protector,
+        policy,
+        HistorySelection::Current(provider, physical),
+        budget,
+        remaining,
+        false,
+        None,
+        None,
+        Some(&mut rows),
+    )?;
+    if records != rows.len() {
+        return Err(StoreError::CorruptEvidence);
+    }
+    Ok(rows)
+}
+
+/// Import-only all-scope original FSM/snapshot join authentication. No
+/// current ProviderScope is fabricated, and no pending-as-clean result exists.
+#[cfg(windows)]
+pub(super) fn imported_dependencies_existing_locked(
+    root: Arc<dyn Directory>,
+    protector: Arc<dyn EditRecordProtector>,
+    policy: StorePolicy,
+    budget: &mut Budget,
+    remaining: usize,
+) -> Result<Vec<FileDependency>, StoreError> {
+    let mut rows = Vec::new();
+    let (records, _, _, _, _) = history_counts_existing_inner(
+        root,
+        protector,
+        policy,
+        HistorySelection::AllImported,
+        budget,
+        remaining,
+        false,
+        None,
+        None,
+        Some(&mut rows),
+    )?;
+    if records != rows.len() {
+        return Err(StoreError::CorruptEvidence);
+    }
+    Ok(rows)
 }
 
 type FileHistoryScan = (
@@ -1791,13 +3975,13 @@ fn history_counts_existing_inner(
     root: Arc<dyn Directory>,
     protector: Arc<dyn EditRecordProtector>,
     policy: StorePolicy,
-    provider: &crate::ProviderScope,
-    physical: crate::ConfiguredRootIdentity,
+    selection: HistorySelection<'_>,
     budget: &mut Budget,
     remaining: usize,
     include_details: bool,
     candidate_scope: Option<&EditJournalScope>,
     candidate_target: Option<&crate::fresh_create_target::FreshCreateTarget>,
+    mut dependencies: Option<&mut Vec<FileDependency>>,
 ) -> Result<FileHistoryScan, StoreError> {
     let files = root.child(ROOT, false)?;
     let scopes = catalogs(&*files, &*protector, budget)?;
@@ -1831,12 +4015,7 @@ fn history_counts_existing_inner(
             }
             names_by_record.entry(id).or_default().push(name.clone());
         }
-        if scope.profile_id == provider.profile_id()
-            && scope.server_origin == provider.server_origin()
-            && scope.account_subject == provider.account_id()
-            && scope.root_volume_serial == physical.volume_serial
-            && scope.root_file_index == physical.file_index
-        {
+        if selection.selects(&scope) {
             records = records
                 .checked_add(names_by_record.len())
                 .ok_or(StoreError::ScanLimit)?;
@@ -1860,103 +4039,163 @@ fn history_counts_existing_inner(
             // and noneligible joins gain no new IO or budget charge. Do not
             // retain the view beyond this decoder. Direct readers enumerate.
             let snapshot_history = decoder.base.namespace_snapshot_histories();
-            for (id, record_names) in names_by_record {
-                let loaded = decoder.load_names_with_history(
-                    &*directory,
-                    id,
-                    &scope,
-                    &record_names,
-                    budget,
-                    false,
-                    Some(&snapshot_history),
-                )?;
-                unresolved += usize::from(!loaded.record.progress.recorded_complete);
-                let eligible = decoder.acknowledged_original_with_history(
-                    &loaded,
-                    budget,
-                    Some(&snapshot_history),
-                )?;
-                acknowledged_join_gaps += usize::from(eligible);
-                let progress = loaded.record.progress;
-                let different_space_root = candidate_scope.is_some_and(|candidate| {
-                    scope.space_id != candidate.space_id
-                        && scope.root_resource_id != candidate.root_resource_id
-                });
-                let same_space_root = candidate_scope.is_some_and(|candidate| {
-                    scope.space_id == candidate.space_id
-                        && scope.root_resource_id == candidate.root_resource_id
-                });
-                // These closed event histories still own unresolved native
-                // work. Only isolation of an independently admitted new target
-                // is classified; no old send or completion is authorized.
-                let isolated_phase = (progress.remote == NamespacePhase::Submitted
-                    && progress.sequence == 1
-                    && progress.attention.is_none())
-                    || (progress.remote == NamespacePhase::Submitted
-                        && progress.sequence == 2
-                        && progress.attention == Some(NamespaceAttention::Uncertain)
-                        && loaded.remote.is_none())
-                    || (progress.remote == NamespacePhase::Verified
-                        && progress.sequence == 2
-                        && progress.attention.is_none()
-                        && loaded.remote.is_some());
-                if (different_space_root || (same_space_root && candidate_target.is_some()))
-                    && isolated_phase
-                    && !progress.local_completed
-                    && !progress.continued
-                    && !progress.recorded_complete
-                    && progress.source_removal.is_none()
-                {
-                    let (manifest, original_directory) = decoder.reference_manifest_metadata(
-                        &loaded.record.joined,
-                        &loaded.record.key.scope,
-                        budget,
-                    )?;
-                    if decoder.original_snapshot_state(
-                        &manifest,
-                        &*original_directory,
-                        budget,
-                        Some(&snapshot_history),
-                    )? == StreamedAttemptState::NotAttempted
-                    {
-                        // The manifest/reference/reservation join above already
-                        // authenticated the exact CreateFile destination, path,
-                        // FileID, generation and full snapshot commitment.
-                        let old = destination(&loaded.record.joined.intent)
-                            .map_err(|_| StoreError::CorruptEvidence)?;
-                        let target_disjoint = different_space_root
-                            || (same_space_root
-                                && candidate_target.is_some_and(|target| {
-                                    target.definitely_disjoint_from_file(
-                                        &old.parent.remote.resource_id,
-                                        &old.name,
-                                        &manifest.binding().relative_path,
-                                    )
-                                }));
-                        if target_disjoint {
-                            let key = StreamedRecordKey::from_manifest(&manifest)?;
-                            if space_exemptions.contains(&key) {
-                                return Err(StoreError::CorruptEvidence);
+            let descriptors: Vec<_> = names_by_record.into_iter().collect();
+            let batch_size = if cfg!(windows) && directory.parallel_metadata_verification() {
+                4
+            } else {
+                1
+            };
+            let collect_dependencies = dependencies.is_some();
+            for batch in descriptors.chunks(batch_size) {
+                let rows = budget.validation_batch(
+                    batch.len(),
+                    directory.parallel_metadata_verification(),
+                    |index, budget| {
+                        let (id, record_names) = &batch[index];
+                        let mut space_exemption = None;
+                        let mut classification = None;
+                        let loaded = decoder.load_names_with_history(
+                            &*directory,
+                            id,
+                            &scope,
+                            record_names,
+                            budget,
+                            false,
+                            Some(&snapshot_history),
+                        )?;
+                        let row_unresolved = usize::from(!loaded.record.progress.recorded_complete);
+                        let eligible = decoder.acknowledged_original_with_history(
+                            &loaded,
+                            budget,
+                            Some(&snapshot_history),
+                        )?;
+                        let progress = loaded.record.progress;
+                        let different_space_root = candidate_scope.is_some_and(|candidate| {
+                            scope.space_id != candidate.space_id
+                                && scope.root_resource_id != candidate.root_resource_id
+                        });
+                        let same_space_root = candidate_scope.is_some_and(|candidate| {
+                            scope.space_id == candidate.space_id
+                                && scope.root_resource_id == candidate.root_resource_id
+                        });
+                        // These closed event histories still own unresolved native
+                        // work. Only isolation of an independently admitted new target
+                        // is classified; no old send or completion is authorized.
+                        let isolated_phase =
+                            FileDependency::isolated_progress(progress, loaded.remote.is_some());
+                        if (different_space_root || (same_space_root && candidate_target.is_some()))
+                            && isolated_phase
+                            && !progress.local_completed
+                            && !progress.continued
+                            && !progress.recorded_complete
+                            && progress.source_removal.is_none()
+                        {
+                            let (manifest, original_directory) = decoder
+                                .reference_manifest_metadata(
+                                    &loaded.record.joined,
+                                    &loaded.record.key.scope,
+                                    budget,
+                                )?;
+                            if decoder.original_snapshot_state(
+                                &manifest,
+                                &*original_directory,
+                                budget,
+                                Some(&snapshot_history),
+                            )? == StreamedAttemptState::NotAttempted
+                            {
+                                // The manifest/reference/reservation join above already
+                                // authenticated the exact CreateFile destination, path,
+                                // FileID, generation and full snapshot commitment.
+                                let old = destination(&loaded.record.joined.intent)
+                                    .map_err(|_| StoreError::CorruptEvidence)?;
+                                let target_disjoint = different_space_root
+                                    || (same_space_root
+                                        && candidate_target.is_some_and(|target| {
+                                            target.definitely_disjoint_from_file(
+                                                &old.parent.remote.resource_id,
+                                                &old.name,
+                                                &manifest.binding().relative_path,
+                                            )
+                                        }));
+                                if target_disjoint {
+                                    let key = StreamedRecordKey::from_manifest(&manifest)?;
+                                    // Preserve this record's original refusal before
+                                    // its optional detail reads. Same-batch duplicates
+                                    // are additionally rejected by the ordered fold.
+                                    if space_exemptions.contains(&key) {
+                                        return Err(StoreError::CorruptEvidence);
+                                    }
+                                    space_exemption = Some(key);
+                                }
                             }
-                            space_exemptions.push(key);
                         }
+                        if include_details && !loaded.record.progress.recorded_complete {
+                            let (manifest, original_directory) = decoder
+                                .reference_manifest_metadata(
+                                    &loaded.record.joined,
+                                    &loaded.record.key.scope,
+                                    budget,
+                                )?;
+                            let state = decoder.original_snapshot_state(
+                                &manifest,
+                                &*original_directory,
+                                budget,
+                                Some(&snapshot_history),
+                            )?;
+                            classification = Some(pending_classification(&loaded, state, eligible));
+                        }
+                        let dependency = if collect_dependencies {
+                            let (manifest, original_directory) = decoder
+                                .reference_manifest_metadata(
+                                    &loaded.record.joined,
+                                    &loaded.record.key.scope,
+                                    budget,
+                                )?;
+                            let original_state = decoder.original_snapshot_state(
+                                &manifest,
+                                &*original_directory,
+                                budget,
+                                Some(&snapshot_history),
+                            )?;
+                            Some(FileDependency::from_decoded(
+                                &loaded,
+                                &manifest,
+                                original_state,
+                                eligible,
+                            )?)
+                        } else {
+                            None
+                        };
+                        Ok((
+                            row_unresolved,
+                            usize::from(eligible),
+                            space_exemption,
+                            classification,
+                            dependency,
+                        ))
+                    },
+                )?;
+                // Fold only a complete batch in original descriptor order.
+                // Decoded records are dropped by each worker, not retained in
+                // an additional scope-sized vector of authenticated plaintext.
+                for (row_unresolved, gap, exemption, classification, dependency) in rows {
+                    if let Some(dependency) = dependency
+                        && let Some(dependencies) = dependencies.as_deref_mut()
+                    {
+                        dependencies.push(dependency);
                     }
-                }
-                if include_details && !loaded.record.progress.recorded_complete {
-                    let (manifest, original_directory) = decoder.reference_manifest_metadata(
-                        &loaded.record.joined,
-                        &loaded.record.key.scope,
-                        budget,
-                    )?;
-                    let state = decoder.original_snapshot_state(
-                        &manifest,
-                        &*original_directory,
-                        budget,
-                        Some(&snapshot_history),
-                    )?;
-                    let classification = pending_classification(&loaded, state, eligible);
-                    let count = classifications.entry(classification).or_insert(0usize);
-                    *count = count.checked_add(1).ok_or(StoreError::ScanLimit)?;
+                    unresolved += row_unresolved;
+                    acknowledged_join_gaps += gap;
+                    if let Some(key) = exemption {
+                        if space_exemptions.contains(&key) {
+                            return Err(StoreError::CorruptEvidence);
+                        }
+                        space_exemptions.push(key);
+                    }
+                    if let Some(classification) = classification {
+                        let count = classifications.entry(classification).or_insert(0usize);
+                        *count = count.checked_add(1).ok_or(StoreError::ScanLimit)?;
+                    }
                 }
             }
         }
@@ -2007,6 +4246,12 @@ pub(super) fn accounted_usage(
     root.verify()?;
     Ok(usage)
 }
+#[cfg(all(test, windows))]
+#[path = "namespace_file_store_group_tests.rs"]
+mod group_tests;
+#[cfg(all(test, windows))]
+#[path = "namespace_file_store_owner_bench.rs"]
+mod owner_bench;
 #[cfg(all(test, unix))]
 #[path = "namespace_file_store_tests.rs"]
 mod tests;

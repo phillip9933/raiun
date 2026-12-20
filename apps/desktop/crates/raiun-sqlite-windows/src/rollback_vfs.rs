@@ -1,4 +1,4 @@
-//! A constrained VFS adapter used only by Windows synthetic tests.
+//! A constrained VFS adapter for Windows private SQLite databases.
 //!
 //! The adapter mediates every database and rollback-journal pathname through
 //! `PrivateDirectory`, then holds a no-delete-sharing pin for the lifetime of
@@ -36,6 +36,8 @@ enum DatabasePurpose {
     Cache,
     #[cfg(feature = "trusted-engine-integration")]
     Engine,
+    #[cfg(feature = "trusted-recovery-integration")]
+    Recovery,
 }
 
 impl DatabasePurpose {
@@ -44,6 +46,8 @@ impl DatabasePurpose {
             Self::Cache => DATABASE_NAME,
             #[cfg(feature = "trusted-engine-integration")]
             Self::Engine => "engine.sqlite3",
+            #[cfg(feature = "trusted-recovery-integration")]
+            Self::Recovery => "recovery.sqlite3",
         }
     }
 
@@ -52,6 +56,8 @@ impl DatabasePurpose {
             Self::Cache => "cache.sqlite3-wal",
             #[cfg(feature = "trusted-engine-integration")]
             Self::Engine => "engine.sqlite3-wal",
+            #[cfg(feature = "trusted-recovery-integration")]
+            Self::Recovery => "recovery.sqlite3-wal",
         }
     }
 
@@ -60,8 +66,18 @@ impl DatabasePurpose {
             Self::Cache => "cache.sqlite3-journal",
             #[cfg(feature = "trusted-engine-integration")]
             Self::Engine => "engine.sqlite3-journal",
+            #[cfg(feature = "trusted-recovery-integration")]
+            Self::Recovery => "recovery.sqlite3-journal",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum MainDatabaseCreation {
+    OpenOrCreate,
+    Existing,
+    #[cfg(feature = "trusted-recovery-integration")]
+    CreateNew,
 }
 
 static NEXT_VFS_ID: AtomicU64 = AtomicU64::new(1);
@@ -148,6 +164,7 @@ impl Drop for LowerFilenames {
 
 struct VfsContext {
     purpose: DatabasePurpose,
+    creation: MainDatabaseCreation,
     directory: PrivateDirectory,
     database_path: CString,
     journal_path: CString,
@@ -175,8 +192,8 @@ struct AdapterFile {
 /// A registered one-database VFS plus its connection.
 ///
 /// The connection is always closed before the VFS registration and its pinned
-/// directory are released. This is a test harness, not a general-purpose
-/// SQLite connection type.
+/// directory are released. The database and allowed sidecars are fixed by the
+/// selected integration.
 pub struct RegisteredRollbackDb {
     connection: Option<Connection>,
     registration: Option<VfsRegistration>,
@@ -251,19 +268,46 @@ impl RegisteredRollbackDb {
     /// inventory must issue only bounded reads and never treat saved scope as auth.
     #[cfg(feature = "trusted-engine-integration")]
     pub fn open_engine_existing(directory: PrivateDirectory) -> rusqlite::Result<Self> {
-        Self::open_for_with_creation(directory, DatabasePurpose::Engine, false)
+        Self::open_for_with_creation(
+            directory,
+            DatabasePurpose::Engine,
+            MainDatabaseCreation::Existing,
+        )
+    }
+
+    /// Create a previously absent recovery database beneath the held private
+    /// directory. The caller owns exclusive access to the recovery store and
+    /// schema initialization. A failed open can leave the newly created file.
+    #[cfg(feature = "trusted-recovery-integration")]
+    pub fn open_recovery_new(directory: PrivateDirectory) -> rusqlite::Result<Self> {
+        Self::open_for_with_creation(
+            directory,
+            DatabasePurpose::Recovery,
+            MainDatabaseCreation::CreateNew,
+        )
+    }
+
+    /// Open the existing fixed recovery database and permit native hot-journal
+    /// replay. The caller owns exclusive access to the recovery store.
+    #[cfg(feature = "trusted-recovery-integration")]
+    pub fn open_recovery_existing(directory: PrivateDirectory) -> rusqlite::Result<Self> {
+        Self::open_for_with_creation(
+            directory,
+            DatabasePurpose::Recovery,
+            MainDatabaseCreation::Existing,
+        )
     }
 
     fn open_for(directory: PrivateDirectory, purpose: DatabasePurpose) -> rusqlite::Result<Self> {
-        Self::open_for_with_creation(directory, purpose, true)
+        Self::open_for_with_creation(directory, purpose, MainDatabaseCreation::OpenOrCreate)
     }
 
     fn open_for_with_creation(
         directory: PrivateDirectory,
         purpose: DatabasePurpose,
-        create: bool,
+        creation: MainDatabaseCreation,
     ) -> rusqlite::Result<Self> {
-        let registration = VfsRegistration::new_for(directory, purpose)?;
+        let registration = VfsRegistration::new_for(directory, purpose, creation)?;
         let context = &*registration.context;
         let db_path = context.database_path.to_str().map_err(|_| {
             rusqlite::Error::InvalidPath(PathBuf::from(context.purpose.database_name()))
@@ -271,7 +315,7 @@ impl RegisteredRollbackDb {
         let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_NOFOLLOW;
-        if create {
+        if creation != MainDatabaseCreation::Existing {
             flags |= OpenFlags::SQLITE_OPEN_CREATE;
         }
         let connection = Connection::open_with_flags_and_vfs(
@@ -285,6 +329,22 @@ impl RegisteredRollbackDb {
             return Err(rusqlite::Error::InvalidQuery);
         }
         connection.execute_batch("PRAGMA temp_store=MEMORY; PRAGMA synchronous=FULL;")?;
+        // The recovery store has one connection whose owner holds an exclusive
+        // ledger lease. Keep SQLite's file lock between transactions: without
+        // it every read transaction re-checks the journal and WAL through a
+        // pinned native open and re-validates the page cache, which dominates
+        // recovery startup and every owner step. Journal mode stays DELETE and
+        // synchronous FULL; SQLite now zeroes the journal header at commit
+        // instead of deleting the file, and a zeroed journal is never hot.
+        // Hot-journal replay on open is unchanged.
+        #[cfg(feature = "trusted-recovery-integration")]
+        if purpose == DatabasePurpose::Recovery {
+            let locking_mode: String =
+                connection.query_row("PRAGMA locking_mode=EXCLUSIVE", [], |row| row.get(0))?;
+            if !locking_mode.eq_ignore_ascii_case("exclusive") {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+        }
         #[allow(clippy::if_same_then_else)] // Keep each denied policy explicit.
         connection.authorizer(Some(|context: AuthContext<'_>| match context.action {
             AuthAction::Attach { .. }
@@ -352,6 +412,20 @@ impl RegisteredRollbackDb {
     pub fn borrow_engine_connection(&self) -> &Connection {
         assert!(self.registration.as_ref().is_some_and(|registration|
             registration.context.purpose == DatabasePurpose::Engine));
+        self.connection
+            .as_ref()
+            .expect("registered connection is live")
+    }
+
+    /// Lend the fixed recovery connection to trusted store implementation code
+    /// while retaining its VFS and pins. Retain the installed SQLite policy.
+    #[cfg(feature = "trusted-recovery-integration")]
+    pub fn borrow_recovery_connection(&self) -> &Connection {
+        assert!(
+            self.registration.as_ref().is_some_and(
+                |registration| registration.context.purpose == DatabasePurpose::Recovery
+            )
+        );
         self.connection
             .as_ref()
             .expect("registered connection is live")
@@ -431,13 +505,45 @@ impl Drop for RegisteredRollbackDb {
 impl VfsRegistration {
     #[cfg(test)]
     fn new(directory: PrivateDirectory) -> rusqlite::Result<Self> {
-        Self::new_for(directory, DatabasePurpose::Cache)
+        Self::new_for(
+            directory,
+            DatabasePurpose::Cache,
+            MainDatabaseCreation::OpenOrCreate,
+        )
     }
 
-    fn new_for(directory: PrivateDirectory, purpose: DatabasePurpose) -> rusqlite::Result<Self> {
+    fn new_for(
+        directory: PrivateDirectory,
+        purpose: DatabasePurpose,
+        creation: MainDatabaseCreation,
+    ) -> rusqlite::Result<Self> {
         directory
             .verify_path()
             .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        #[cfg(feature = "trusted-recovery-integration")]
+        if purpose == DatabasePurpose::Recovery {
+            let forbidden = [
+                Some(purpose.wal_name()),
+                Some("recovery.sqlite3-shm"),
+                (creation == MainDatabaseCreation::CreateNew).then(|| purpose.journal_name()),
+            ];
+            for name in forbidden.into_iter().flatten() {
+                match directory
+                    .open_pinned_file(OsStr::new(name), PinnedPrivateFileAccess::ReadOnly)
+                {
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+                    Err(error) => {
+                        return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error)));
+                    }
+                    Ok(_) => {
+                        return Err(rusqlite::Error::SqliteFailure(
+                            ffi::Error::new(ffi::SQLITE_CANTOPEN),
+                            Some(format!("unexpected recovery database sidecar: {name}")),
+                        ));
+                    }
+                }
+            }
+        }
         let database_path_buf = directory.path().join(purpose.database_name());
         let database_path = path_to_c_string(&database_path_buf)?;
         let journal_path = path_to_c_string(&directory.path().join(purpose.journal_name()))?;
@@ -480,6 +586,7 @@ impl VfsRegistration {
             .expect("generated VFS name has no NUL");
         let context = Arc::new(VfsContext {
             purpose,
+            creation,
             directory,
             database_path,
             journal_path,
@@ -786,6 +893,21 @@ fn open_with_pin(
     if flags & ffi::SQLITE_OPEN_DELETEONCLOSE != 0 {
         return Err(ffi::SQLITE_CANTOPEN);
     }
+    let pin_flags = if kind == FixedFile::Database {
+        match context.creation {
+            MainDatabaseCreation::Existing if flags & ffi::SQLITE_OPEN_CREATE != 0 => {
+                return Err(ffi::SQLITE_CANTOPEN);
+            }
+            #[cfg(feature = "trusted-recovery-integration")]
+            MainDatabaseCreation::CreateNew => {
+                // SQLite does not forward EXCLUSIVE for the main database.
+                flags | ffi::SQLITE_OPEN_EXCLUSIVE
+            }
+            _ => flags,
+        }
+    } else {
+        flags
+    };
     if kind == FixedFile::Database
         && context
             .database_open
@@ -795,7 +917,7 @@ fn open_with_pin(
         return Err(ffi::SQLITE_BUSY);
     }
 
-    let (pin, created) = match pinned_file(context, kind, flags) {
+    let (pin, created) = match pinned_file(context, kind, pin_flags) {
         Ok(result) => result,
         Err(error) => {
             if kind == FixedFile::Database {
@@ -862,14 +984,20 @@ fn open_with_pin(
             &mut actual_flags,
         )
     };
-    if result != ffi::SQLITE_OK {
-        if close_rejected_lower(outer, false) {
+    // The Win32 VFS can successfully fall back to a read-only handle.
+    // Every open admitted above requires a writable lower handle.
+    if result != ffi::SQLITE_OK || actual_flags != ffi::SQLITE_OPEN_READWRITE {
+        if close_rejected_lower(outer, result == ffi::SQLITE_OK) {
             cleanup_created(context, kind, identity, created);
             if kind == FixedFile::Database {
                 context.database_open.store(false, Ordering::Release);
             }
         }
-        return Err(result);
+        return Err(if result == ffi::SQLITE_OK {
+            ffi::SQLITE_CANTOPEN
+        } else {
+            result
+        });
     }
 
     let methods = unsafe { (*lower_ptr).pMethods.as_ref() };
@@ -2359,8 +2487,12 @@ mod tests {
     fn engine_wal_probe_reports_only_verified_absence() {
         let root = tempfile::tempdir().unwrap();
         let (_parent, private) = private_directory(root.path());
-        let mut registration =
-            super::VfsRegistration::new_for(private, super::DatabasePurpose::Engine).unwrap();
+        let mut registration = super::VfsRegistration::new_for(
+            private,
+            super::DatabasePurpose::Engine,
+            super::MainDatabaseCreation::OpenOrCreate,
+        )
+        .unwrap();
         let wal_path = registration
             .context
             .directory
