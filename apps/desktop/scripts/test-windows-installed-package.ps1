@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory = $true)][string] $BaselineArtifactRoot,
     [Parameter(Mandatory = $true)][string] $FinalArtifactRoot,
     [Parameter(Mandatory = $true)][string] $OutputDirectory,
-    [ValidateSet('same-version-0.7.4', 'upgrade-0.7.4-to-0.7.5')][string] $AcceptanceMode = 'same-version-0.7.4',
+    [ValidateSet('same-version-0.7.4', 'upgrade-0.7.4-to-0.7.5', 'upgrade-0.7.4-to-1.0.0-beta.1')][string] $AcceptanceMode = 'same-version-0.7.4',
     [string] $ExpectedFinalSourceCommit,
     [string] $ExpectedFinalInstallerSha256,
     [string] $ExpectedFinalManifestSha256
@@ -18,7 +18,13 @@ if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_OS -cne 'Windows' -or $env:R
     throw 'github_hosted_windows_required'
 }
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'output_directory_already_exists' }
-if ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') {
+$isBetaUpgrade = $AcceptanceMode -ceq 'upgrade-0.7.4-to-1.0.0-beta.1'
+$isUpgrade = $isBetaUpgrade -or $AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5'
+$upgradeVersion = if ($isBetaUpgrade) { '1.0.0-beta.1' } else { '0.7.5' }
+if ($isBetaUpgrade -and $ExpectedFinalSourceCommit -cne '4e3c590f766725fdd8d5934d6f31b137ee43d2df') {
+    throw 'unexpected_beta_source'
+}
+if ($isUpgrade) {
     if ($ExpectedFinalSourceCommit -notmatch '^[0-9a-f]{40,64}$' -or
         $ExpectedFinalInstallerSha256 -notmatch '^[0-9a-fA-F]{64}$' -or
         $ExpectedFinalManifestSha256 -notmatch '^[0-9a-fA-F]{64}$') {
@@ -557,12 +563,12 @@ try {
     }
     Add-Event 'runner_token_context' 'diagnostic' $script:tokenFacts
     $script:phase = 'artifact_manifest_validation'
-    if ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') {
+    if ($isUpgrade) {
         $script:baseline = Read-Candidate -Root $BaselineArtifactRoot `
             -ExpectedSourceCommit '26ccf130b3274d1f3ae9661b62bc19cb7cfd33b4' -ExpectedVersion '0.7.4' `
             -ExpectedInstallerSha256 '389ee3fda30501d24c134713881beedbb91a6119d2e0e2b84885dcf876803231' -ExpectedManifestSha256 ''
         $script:final = Read-Candidate -Root $FinalArtifactRoot `
-            -ExpectedSourceCommit $ExpectedFinalSourceCommit -ExpectedVersion '0.7.5' `
+            -ExpectedSourceCommit $ExpectedFinalSourceCommit -ExpectedVersion $upgradeVersion `
             -ExpectedInstallerSha256 $ExpectedFinalInstallerSha256 -ExpectedManifestSha256 $ExpectedFinalManifestSha256
     } else {
         $script:baseline = Read-Candidate -Root $BaselineArtifactRoot `
@@ -777,11 +783,11 @@ try {
         result = $script:result
         failure = $script:failure
         platform = 'windows-2022-github-hosted'
-        baselineSourceCommit = if ($script:baseline) { $script:baseline.sourceCommit } elseif ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') { '26ccf130b3274d1f3ae9661b62bc19cb7cfd33b4' } else { '1c60b4e6d7084ff5c3ba3f96b547d028e4c171cc' }
-        finalSourceCommit = if ($script:final) { $script:final.sourceCommit } elseif ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') { $ExpectedFinalSourceCommit } else { '26ccf130b3274d1f3ae9661b62bc19cb7cfd33b4' }
-        expectedFinalSourceCommit = if ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') { $ExpectedFinalSourceCommit } else { $null }
-        expectedFinalInstallerSha256 = if ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') { $ExpectedFinalInstallerSha256.ToLowerInvariant() } else { $null }
-        expectedFinalManifestSha256 = if ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') { $ExpectedFinalManifestSha256.ToLowerInvariant() } else { $null }
+        baselineSourceCommit = if ($script:baseline) { $script:baseline.sourceCommit } elseif ($isUpgrade) { '26ccf130b3274d1f3ae9661b62bc19cb7cfd33b4' } else { '1c60b4e6d7084ff5c3ba3f96b547d028e4c171cc' }
+        finalSourceCommit = if ($script:final) { $script:final.sourceCommit } elseif ($isUpgrade) { $ExpectedFinalSourceCommit } else { '26ccf130b3274d1f3ae9661b62bc19cb7cfd33b4' }
+        expectedFinalSourceCommit = if ($isUpgrade) { $ExpectedFinalSourceCommit } else { $null }
+        expectedFinalInstallerSha256 = if ($isUpgrade) { $ExpectedFinalInstallerSha256.ToLowerInvariant() } else { $null }
+        expectedFinalManifestSha256 = if ($isUpgrade) { $ExpectedFinalManifestSha256.ToLowerInvariant() } else { $null }
         baselineInstallerSha256 = if ($script:baseline) { $script:baseline.installerSha256 } else { $null }
         finalInstallerSha256 = if ($script:final) { $script:final.installerSha256 } else { $null }
         baselineInstallerExitCode = $script:baselineInstallExit
@@ -805,8 +811,8 @@ try {
         baselineAgentExitCode = $script:baselineAgentExit
         finalAgentExitCode = $script:finalAgentExit
         artifacts = [ordered]@{
-            baseline = if ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') { [ordered]@{ runId = 40504819643; artifactId = 12736215723; digest = 'sha256:25be0807fbdecfb12afa6eb8462873dae2460fd8aaa1d89362da31190d12e063' } } else { [ordered]@{ runId = 40463700987; artifactId = 12716153861; digest = 'sha256:dbe40aaad17370605aea25409e2a93ca30f879901502d21a7b458f7a30d962c5' } }
-            final = if ($AcceptanceMode -ceq 'upgrade-0.7.4-to-0.7.5') { [ordered]@{ sourceCommit = $ExpectedFinalSourceCommit; manifestSha256 = $ExpectedFinalManifestSha256.ToLowerInvariant(); installerSha256 = $ExpectedFinalInstallerSha256.ToLowerInvariant() } } else { [ordered]@{ runId = 40504819643; artifactId = 12736215723; digest = 'sha256:25be0807fbdecfb12afa6eb8462873dae2460fd8aaa1d89362da31190d12e063' } }
+            baseline = if ($isUpgrade) { [ordered]@{ runId = 40504819643; artifactId = 12736215723; digest = 'sha256:25be0807fbdecfb12afa6eb8462873dae2460fd8aaa1d89362da31190d12e063' } } else { [ordered]@{ runId = 40463700987; artifactId = 12716153861; digest = 'sha256:dbe40aaad17370605aea25409e2a93ca30f879901502d21a7b458f7a30d962c5' } }
+            final = if ($isUpgrade) { [ordered]@{ sourceCommit = $ExpectedFinalSourceCommit; manifestSha256 = $ExpectedFinalManifestSha256.ToLowerInvariant(); installerSha256 = $ExpectedFinalInstallerSha256.ToLowerInvariant() } } else { [ordered]@{ runId = 40504819643; artifactId = 12736215723; digest = 'sha256:25be0807fbdecfb12afa6eb8462873dae2460fd8aaa1d89362da31190d12e063' } }
         }
         events = @($script:events.ToArray())
     }

@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - work/desktop-followup-ui
+      - review/windows-upgrade-1.0-beta.1
     paths:
       - .github/workflows/desktop-windows-acceptance.yml
       - apps/desktop/scripts/test-windows-installed-package.ps1
@@ -15,6 +16,7 @@ permissions:
 
 jobs:
   installed-package-acceptance:
+    if: github.ref_name != 'review/windows-upgrade-1.0-beta.1'
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -54,5 +56,77 @@ jobs:
         with:
           name: raiun-desktop-windows-installed-package-acceptance
           path: ${{ github.workspace }}/windows-acceptance-output/*
+          if-no-files-found: warn
+          retention-days: 14
+
+  beta-upgrade:
+    if: github.ref == 'refs/heads/review/windows-upgrade-1.0-beta.1'
+    runs-on: windows-2022
+    timeout-minutes: 55
+    env:
+      CANDIDATE: 4e3c590f766725fdd8d5934d6f31b137ee43d2df
+    steps:
+      - name: Check out the acceptance script
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          path: checks
+          sparse-checkout: apps/desktop/scripts
+      - name: Check out the exact beta separately
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          ref: ${{ env.CANDIDATE }}
+          path: candidate
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - name: Download the verified 0.7.4 baseline
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: raiun-desktop-windows-x86_64-candidate
+          repository: phillip9933/raiun
+          run-id: 40504819643
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/raiun-baseline-candidate
+      - name: Build unsigned candidate in the clean checkout
+        working-directory: candidate/apps/desktop
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -cne $env:CANDIDATE -or (git status --porcelain)) { throw 'Unexpected source' }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $installation = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found.' }
+          & (Join-Path $installation 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'MSVC environment was not initialized.' }
+          ./scripts/build-windows-package.ps1 -UpdaterArtifacts
+      - name: Check the installed beta and retained synthetic state
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP 'raiun-baseline-candidate'
+          $final = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'raiun-beta-candidate')
+          $manifests = @(Get-ChildItem candidate/apps/desktop/desktop-shell/src-tauri/target -Filter '*-setup.exe.manifest.json' -File -Recurse)
+          if ($manifests.Count -ne 1) { throw 'Expected exactly one installer manifest.' }
+          $file = $manifests[0]
+          $manifest = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+          if ($manifest.sourceCommit -cne $env:CANDIDATE -or $manifest.sourceDirty -ne $false) { throw 'Unexpected build provenance.' }
+          $setup = $file.FullName.Substring(0, $file.FullName.Length - '.manifest.json'.Length)
+          $setupHash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($setupHash -cne $manifest.installer.sha256) { throw 'Installer hash mismatch.' }
+          $manifestHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $archive = 'candidate/apps/desktop/target/updater-release-assets/1.0.0-beta.1/raiun-desktop-windows-x86_64.nsis.zip'
+          Copy-Item -LiteralPath @($file.FullName, $setup, $archive) -Destination $final.FullName
+          ./checks/apps/desktop/scripts/test-windows-installed-package.ps1 `
+            -BaselineArtifactRoot $base -FinalArtifactRoot $final.FullName `
+            -OutputDirectory "$env:GITHUB_WORKSPACE/windows-acceptance-output" `
+            -AcceptanceMode upgrade-0.7.4-to-1.0.0-beta.1 -ExpectedFinalSourceCommit $env:CANDIDATE `
+            -ExpectedFinalInstallerSha256 $setupHash -ExpectedFinalManifestSha256 $manifestHash
+      - name: Retain the bounded test receipt only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-beta-upgrade-acceptance
+          path: windows-acceptance-output/*
           if-no-files-found: warn
           retention-days: 14
