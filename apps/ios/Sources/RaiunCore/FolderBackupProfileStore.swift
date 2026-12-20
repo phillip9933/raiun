@@ -29,6 +29,10 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   public let paused: Bool
   public let mediaType: FolderBackupMediaType
   public let unmeteredOnly: Bool
+  private var initialBackupMode: InitialBackup? = nil
+  private var initialBackupBaseline: [Data]? = nil
+  private var initialBackupChangePrepared = false
+  public var initialBackup: InitialBackup { initialBackupMode ?? .allFiles }
   fileprivate var mediaTypeWasPresent = true
   // An absent flag in an older profile means there is no pending review.
   private var pendingReview: Bool? = nil
@@ -59,6 +63,8 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   enum CodingKeys: String, CodingKey {
     case id, name, source, space, destination, destinationItemID, exclusions
     case dateOrganization, timeZoneIdentifier, paused, pendingReview, mediaType, unmeteredOnly
+    case initialBackupMode = "initialBackup"
+    case initialBackupBaseline
   }
 
   public init(from decoder: any Decoder) throws {
@@ -79,7 +85,89 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       unmeteredOnly: values.contains(.unmeteredOnly)
         ? try values.decode(Bool.self, forKey: .unmeteredOnly) : false)
     pendingReview = try values.decodeIfPresent(Bool.self, forKey: .pendingReview)
+    initialBackupMode =
+      values.contains(.initialBackupMode)
+      ? try values.decode(InitialBackup.self, forKey: .initialBackupMode) : nil
+    initialBackupBaseline = try values.decodeIfPresent([Data].self, forKey: .initialBackupBaseline)
+    try validateInitialBackup()
     mediaTypeWasPresent = values.contains(.mediaType)
+  }
+
+  /// Call away from the UI. A new-files baseline includes every eligible regular
+  /// source path, even when the current media or exclusion settings omit it.
+  public func preparingInitialBackup(_ mode: InitialBackup, account: CloudAccount) throws -> Self {
+    try validate(for: account)
+    guard mode != initialBackup else { return self }
+    var result = self
+    if mode == .newFilesOnly {
+      let inventory = try source.inventory(account: account) { _, _ in false }
+      result.initialBackupBaseline = try Self.baseline(for: inventory)
+    } else {
+      result.initialBackupBaseline = nil
+    }
+    result.initialBackupMode = mode
+    result.initialBackupChangePrepared = true
+    return result.requiringReview(true)
+  }
+
+  static func pathIdentity(_ path: [String]) throws -> Data {
+    guard (1...FolderBackupSource.maximumDepth).contains(path.count) else {
+      throw FolderBackupSourceError.incompleteInventory
+    }
+    var bytes = Data()
+    for component in path {
+      try EndpointPolicy.validateName(component)
+      bytes.append(contentsOf: "\(component.utf8.count):".utf8)
+      bytes.append(contentsOf: component.utf8)
+    }
+    return Data(SHA256.hash(data: bytes))
+  }
+
+  static func baseline(for inventory: FolderBackupInventory) throws -> [Data] {
+    guard inventory.files.count <= FolderBackupSource.maximumEntries else {
+      throw FolderBackupSourceError.inventoryLimit
+    }
+    var identities = Set<Data>()
+    for file in inventory.files {
+      try Task.checkCancellation()
+      guard identities.insert(try pathIdentity(file.relativePath)).inserted else {
+        throw FolderBackupSourceError.incompleteInventory
+      }
+    }
+    return identities.sorted { $0.lexicographicallyPrecedes($1) }
+  }
+
+  func initialBackupPaths() throws -> Set<Data> {
+    try validateInitialBackup()
+    return Set(initialBackupBaseline ?? [])
+  }
+
+  private func validateInitialBackup() throws {
+    if initialBackup == .newFilesOnly {
+      guard let baseline = initialBackupBaseline,
+        baseline.count <= FolderBackupSource.maximumEntries,
+        baseline.allSatisfy({ $0.count == 32 }), Set(baseline).count == baseline.count
+      else { throw FolderBackupProfileError.invalidProfile }
+    } else if initialBackupBaseline != nil {
+      throw FolderBackupProfileError.invalidProfile
+    }
+  }
+
+  private func preservingInitialBackup(from profile: Self) -> Self {
+    var result = self
+    result.initialBackupMode = profile.initialBackupMode
+    result.initialBackupBaseline = profile.initialBackupBaseline
+    result.initialBackupChangePrepared = profile.initialBackupChangePrepared
+    return result
+  }
+
+  fileprivate func preservesBaseline(of previous: Self) -> Bool {
+    if previous.initialBackup != initialBackup {
+      return initialBackupChangePrepared && source.matchesBinding(previous.source)
+    }
+    guard initialBackup != .allFiles else { return true }
+    return initialBackupBaseline == previous.initialBackupBaseline
+      && source.matchesBinding(previous.source)
   }
 
   func withMediaType(_ value: FolderBackupMediaType) -> Self {
@@ -89,7 +177,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       destinationItemID: destinationItemID, exclusions: exclusions,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier,
       paused: paused, mediaType: value, unmeteredOnly: unmeteredOnly
-    ).requiringReview(true)
+    ).preservingInitialBackup(from: self).requiringReview(true)
   }
 
   /// Changes exclusion rules without rebinding the protected source or destination.
@@ -101,7 +189,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       destinationItemID: destinationItemID, exclusions: value,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier, paused: paused,
       mediaType: mediaType, unmeteredOnly: unmeteredOnly
-    ).requiringReview(true)
+    ).preservingInitialBackup(from: self).requiringReview(true)
   }
 
   func withDateOrganization(_ value: String) throws -> Self {
@@ -115,7 +203,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       destinationItemID: destinationItemID, exclusions: exclusions,
       dateOrganization: value, timeZoneIdentifier: timeZoneIdentifier, paused: paused,
       mediaType: mediaType, unmeteredOnly: unmeteredOnly
-    ).requiringReview(true)
+    ).preservingInitialBackup(from: self).requiringReview(true)
   }
 
   public func withPaused(_ value: Bool) -> Self {
@@ -125,7 +213,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       dateOrganization: dateOrganization,
       timeZoneIdentifier: timeZoneIdentifier, paused: value, mediaType: mediaType,
       unmeteredOnly: unmeteredOnly
-    ).requiringReview(needsReview)
+    ).preservingInitialBackup(from: self).requiringReview(needsReview)
   }
 
   public func confirmingDestination(itemID: String) -> Self {
@@ -134,7 +222,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       destinationItemID: itemID, exclusions: exclusions, dateOrganization: dateOrganization,
       timeZoneIdentifier: timeZoneIdentifier, paused: paused, mediaType: mediaType,
       unmeteredOnly: unmeteredOnly
-    ).requiringReview(needsReview)
+    ).preservingInitialBackup(from: self).requiringReview(needsReview)
   }
 
   func withUnmeteredOnly(_ value: Bool) -> Self {
@@ -144,7 +232,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       destinationItemID: destinationItemID, exclusions: exclusions,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier,
       paused: paused, mediaType: mediaType, unmeteredOnly: value
-    ).requiringReview(true)
+    ).preservingInitialBackup(from: self).requiringReview(true)
   }
 
   fileprivate func requiringReview(_ required: Bool) -> Self {
@@ -155,6 +243,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
 
   func validate(for account: CloudAccount) throws {
     do {
+      try validateInitialBackup()
       guard Self.label(name, maximum: 255), Self.label(space.id, maximum: 4_096),
         Self.label(space.rootItemID, maximum: 4_096), Self.label(space.name, maximum: 4_096),
         destinationItemID.map({ Self.label($0, maximum: 4_096) }) ?? true,
@@ -189,11 +278,14 @@ public struct PhotoBackupSetup: Codable, Equatable, Sendable {
   public let dateOrganization: String
   public let mediaType: FolderBackupMediaType
   public let unmeteredOnly: Bool
+  public let initialBackup: InitialBackup
+  public let baseline: PhotoBackupBaseline?
 
   public init(
     from: Date, through: Date, timeZoneIdentifier: String,
     dateOrganization: String = "YEAR_MONTH",
-    mediaType: FolderBackupMediaType = .allFiles, unmeteredOnly: Bool = false
+    mediaType: FolderBackupMediaType = .allFiles, unmeteredOnly: Bool = false,
+    initialBackup: InitialBackup = .allFiles, baseline: PhotoBackupBaseline? = nil
   ) {
     self.from = from
     self.through = through
@@ -201,10 +293,13 @@ public struct PhotoBackupSetup: Codable, Equatable, Sendable {
     self.dateOrganization = dateOrganization
     self.mediaType = mediaType
     self.unmeteredOnly = unmeteredOnly
+    self.initialBackup = initialBackup
+    self.baseline = baseline
   }
 
   private enum CodingKeys: String, CodingKey {
     case from, through, timeZoneIdentifier, dateOrganization, mediaType, unmeteredOnly
+    case initialBackup, baseline
   }
 
   public init(from decoder: Decoder) throws {
@@ -221,11 +316,28 @@ public struct PhotoBackupSetup: Codable, Equatable, Sendable {
     unmeteredOnly =
       container.contains(.unmeteredOnly)
       ? try container.decode(Bool.self, forKey: .unmeteredOnly) : false
+    initialBackup =
+      container.contains(.initialBackup)
+      ? try container.decode(InitialBackup.self, forKey: .initialBackup) : .allFiles
+    baseline = try container.decodeIfPresent(PhotoBackupBaseline.self, forKey: .baseline)
+    try Self.validateBaseline(initialBackup, baseline: baseline, mediaType: mediaType)
     try Self.validateDateOrganization(dateOrganization, timeZoneIdentifier: timeZoneIdentifier)
   }
 
   fileprivate func validate() throws {
+    try Self.validateBaseline(initialBackup, baseline: baseline, mediaType: mediaType)
     try Self.validateDateOrganization(dateOrganization, timeZoneIdentifier: timeZoneIdentifier)
+  }
+
+  private static func validateBaseline(
+    _ mode: InitialBackup, baseline: PhotoBackupBaseline?, mediaType: FolderBackupMediaType
+  ) throws {
+    if let baseline, baseline.mediaType != mediaType {
+      throw FolderBackupProfileError.invalidProfile
+    }
+    if (mode == .newFilesOnly) != (baseline != nil) {
+      throw FolderBackupProfileError.invalidProfile
+    }
   }
 
   private static func validateDateOrganization(_ value: String, timeZoneIdentifier: String) throws {
@@ -297,7 +409,9 @@ public struct FolderBackupProfileStore {
       let bytes = try Data(contentsOf: leaf)
       guard bytes.count == length else { throw FolderBackupProfileError.invalidProfile }
       let record = try JSONDecoder().decode(Record.self, from: bytes)
-      guard [1, 2].contains(record.version),
+      guard [1, 2, 3].contains(record.version),
+        (record.version == 3)
+          == Self.requiresInitialBackupSupport(record.profiles, record.photoBackup),
         record.version == 1
           ? record.profiles.allSatisfy({ $0.mediaType == .allFiles })
           : record.profiles.allSatisfy(\.mediaTypeWasPresent),
@@ -318,6 +432,13 @@ public struct FolderBackupProfileStore {
     try validate(profiles, account: account)
     let current = try read(for: account)
     guard current.revision == expectedRevision else { throw FolderBackupProfileError.changed }
+    for previous in current.profiles {
+      if let replacement = profiles.first(where: { $0.id == previous.id }),
+        !replacement.preservesBaseline(of: previous)
+      {
+        throw FolderBackupProfileError.changed
+      }
+    }
     return try persist(
       profiles, photoBackup: current.photoBackup, for: account, revision: UUID())
   }
@@ -419,12 +540,21 @@ public struct FolderBackupProfileStore {
     return Data(SHA256.hash(data: bytes))
   }
 
+  // Older readers would silently treat a restricted source as All files.
+  private static func requiresInitialBackupSupport(
+    _ profiles: [FolderBackupProfile], _ photoBackup: BoundPhotoBackupSetup?
+  ) -> Bool {
+    profiles.contains { $0.initialBackup != .allFiles }
+      || (photoBackup?.setup.initialBackup ?? .allFiles) != .allFiles
+  }
+
   private func persist(
     _ profiles: [FolderBackupProfile], photoBackup: BoundPhotoBackupSetup?,
     for account: CloudAccount, revision: UUID
   ) throws -> SavedFolderBackupProfiles {
     let record = Record(
-      version: 2, accountID: account.id, server: account.server,
+      version: Self.requiresInitialBackupSupport(profiles, photoBackup) ? 3 : 2,
+      accountID: account.id, server: account.server,
       revision: revision, profiles: profiles, photoBackup: photoBackup)
     let bytes = try JSONEncoder().encode(record)
     guard bytes.count <= Self.maximumBytes else { throw FolderBackupProfileError.invalidProfile }

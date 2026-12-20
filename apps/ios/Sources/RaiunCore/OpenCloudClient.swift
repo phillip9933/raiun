@@ -39,7 +39,7 @@ public enum VerifiedFolderCreationError: Error, Equatable, Sendable, LocalizedEr
 /// Ordinary file operations and vault discovery. Decryption uses a separate authenticated boundary.
 public struct OpenCloudClient: Sendable {
   public let account: CloudAccount
-  private let transport: any HTTPTransport
+  let transport: any HTTPTransport
   private let networkPolicy: HTTPNetworkPolicy
 
   public init(
@@ -456,6 +456,21 @@ public struct OpenCloudClient: Sendable {
     guard !expectedID.isEmpty else { throw CloudError.invalidResponse }
     return try await listing(
       folder, space: space, children: true, expectedID: expectedID, credential: credential)
+  }
+
+  /// Reauthorize just one previously browsed ordinary folder for the current gallery page.
+  public func galleryChildren(
+    at folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> [CloudItem] {
+    let reader = scoped(to: requireCurrent, requireExactResponseURL: true)
+    try await reader.verifyNewTextDraftFolder(
+      folder, expectedID: expectedID, in: space, credential: credential)
+    let items = try await reader.listing(
+      folder, space: space, children: true, expectedID: expectedID, credential: credential,
+      requireOrdinaryMetadata: true, requireExactSelf: true, completeInventory: true)
+    try await requireCurrent()
+    return items
   }
 
   public func childURL(name: String, parent: URL, in space: CloudSpace) throws -> URL {

@@ -5,6 +5,74 @@ import XCTest
 
 @MainActor
 final class FolderBackupProfileStoreTests: XCTestCase {
+  func testNewFilesBaselineSurvivesEditsAndRejectsReplacement() throws {
+    let (_, store) = try fixture()
+    let owner = account()
+    let original = try profile(for: owner)
+    XCTAssertEqual(original.initialBackup, .allFiles)
+    let old = FolderBackupFile(relativePath: ["old.txt"], size: 1, lastModified: nil)
+    let new = FolderBackupFile(relativePath: ["new.txt"], size: 1, lastModified: nil)
+    let inventory = FolderBackupInventory(
+      files: [old], excludedEntries: 0, skippedSpecialEntries: 0)
+    let baseline = try FolderBackupProfile.baseline(for: inventory)
+    var object = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+    object["initialBackup"] = InitialBackup.newFilesOnly.rawValue
+    object["initialBackupBaseline"] = baseline.map { $0.base64EncodedString() }
+    let prepared = try JSONDecoder().decode(
+      FolderBackupProfile.self, from: JSONSerialization.data(withJSONObject: object))
+    let saved = try store.write([prepared], for: owner, expectedRevision: nil)
+    let edited = try prepared.withExclusions("other/").withDateOrganization("NONE")
+      .withMediaType(.allFiles).withPaused(false).confirmingDestination(itemID: "folder")
+      .withUnmeteredOnly(true)
+    XCTAssertEqual(try edited.initialBackupPaths(), Set(baseline))
+    let updated = try store.write([edited], for: owner, expectedRevision: saved.revision)
+    let plan = try FolderBackupPreparation.plan(
+      .init(files: [old, new], excludedEntries: 0, skippedSpecialEntries: 0),
+      profile: edited, account: owner)
+    XCTAssertEqual(plan.candidates.map(\.source.relativePath), [["new.txt"]])
+    XCTAssertThrowsError(
+      try store.write([original], for: owner, expectedRevision: updated.revision)
+    ) {
+      // Replacing the same profile without its baseline would silently broaden it.
+      // A deliberate mode change must use the preparation API.
+      XCTAssertEqual($0 as? FolderBackupProfileError, .changed)
+    }
+    object.removeValue(forKey: "initialBackupBaseline")
+    XCTAssertThrowsError(
+      try JSONDecoder().decode(
+        FolderBackupProfile.self, from: JSONSerialization.data(withJSONObject: object)))
+  }
+
+  func testRestrictedBackupModesRequireAnAwareReaderAndExplicitModeChange() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    var selected = try profile(for: owner, paused: true)
+    var revision: UUID?
+    for mode in [InitialBackup.missingOnly, .skipIdentical, .allFiles] {
+      selected = try selected.preparingInitialBackup(mode, account: owner)
+      revision = try store.write([selected], for: owner, expectedRevision: revision).revision
+      let saved = try XCTUnwrap(store.read(for: owner).profiles.first)
+      XCTAssertEqual(saved.initialBackup, mode)
+      XCTAssertTrue(saved.paused)
+      XCTAssertTrue(saved.needsReview)
+      let leaf = try XCTUnwrap(
+        FileManager.default.contentsOfDirectory(
+          at: library.appendingPathComponent("FolderBackups"), includingPropertiesForKeys: nil
+        ).first(where: { $0.pathExtension == "json" }))
+      let data = try Data(contentsOf: leaf)
+      var record = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      XCTAssertEqual(record["version"] as? Int, mode == .allFiles ? 2 : 3)
+      if mode != .allFiles {
+        record["version"] = 2
+        try JSONSerialization.data(withJSONObject: record).write(to: leaf, options: .atomic)
+        XCTAssertThrowsError(try store.read(for: owner))
+        try data.write(to: leaf, options: .atomic)
+      }
+      selected = saved
+    }
+  }
+
   func testUnmeteredPreferenceUpdateIsRevisionCheckedAndRequiresReview() throws {
     let (_, store) = try fixture()
     let owner = account()
@@ -77,7 +145,9 @@ final class FolderBackupProfileStoreTests: XCTestCase {
     let setup = PhotoBackupSetup(
       from: Date(timeIntervalSince1970: 1_767_225_600),
       through: Date(timeIntervalSince1970: 1_767_312_000), timeZoneIdentifier: "UTC",
-      dateOrganization: "NONE", mediaType: .photos, unmeteredOnly: true)
+      dateOrganization: "NONE", mediaType: .photos, unmeteredOnly: true,
+      initialBackup: .newFilesOnly,
+      baseline: try PhotoBackupBaseline(identifiers: ["synthetic-camera-id"], mediaType: .photos))
 
     try store.setPhotoBackupSetup(setup, for: first, space: space, folder: folder, itemID: "A")
     let reopened = FolderBackupProfileStore(library: library)
@@ -128,11 +198,14 @@ final class FolderBackupProfileStoreTests: XCTestCase {
 
     var object = try XCTUnwrap(
       JSONSerialization.jsonObject(with: JSONEncoder().encode(setup)) as? [String: Any])
+    object.removeValue(forKey: "initialBackup")
     object.removeValue(forKey: "unmeteredOnly")
     object.removeValue(forKey: "mediaType")
     object.removeValue(forKey: "dateOrganization")
     let legacyData = try JSONSerialization.data(withJSONObject: object)
     let decoded = try JSONDecoder().decode(PhotoBackupSetup.self, from: legacyData)
+    XCTAssertEqual(decoded.initialBackup, .allFiles)
+    XCTAssertNil(decoded.baseline)
     XCTAssertFalse(decoded.unmeteredOnly)
     XCTAssertEqual(decoded.mediaType, .allFiles)
     XCTAssertEqual(decoded.dateOrganization, "YEAR_MONTH")
@@ -491,7 +564,7 @@ final class FolderBackupProfileStoreTests: XCTestCase {
       ).first(where: { $0.pathExtension == "json" }))
     let initial = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(contentsOf: leaf)) as? [String: Any])
-    for version in [1, 2, 3] {
+    for version in [1, 2, 3, 4] {
       var record = initial
       record["version"] = version
       if version == 1 {

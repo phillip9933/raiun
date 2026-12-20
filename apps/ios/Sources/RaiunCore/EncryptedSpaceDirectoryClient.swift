@@ -71,6 +71,11 @@ public struct EncryptedDirectory: Sendable {
       lineage: [Data(proof.locator.targetID.utf8)])
   }
 
+  public func sameVaultLocation(as other: EncryptedDirectory) -> Bool {
+    scope.hasSameIdentity(as: other.scope) && lineage == other.lineage
+      && url.absoluteString.utf8.elementsEqual(other.url.absoluteString.utf8)
+  }
+
   fileprivate init(scope: EncryptedReadScope, url: URL, lineage: [Data]) {
     self.scope = scope
     self.url = url
@@ -82,7 +87,7 @@ public struct EncryptedDirectory: Sendable {
 public struct EncryptedFile: Identifiable, Sendable {
   // DEV-LIMIT(IOS-020): keep the transport cap equal to the bounded codec's cap.
   private static let maximumCiphertextBytes = Int64(
-    RcloneCryptFileFraming.headerSize + 2 * RcloneCryptFileFraming.ciphertextBlockSize)
+    EncryptedOfflineFileEnvelope.maximumCiphertextBytes)
 
   public let id: Data
   let scope: EncryptedReadScope
@@ -91,6 +96,12 @@ public struct EncryptedFile: Identifiable, Sendable {
   let ciphertextBytes: Int
   let expectedPlaintextBytes: Int
   let strongETag: String
+
+  /// The checked listing retains the original spelling for HTTP requests.
+  /// The codec emits the canonical spelling of the same base32 component.
+  public func hasEncodedName(_ canonicalName: String) -> Bool {
+    url.lastPathComponent.lowercased().utf8.elementsEqual(canonicalName.lowercased().utf8)
+  }
 
   fileprivate init?(
     id: Data, scope: EncryptedReadScope, sessionEpoch: UUID, url: URL,
@@ -138,7 +149,7 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
   /// Supply the current vault epoch to admit file handles from this listing.
   public func children(
     of directory: EncryptedDirectory, credential: AccessCredential, sessionEpoch: UUID? = nil,
-    requireSession: @Sendable () async throws -> Void
+    requireCompleteResponse: Bool = false, requireSession: @Sendable () async throws -> Void
   ) async throws -> [EncryptedDirectoryEntry] {
     try Task.checkCancellation()
     try directory.scope.requireAccount(account)
@@ -171,6 +182,11 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
     try await requireSession()
     guard response.status == 207 else { throw CloudError.http(response.status) }
     guard response.contentRange == nil else { throw CloudError.invalidResponse }
+    if requireCompleteResponse {
+      guard response.link == nil, let url = response.url,
+        EncryptedRootMetadata.sameCollection(url, directory.url)
+      else { throw CloudError.invalidResponse }
+    }
     let entries = try Self.parse(
       response.body, directory: directory, policy: policy, sessionEpoch: sessionEpoch)
     try await requireSession()
@@ -305,7 +321,7 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
     return node.text
   }
 
-  private static func isEncodedName(_ name: String) -> Bool {
+  static func isEncodedName(_ name: String) -> Bool {
     (1...3_277).contains(name.utf8.count)
       && name.utf8.allSatisfy {
         (48...57).contains($0) || (65...86).contains($0) || (97...118).contains($0)

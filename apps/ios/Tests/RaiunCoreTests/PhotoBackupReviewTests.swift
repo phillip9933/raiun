@@ -90,6 +90,56 @@ final class PhotoBackupReviewTests: XCTestCase {
     }
   }
 
+  func testNewFilesUsesExplicitIdentityBaselineRegardlessOfCreationDate() throws {
+    let baseline = try PhotoBackupBaseline(identifiers: ["existing"], mediaType: .photos)
+    let old = Date(timeIntervalSince1970: 1)
+    let assets = ["existing", "old-import"].map {
+      PhotoBackupAsset(
+        identifier: $0, media: .photo, created: old,
+        resources: [resource("\($0).jpg")])
+    }
+    let review = try PhotoBackupReview.plan(
+      assets, access: .full, account: account, space: space,
+      destination: space.davRoot.appendingPathComponent("backup"), timeZone: .gmt,
+      initialBackup: .newFilesOnly, baseline: baseline)
+    XCTAssertEqual(review.initialBackup, .newFilesOnly)
+    XCTAssertEqual(review.candidates.map(\.assetIdentifier), ["old-import"])
+    let encoded = try JSONEncoder().encode(baseline)
+    XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("existing"))
+    XCTAssertEqual(try JSONDecoder().decode(PhotoBackupBaseline.self, from: encoded), baseline)
+  }
+
+  func testNewFilesRequiresBaselineAndRejectsInvalidBaseline() throws {
+    XCTAssertThrowsError(
+      try PhotoBackupReview.plan(
+        [], access: .full, account: account, space: space,
+        destination: space.davRoot.appendingPathComponent("backup"), timeZone: .gmt,
+        initialBackup: .newFilesOnly))
+    XCTAssertThrowsError(
+      try PhotoBackupBaseline(identifiers: ["same", "same"], mediaType: .photos))
+    XCTAssertThrowsError(
+      try PhotoBackupBaseline(
+        identifiers: Array(repeating: "x", count: PhotoBackupBaseline.maximumAssets + 1),
+        mediaType: .photos))
+    let malformed = Data(#"{"mediaType":"IMAGE","hashes":["not-a-hash"]}"#.utf8)
+    XCTAssertThrowsError(try JSONDecoder().decode(PhotoBackupBaseline.self, from: malformed))
+  }
+
+  func testLimitedPhotosAndDifferentMediaCannotUseSavedStartingPoint() throws {
+    let baseline = try PhotoBackupBaseline(identifiers: [], mediaType: .videos)
+    for access in [PhotoBackupAccess.full, .limited] {
+      XCTAssertThrowsError(
+        try PhotoBackupReview.plan(
+          [photo("new", filename: "new.jpg")], access: access, account: account, space: space,
+          destination: space.davRoot.appendingPathComponent("backup"), timeZone: .gmt,
+          initialBackup: .newFilesOnly, baseline: baseline)
+      ) {
+        XCTAssertEqual(
+          $0 as? PhotoBackupReviewError, access == .full ? .invalidMetadata : .permission)
+      }
+    }
+  }
+
   private func plan(
     _ assets: [PhotoBackupAsset], access: PhotoBackupAccess = .full, destination: URL? = nil,
     dateOrganization: String = "YEAR_MONTH"

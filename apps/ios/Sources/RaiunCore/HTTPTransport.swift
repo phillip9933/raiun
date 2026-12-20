@@ -105,6 +105,14 @@ public struct URLSessionTransport: HTTPTransport {
     }
   #endif
 
+  var allowsNativeFileTransfers: Bool {
+    #if DEBUG
+      return testProtocolClasses.isEmpty
+    #else
+      return true
+    #endif
+  }
+
   private func makeSession() -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil

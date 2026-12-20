@@ -69,6 +69,33 @@ public struct SearchHydrator: Sendable {
       url: locator.url, expectedFolder: locator.isFolder, credential: credential)
   }
 
+  /// Only a fresh ordinary listing can turn a gallery tile into an open request.
+  public func resolveGalleryItem(
+    _ item: CloudItem, in space: CloudSpace, folderID: String, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> SearchLocation {
+    let reader = client.scoped(to: requireCurrent, requireExactResponseURL: true)
+    let location = try await SearchHydrator(account: account, client: reader).resolve(
+      ownerID: account.id, admittedSpace: space, resourceID: item.id, url: item.url,
+      expectedFolder: false, credential: credential)
+    guard location.space.isPersonal == true || location.space.isProject == true,
+      location.breadcrumbs.last?.itemID.utf8.elementsEqual(folderID.utf8) == true,
+      location.item.name.utf8.elementsEqual(item.name.utf8),
+      location.item.size == item.size,
+      let version = try? OpenCloudClient.strongETag(item.etag),
+      try OpenCloudClient.strongETag(location.item.etag).utf8.elementsEqual(version.utf8)
+    else { throw SearchHydrationError.staleResource }
+    try await reader.verifyNewTextDraftFolder(
+      location.parentFolder, expectedID: folderID, in: location.space, credential: credential)
+    try await requireCurrent()
+    return location
+  }
+
+  private init(account: CloudAccount, client: OpenCloudClient) {
+    self.account = account
+    self.client = client
+  }
+
   /// Favorites supplies no kind. The authoritative parent listing determines it;
   /// all account, origin, ancestor, identity and path checks remain the same.
   public func resolve(_ locator: FavoriteLocator, credential: AccessCredential) async throws

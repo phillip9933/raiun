@@ -37,17 +37,17 @@ final class EncryptedFileContentTests: XCTestCase {
   func testListingMintsHandlesOnlyForDirectFilesWithAnEpochAndBoundedStrongVersion() async throws {
     let unversioned = try await listFile(etag: nil)
     let weak = try await listFile(etag: "W/\"v1\"")
-    let oversized = try await listFile(length: 131_137)
+    let oversized = try await listFile(length: 262_241)
     let empty = try await listFile(length: 32)
     let incompleteTag = try await listFile(length: 48)
     let folderAlias = try await listFile(
       url: URL(string: fileURL.absoluteString + "/")!)
     let unscoped = try await listFile(bindEpoch: false)
-    let upperBound = try await listFile(length: 131_136)
+    let upperBound = try await listFile(length: 262_240)
     for entry in [unversioned, weak, oversized, empty, incompleteTag, folderAlias, unscoped] {
       XCTAssertNil(entry.file)
     }
-    XCTAssertNotNil(upperBound.file)
+    XCTAssertEqual(upperBound.file?.expectedPlaintextBytes, 262_144)
   }
 
   func testMismatchedAccountVaultAndEpochCannotStartTransport() async throws {
@@ -175,6 +175,39 @@ final class EncryptedFileContentTests: XCTestCase {
     var modified = sealed
     modified[modified.index(before: modified.endIndex)] ^= 1
     XCTAssertThrowsError(try EncryptedOfflineFileEnvelope.open(modified, for: identity, using: key))
+  }
+
+  func testDraftPersistsAcrossVersionChangeWithoutRetargetingTheBase() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let (file, directory) = try await offlineIdentityInput(etag: #""v1""#)
+    let original = try EncryptedOfflineFileIdentity(
+      file: file, in: directory, account: account, sessionEpoch: epoch)
+    let (changed, changedDirectory) = try await offlineIdentityInput(etag: #""v2""#)
+    let newer = try EncryptedOfflineFileIdentity(
+      file: changed, in: changedDirectory, account: account, sessionEpoch: epoch)
+    XCTAssertEqual(original.draftCacheName, newer.draftCacheName)
+    let content = EncryptedFileCiphertext(bytes: ciphertext, expectedPlaintextBytes: 1)
+    let originDigest = Data(SHA256.hash(data: ciphertext))
+    let key = SymmetricKey(data: Data(repeating: 0x3C, count: 32))
+    let saved = try EncryptedVaultDraftEnvelope.draft(
+      content, for: original, originalDigest: originDigest, previous: nil)
+    let sealed = try EncryptedVaultDraftEnvelope.seal(saved, for: original, using: key)
+    let reopened = try EncryptedVaultDraftEnvelope.open(sealed, for: newer, using: key)
+    XCTAssertEqual(reopened.id, saved.id)
+    XCTAssertEqual(reopened.ciphertext.bytes, ciphertext)
+    XCTAssertTrue(reopened.matches(original))
+    XCTAssertFalse(reopened.matches(newer))
+    let updated = try EncryptedVaultDraftEnvelope.draft(
+      content, for: newer, originalDigest: Data(repeating: 9, count: 32), previous: reopened)
+    XCTAssertNotEqual(updated.id, saved.id)
+    XCTAssertFalse(updated.matches(newer))
+    XCTAssertEqual(updated.originalDigest, originDigest)
+    var corrupted = sealed
+    corrupted[corrupted.count - 1] ^= 1
+    XCTAssertThrowsError(try EncryptedVaultDraftEnvelope.open(corrupted, for: newer, using: key))
+    XCTAssertThrowsError(
+      try EncryptedVaultDraftEnvelope.open(
+        sealed, for: newer, using: SymmetricKey(data: Data(repeating: 0x4D, count: 32))))
   }
 
   func testOfflineIdentityRequiresExactAccountEpochAndVaultScope() async throws {

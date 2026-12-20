@@ -30,10 +30,17 @@ public enum FolderSyncReview {
   public struct Entry<Value: Sendable>: Sendable {
     public let name: String
     public let value: Value
+    /// The reviewed original versions, when the user may check their bytes for equality.
+    public let match: Decision.Baseline?
 
     public init(name: String, value: Value) {
+      self.init(name: name, value: value, match: nil)
+    }
+
+    fileprivate init(name: String, value: Value, match: Decision.Baseline?) {
       self.name = name
       self.value = value
+      self.match = match
     }
   }
 
@@ -58,8 +65,10 @@ public enum FolderSyncReview {
   public struct History: Sendable {
     public let baseline: Decision.Baseline?
     public let pendingDownload: Bool
+    let pendingEdit: Bool
 
-    public init(baseline: Decision.Baseline?, pendingDownload: Bool) {
+    public init(baseline: Decision.Baseline?, pendingDownload: Bool, pendingEdit: Bool = false) {
+      self.pendingEdit = pendingEdit
       self.baseline = baseline
       self.pendingDownload = pendingDownload
     }
@@ -71,7 +80,7 @@ public enum FolderSyncReview {
     local: Inventory<Decision.Local>, remote: Inventory<Decision.Remote>,
     history: [Entry<History>], offerServerCopies: Bool = false,
     serverCopies: [Entry<Decision.Baseline>] = [], offerCloudRestore: Bool = false,
-    offerLocalEdits: Bool = false
+    offerLocalEdits: Bool = false, reservedFolders: [String] = [], offerMissingFolders: Bool = false
   ) throws -> [Entry<Decision>] {
     try Task.checkCancellation()
     try local.validate()
@@ -82,14 +91,38 @@ public enum FolderSyncReview {
     let prior = try index.add(history)
     // Sibling receipts can prove a matching version, never absence or a restore.
     let copies = try index.add(serverCopies)
+    let reserved = Set(reservedFolders.map(foldedName))
+    let children = Set(reservedFolders.map { Data($0.utf8) })
     var rows: [Entry<Decision>] = []
     for key in index.names.keys.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
       try Task.checkCancellation()
       guard let name = index.names[key] else { continue }
       if name.artifact { continue }
       let decision: Decision
+      var match: Decision.Baseline? = nil
       if index.collisions.contains(name.folded) || name.folded.hasSuffix(".vault") {
         decision = .conflict(.occupied)
+      } else if case .nonFile? = phone[key], case .nonFile? = server[key],
+        prior[key] == nil, copies[key] == nil, validLocalEditName(name.original),
+        !index.equivalents.contains(foldedName(".\(name.original).icloud")),
+        !reserved.contains(name.folded) || children.contains(key)
+      {
+        decision = .matchingFolder
+      } else if reserved.contains(name.folded) {
+        // Never treat a disappeared or replaced subtree as a new ordinary file.
+        decision = .conflict(.occupied)
+      } else if offerMissingFolders, prior[key] == nil, copies[key] == nil,
+        validLocalEditName(name.original),
+        !index.equivalents.contains(foldedName(".\(name.original).icloud")),
+        case .nonFile? = phone[key], server[key] == nil
+      {
+        decision = .missingInCloud
+      } else if offerMissingFolders, prior[key] == nil, copies[key] == nil,
+        validLocalEditName(name.original),
+        !index.equivalents.contains(foldedName(".\(name.original).icloud")),
+        case .nonFile? = server[key], phone[key] == nil
+      {
+        decision = .missingOnDevice
       } else if copies[key] != nil, phone[key] == nil || server[key] == nil {
         decision = .conflict(.previousCopyMissing)
       } else if let saved = copies[key], case .file(let current)? = server[key],
@@ -110,15 +143,28 @@ public enum FolderSyncReview {
         let compared = Decision.compare(
           baseline: prior[key]?.baseline, local: phone[key] ?? .missing,
           remote: server[key] ?? .missing, pendingDownload: prior[key]?.pendingDownload ?? false)
+        if offerServerCopies, hasUnreconciledOriginals(compared), validLocalEditName(name.original),
+          !index.equivalents.contains(foldedName(".\(name.original).icloud")),
+          case .file(let local)? = phone[key], case .file(let remote)? = server[key]
+        {
+          match = .init(local: local, remote: remote)
+        }
         // A non-create upload suggestion requires a changed local hash, an exact remote
         // baseline match and no pending download. Sibling history cannot authorize replacement.
-        if offerLocalEdits, case .suggestUpload(let edited, .some) = compared,
+        if compared == .unchanged, prior[key]?.pendingEdit == true,
+          case .file(let local)? = phone[key], case .file(let remote)? = server[key]
+        {
+          // The user may have reverted the local edit during an interrupted PUT.
+          // Offer an explicit byte comparison to resolve the uncertain receipt.
+          match = .init(local: local, remote: remote)
+          decision = .awaitingVerification
+        } else if offerLocalEdits, case .suggestUpload(let edited, .some) = compared,
           let baseline = prior[key]?.baseline, copies[key] == nil,
           validLocalEditName(name.original),
           !index.equivalents.contains(foldedName(".\(name.original).icloud"))
         {
           decision = .offerLocalEdit(local: edited, previous: baseline)
-        } else if offerServerCopies, canSaveSibling(compared),
+        } else if offerServerCopies, hasUnreconciledOriginals(compared),
           case .file(let local)? = phone[key], case .file(let remote)? = server[key],
           let destinationName = serverCopyName(for: name.original, remote: remote)
         {
@@ -144,12 +190,12 @@ public enum FolderSyncReview {
           decision = compared
         }
       }
-      rows.append(Entry(name: name.original, value: decision))
+      rows.append(Entry(name: name.original, value: decision, match: match))
     }
     return rows
   }
 
-  private static func canSaveSibling(_ decision: Decision) -> Bool {
+  private static func hasUnreconciledOriginals(_ decision: Decision) -> Bool {
     switch decision {
     case .conflict(.noCommonBaseline), .conflict(.bothEdited),
       .suggestDownload(_, preserving: .some):

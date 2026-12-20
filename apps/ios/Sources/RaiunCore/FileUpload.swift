@@ -7,7 +7,14 @@ public struct FileUploadResponse: Sendable {
   public let status: Int
   public let receivedBytes: Int
 
-  public init(url: URL, status: Int, receivedBytes: Int) {
+  public let etag: String?
+  public let contentRange: String?
+
+  public init(
+    url: URL, status: Int, receivedBytes: Int, etag: String? = nil, contentRange: String? = nil
+  ) {
+    self.etag = etag
+    self.contentRange = contentRange
     self.url = url
     self.status = status
     self.receivedBytes = receivedBytes
@@ -53,7 +60,7 @@ extension FileUploadTransport {
 
 public enum FileUploadError: Error, Equatable, Sendable, LocalizedError {
   case invalidRequest, invalidResponse, invalidSource, sourceChanged, sizeMismatch
-  case destinationOccupied
+  case destinationOccupied, bodyReplayRefused
 
   public var errorDescription: String? {
     switch self {
@@ -63,6 +70,7 @@ public enum FileUploadError: Error, Equatable, Sendable, LocalizedError {
     case .sourceChanged: "The source file changed. Check the server before trying again."
     case .sizeMismatch: "The source file size does not match the upload."
     case .destinationOccupied: "A file with this name already exists in the destination."
+    case .bodyReplayRefused: "The upload stopped. Check the destination before trying again."
     }
   }
 }
@@ -172,7 +180,7 @@ public struct FileUploader: Sendable {
   }
 }
 
-private struct UploadRequest {
+struct UploadRequest {
   let destination: URL
   let length: Int64
   let createOnly: Bool
@@ -220,7 +228,7 @@ private struct UploadRequest {
   }
 }
 
-private struct UploadSource {
+struct UploadSource {
   private struct Fingerprint: Equatable {
     let device: dev_t
     let inode: ino_t
@@ -276,13 +284,39 @@ private struct UploadSource {
   }
 }
 
+/// A staged sync request can hand Foundation its verified file stream only once.
+struct SingleUseUploadBody {
+  private var source: UploadSource?
+
+  init(_ source: UploadSource) { self.source = source }
+
+  var wasRequested: Bool { source == nil }
+
+  mutating func take(from offset: Int64) throws -> InputStream {
+    guard offset == 0, let verified = source else { throw FileUploadError.bodyReplayRefused }
+    source = nil
+    try verified.verify()
+    guard let stream = InputStream(url: verified.url) else { throw FileUploadError.invalidSource }
+    return stream
+  }
+}
+
 /// The delegate counts and discards response chunks; it never buffers an entire response body.
 public struct URLSessionFileUploadTransport: FileUploadTransport {
+  private let syncAdmission: (@Sendable () async throws -> Void)?
   #if DEBUG
     private let testProtocolClasses: [AnyClass]
   #endif
 
   public init() {
+    syncAdmission = nil
+    #if DEBUG
+      testProtocolClasses = []
+    #endif
+  }
+
+  init(syncAdmission: @escaping @Sendable () async throws -> Void) {
+    self.syncAdmission = syncAdmission
     #if DEBUG
       testProtocolClasses = []
     #endif
@@ -291,6 +325,7 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
   #if DEBUG
     // DEV-LIMIT(IOS-006): Native adapter fixtures; absent from Release.
     init(testProtocolClass: AnyClass) {
+      syncAdmission = nil
       testProtocolClasses = [testProtocolClass]
     }
   #endif
@@ -317,7 +352,9 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
   ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
     let original = try UploadSource(source, expectedLength: validated.length)
-    guard maximumResponseBytes > 0 else { throw FileUploadError.invalidRequest }
+    guard maximumResponseBytes > 0, syncAdmission == nil || start == nil else {
+      throw FileUploadError.invalidRequest
+    }
     let (updates, pending) = AsyncStream<FileUploadProgress>.makeStream(
       bufferingPolicy: .bufferingNewest(1))
     let delivery = Task {
@@ -326,9 +363,16 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
         await progress(update)
       }
     }
-    let delegate = UploadDelegate(
-      maximumResponseBytes: maximumResponseBytes, total: validated.length,
-      progress: { _ = pending.yield($0) })
+    let report: @Sendable (FileUploadProgress) -> Void = { _ = pending.yield($0) }
+    let delegate: UploadDelegate
+    if let syncAdmission {
+      delegate = SyncUploadDelegate(
+        maximumResponseBytes: maximumResponseBytes, total: validated.length,
+        source: original, syncAdmission: syncAdmission, progress: report)
+    } else {
+      delegate = UploadDelegate(
+        maximumResponseBytes: maximumResponseBytes, total: validated.length, progress: report)
+    }
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
@@ -357,9 +401,14 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
           session: session, request: request, source: original.url, delegate: delegate,
           start: start)
       }
+      try await syncAdmission?()
+      try Task.checkCancellation()
       return try await withCheckedThrowingContinuation { continuation in
-        delegate.start(
-          session.uploadTask(with: request, fromFile: original.url), continuation: continuation)
+        let task =
+          syncAdmission == nil
+          ? session.uploadTask(with: request, fromFile: original.url)
+          : session.uploadTask(withStreamedRequest: request)
+        delegate.start(task, continuation: continuation)
       }
     } onCancel: {
       delegate.cancel()
@@ -406,7 +455,7 @@ struct UploadResponseCounter {
   }
 }
 
-private final class UploadDelegate: NSObject, URLSessionDataDelegate {
+private class UploadDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
   private struct State {
     var task: URLSessionUploadTask?
     var continuation: CheckedContinuation<FileUploadResponse, any Error>?
@@ -414,20 +463,21 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
     var failure: (any Error)?
     var counter: UploadResponseCounter
     var progress: UploadProgressCounter
+    var body: SingleUseUploadBody?
   }
 
   private let state: Mutex<State>
   private let progress: @Sendable (FileUploadProgress) -> Void
 
   init(
-    maximumResponseBytes: Int, total: Int64,
+    maximumResponseBytes: Int, total: Int64, body: SingleUseUploadBody? = nil,
     progress: @escaping @Sendable (FileUploadProgress) -> Void
   ) {
     self.progress = progress
     state = Mutex(
       State(
         counter: UploadResponseCounter(maximum: maximumResponseBytes),
-        progress: UploadProgressCounter(total: total)))
+        progress: UploadProgressCounter(total: total), body: body))
   }
 
   func start(
@@ -471,11 +521,34 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
     completionHandler: @escaping (URLRequest?) -> Void
   ) { completionHandler(nil) }
 
+  func supplyBody(
+    for task: URLSessionTask, from offset: Int64, admissionError: (any Error)?
+  ) -> InputStream? {
+    let (stream, failed) = state.withLock { state -> (InputStream?, Bool) in
+      guard state.task === task, state.continuation != nil, state.failure == nil else {
+        return (nil, false)
+      }
+      do {
+        if let admissionError { throw admissionError }
+        guard let stream = try state.body?.take(from: offset) else {
+          throw FileUploadError.invalidRequest
+        }
+        return (stream, false)
+      } catch {
+        state.failure = error
+        return (nil, true)
+      }
+    }
+    if failed { task.cancel() }
+    return stream
+  }
+
   func urlSession(
     _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
   ) {
     let accepted = state.withLock { state in
+      guard state.task === dataTask, state.continuation != nil else { return false }
       guard state.failure == nil, let http = response as? HTTPURLResponse, http.url != nil else {
         state.failure = state.failure ?? FileUploadError.invalidResponse
         return false
@@ -494,7 +567,9 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
 
   func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
     let accepted = state.withLock { state in
-      guard state.failure == nil else { return false }
+      guard state.task === dataTask, state.continuation != nil, state.failure == nil else {
+        return false
+      }
       do {
         try state.counter.consume(data.count)
         return true
@@ -509,22 +584,80 @@ private final class UploadDelegate: NSObject, URLSessionDataDelegate {
   func urlSession(
     _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
   ) {
-    let completion = state.withLock { state in
-      let continuation = state.continuation
+    let completion = state.withLock {
+      state -> (
+        CheckedContinuation<FileUploadResponse, any Error>, Result<FileUploadResponse, any Error>
+      )? in
+      guard state.task === task, let continuation = state.continuation else { return nil }
       state.continuation = nil
       state.task = nil
       let result: Result<FileUploadResponse, any Error>
       if let failure = state.failure ?? error {
         result = .failure(failure)
       } else if let http = state.response, let url = http.url {
+        if state.body?.wasRequested == false, state.progress.total > 0,
+          (200..<300).contains(http.statusCode)
+        {
+          return (continuation, .failure(FileUploadError.invalidResponse))
+        }
         result = .success(
           FileUploadResponse(
-            url: url, status: http.statusCode, receivedBytes: state.counter.received))
+            url: url, status: http.statusCode, receivedBytes: state.counter.received,
+            etag: http.value(forHTTPHeaderField: "ETag"),
+            contentRange: http.value(forHTTPHeaderField: "Content-Range")))
       } else {
         result = .failure(FileUploadError.invalidResponse)
       }
       return (continuation, result)
     }
-    completion.0?.resume(with: completion.1)
+    if let (continuation, result) = completion { continuation.resume(with: result) }
+  }
+}
+
+/// Ordinary uploads keep their file-backed task and standard delegate.
+private final class SyncUploadDelegate: UploadDelegate, @unchecked Sendable {
+  private let syncAdmission: @Sendable () async throws -> Void
+
+  init(
+    maximumResponseBytes: Int, total: Int64, source: UploadSource,
+    syncAdmission: @escaping @Sendable () async throws -> Void,
+    progress: @escaping @Sendable (FileUploadProgress) -> Void
+  ) {
+    self.syncAdmission = syncAdmission
+    super.init(
+      maximumResponseBytes: maximumResponseBytes, total: total,
+      body: SingleUseUploadBody(source), progress: progress)
+  }
+
+  @objc(URLSession:task:needNewBodyStream:)
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    needNewBodyStream completionHandler: @escaping @Sendable (InputStream?) -> Void
+  ) {
+    provideSyncBody(for: task, from: 0, completionHandler: completionHandler)
+  }
+
+  @objc(URLSession:task:needNewBodyStreamFromOffset:completionHandler:)
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, needNewBodyStreamFrom offset: Int64,
+    completionHandler: @escaping @Sendable (InputStream?) -> Void
+  ) {
+    provideSyncBody(for: task, from: offset, completionHandler: completionHandler)
+  }
+
+  private func provideSyncBody(
+    for task: URLSessionTask, from offset: Int64,
+    completionHandler: @escaping @Sendable (InputStream?) -> Void
+  ) {
+    Task {
+      let failure: (any Error)?
+      do {
+        try await syncAdmission()
+        failure = nil
+      } catch {
+        failure = error
+      }
+      completionHandler(supplyBody(for: task, from: offset, admissionError: failure))
+    }
   }
 }

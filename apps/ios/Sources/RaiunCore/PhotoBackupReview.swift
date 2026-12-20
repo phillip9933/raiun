@@ -1,4 +1,48 @@
+import CryptoKit
 import Foundation
+
+/// An explicit snapshot of authorized local asset identifiers, without Photos metadata.
+public struct PhotoBackupBaseline: Codable, Equatable, Sendable {
+  public static let maximumAssets = 10_000
+  public let mediaType: FolderBackupMediaType
+  private let hashes: Set<String>
+
+  public init(identifiers: [String], mediaType: FolderBackupMediaType) throws {
+    guard identifiers.count <= Self.maximumAssets else { throw PhotoBackupReviewError.limit }
+    let values = try identifiers.map(Self.digest)
+    guard Set(values).count == values.count else { throw PhotoBackupReviewError.invalidMetadata }
+    self.mediaType = mediaType
+    hashes = Set(values)
+  }
+
+  public func contains(_ identifier: String) throws -> Bool {
+    hashes.contains(try Self.digest(identifier))
+  }
+
+  public var count: Int { hashes.count }
+
+  private static func digest(_ identifier: String) throws -> String {
+    guard !identifier.isEmpty, identifier.utf8.count <= 4_096,
+      !identifier.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+    else { throw PhotoBackupReviewError.invalidMetadata }
+    return SHA256.hash(data: Data(identifier.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
+
+  private enum CodingKeys: String, CodingKey { case mediaType, hashes }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    mediaType = try container.decode(FolderBackupMediaType.self, forKey: .mediaType)
+    let values = try container.decode(Set<String>.self, forKey: .hashes)
+    guard values.count <= Self.maximumAssets,
+      values.allSatisfy({
+        $0.utf8.count == 64
+          && $0.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+      })
+    else { throw PhotoBackupReviewError.invalidMetadata }
+    hashes = values
+  }
+}
 
 public enum PhotoBackupAccess: String, Sendable {
   case notDetermined, restricted, denied, limited, full
@@ -67,6 +111,7 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
   public let server: URL
   public let space: CloudSpace
   public let destination: URL
+  public let initialBackup: InitialBackup
   public let candidates: [Candidate]
   public let rejected: [Rejected]
   public let examinedAssets: Int
@@ -75,11 +120,17 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
 
   public static func plan(
     _ assets: [PhotoBackupAsset], access: PhotoBackupAccess, account: CloudAccount,
-    space: CloudSpace, destination: URL, dateOrganization: String = "YEAR_MONTH", timeZone: TimeZone
+    space: CloudSpace, destination: URL, dateOrganization: String = "YEAR_MONTH",
+    timeZone: TimeZone,
+    initialBackup: InitialBackup = .allFiles, baseline: PhotoBackupBaseline? = nil
   ) throws -> Self {
     try Task.checkCancellation()
     guard access == .limited || access == .full else { throw PhotoBackupReviewError.permission }
     guard assets.count <= maximumAssets else { throw PhotoBackupReviewError.limit }
+    if initialBackup == .newFilesOnly {
+      guard access == .full else { throw PhotoBackupReviewError.permission }
+      guard baseline != nil else { throw PhotoBackupReviewError.invalidMetadata }
+    }
     guard valid(account.id, maximum: 4_096), valid(space.id, maximum: 4_096),
       valid(space.rootItemID, maximum: 4_096)
     else { throw PhotoBackupReviewError.invalidMetadata }
@@ -104,6 +155,13 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
       guard valid(asset.identifier, maximum: 4_096),
         identifiers.insert(Data(asset.identifier.utf8)).inserted
       else { throw PhotoBackupReviewError.invalidMetadata }
+      if initialBackup == .newFilesOnly, let baseline {
+        switch (baseline.mediaType, asset.media) {
+        case (.allFiles, _), (.photos, .photo), (.videos, .video): break
+        default: throw PhotoBackupReviewError.invalidMetadata
+        }
+        if try baseline.contains(asset.identifier) { continue }
+      }
       let required: [PhotoBackupResourceKind] =
         asset.media == .video ? [.video] : asset.livePhoto ? [.photo, .pairedVideo] : [.photo]
       guard !asset.livePhoto || asset.media == .photo else {
@@ -167,7 +225,7 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
     try Task.checkCancellation()
     return Self(
       access: access, accountID: account.id, server: account.server, space: space,
-      destination: destination,
+      destination: destination, initialBackup: initialBackup,
       candidates: candidates, rejected: rejected, examinedAssets: assets.count)
   }
 

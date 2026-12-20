@@ -25,6 +25,7 @@ public struct FolderBackupPreparation: Sendable {
   public let excludedEntries: Int
   public let skippedSpecialEntries: Int
   public let filteredFiles: Int
+  public let existingAtSetup: Int
 
   /// Call away from the UI with the current account and an admitted profile.
   public static func inspect(
@@ -52,12 +53,20 @@ public struct FolderBackupPreparation: Sendable {
     }
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(profile.destination, in: profile.space.davRoot)
+    let initialPaths = try profile.initialBackupPaths()
     var files = Set<Data>()
     var folders = Set<Data>()
     var candidates: [Candidate] = []
     var filteredFiles = 0
+    var existingAtSetup = 0
     for source in inventory.files {
       try Task.checkCancellation()
+      if profile.initialBackup == .newFilesOnly,
+        initialPaths.contains(try FolderBackupProfile.pathIdentity(source.relativePath))
+      {
+        existingAtSetup += 1
+        continue
+      }
       guard profile.mediaType.includes(contentType: source.contentType) else {
         filteredFiles += 1
         continue
@@ -90,7 +99,8 @@ public struct FolderBackupPreparation: Sendable {
     try Task.checkCancellation()
     return FolderBackupPreparation(
       profileID: profile.id, candidates: candidates, excludedEntries: inventory.excludedEntries,
-      skippedSpecialEntries: inventory.skippedSpecialEntries, filteredFiles: filteredFiles)
+      skippedSpecialEntries: inventory.skippedSpecialEntries, filteredFiles: filteredFiles,
+      existingAtSetup: existingAtSetup)
   }
 
   private static func milliseconds(_ time: Date?) throws -> Int64? {

@@ -4,6 +4,30 @@ import XCTest
 @testable import RaiunCore
 
 final class FolderBackupSourceTests: XCTestCase {
+  func testInitialPathIdentitiesIgnoreImportedDatesAndContentChanges() throws {
+    let (root, _) = try directories()
+    let old = root.appendingPathComponent("old.txt")
+    try Data([1]).write(to: old)
+    try FileManager.default.setAttributes(
+      [.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: old.path)
+    let initial = try FolderBackupSource.scan(root) { _, _ in false }
+    let baseline = try FolderBackupProfile.baseline(for: initial)
+    try Data([2, 3]).write(to: old)
+    try Data([4]).write(to: root.appendingPathComponent("new.txt"))
+    let current = try FolderBackupSource.scan(root) { _, _ in false }
+    let oldIdentity = try FolderBackupProfile.pathIdentity(["old.txt"])
+    let newIdentity = try FolderBackupProfile.pathIdentity(["new.txt"])
+    XCTAssertEqual(baseline, [oldIdentity])
+    XCTAssertTrue(
+      try current.files.map { try FolderBackupProfile.pathIdentity($0.relativePath) }
+        .contains(oldIdentity))
+    XCTAssertFalse(baseline.contains(newIdentity))
+    XCTAssertNotEqual(
+      try FolderBackupProfile.pathIdentity(["ab", "c"]),
+      try FolderBackupProfile.pathIdentity(["a", "bc"]))
+    XCTAssertThrowsError(try FolderBackupProfile.pathIdentity([".. ", "../bad"]))
+  }
+
   func testInventoryUsesRelativePathsPrunesExclusionsAndNeverFollowsLinks() throws {
     let (root, outside) = try directories()
     let privateFolder = root.appendingPathComponent("Private", isDirectory: true)

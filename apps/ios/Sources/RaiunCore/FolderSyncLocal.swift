@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Synchronization
 
 public enum FolderSyncLocalError: Error, Equatable, Sendable, LocalizedError {
   case invalidName, inventoryLimit, incompleteInventory, sourceChanged, occupied, storage
@@ -23,31 +24,81 @@ public enum FolderSyncLocalError: Error, Equatable, Sendable, LocalizedError {
 extension FolderBackupSource {
   /// Run the coordinated Files operations off the main actor.
   public func syncInventory(
-    account: CloudAccount, expectedLineage: [Data],
-    requireCurrent: @escaping @Sendable () throws -> Void = {}
+    account: CloudAccount, expectedLineage: [Data], path: FolderSyncPath = .init(),
+    observeFileIdentity: Bool = false, requireCurrent: @escaping @Sendable () throws -> Void = {}
   ) throws -> FolderSyncReview.Inventory<FolderSyncDecision.Local> {
     try requireCurrent()
     return try withResolvedDirectory(account: account) { root in
-      try Self.coordinatedRead(root, failure: .incompleteInventory) { coordinated in
-        try FolderSyncLocal.requireSameURL(root, coordinated)
-        return try FolderSyncLocal.inventory(
-          at: coordinated, expectedLineage: expectedLineage, requireCurrent: requireCurrent)
+      let target = try FolderSyncLocal.location(
+        at: root, expectedLineage: expectedLineage, path: path)
+      return try Self.coordinatedRead(target.url, failure: .incompleteInventory) { coordinated in
+        try FolderSyncLocal.requireSameURL(target.url, coordinated)
+        try FolderSyncLocal.requireLocation(at: root, expectedLineage: expectedLineage, path: path)
+        let result = try FolderSyncLocal.inventory(
+          at: coordinated, expectedLineage: target.lineage,
+          observeFileIdentity: observeFileIdentity, requireCurrent: requireCurrent)
+        try FolderSyncLocal.requireLocation(at: root, expectedLineage: expectedLineage, path: path)
+        return result
       }
     }
   }
 
   public func syncRead(
     name: String, expected: FolderSyncDecision.Local, account: CloudAccount,
-    expectedLineage: [Data],
+    expectedLineage: [Data], path: FolderSyncPath = .init(),
     requireCurrent: @escaping @Sendable () throws -> Void = {}
   ) throws -> Data {
     try requireCurrent()
+    return try syncAccess(account: account, expectedLineage: expectedLineage, path: path) {
+      url, lineage in
+      try FolderSyncLocal.read(
+        name: name, expected: expected, at: url, expectedLineage: lineage,
+        requireCurrent: requireCurrent)
+    }
+  }
+
+  /// Copies the exact reviewed bytes into a private stage without retaining the file in memory.
+  public func syncStage(
+    name: String, expected: FolderSyncDecision.Local, account: CloudAccount,
+    expectedLineage: [Data], path: FolderSyncPath = .init(),
+    requireCurrent: @escaping @Sendable () throws -> Void
+  ) throws -> FolderSyncStage {
+    try requireCurrent()
+    return try syncAccess(account: account, expectedLineage: expectedLineage, path: path) {
+      url, lineage in
+      try FolderSyncLocal.stage(
+        name: name, expected: expected, at: url, expectedLineage: lineage,
+        requireCurrent: requireCurrent)
+    }
+  }
+
+  /// Independently reopens and hashes the reviewed source without making another copy.
+  public func syncVerify(
+    name: String, expected: FolderSyncDecision.Local, account: CloudAccount,
+    expectedLineage: [Data], path: FolderSyncPath = .init(),
+    requireCurrent: @escaping @Sendable () throws -> Void
+  ) throws {
+    try requireCurrent()
+    try syncAccess(account: account, expectedLineage: expectedLineage, path: path) { url, lineage in
+      try FolderSyncLocal.verify(
+        name: name, expected: expected, at: url, expectedLineage: lineage,
+        requireCurrent: requireCurrent)
+    }
+  }
+
+  private func syncAccess<Value: Sendable>(
+    account: CloudAccount, expectedLineage: [Data], path: FolderSyncPath,
+    work: @escaping @Sendable (URL, [Data]) throws -> Value
+  ) throws -> Value {
     return try withResolvedDirectory(account: account) { root in
-      try Self.coordinatedRead(root, failure: .sourceChanged) { coordinated in
-        try FolderSyncLocal.requireSameURL(root, coordinated)
-        return try FolderSyncLocal.read(
-          name: name, expected: expected, at: coordinated, expectedLineage: expectedLineage,
-          requireCurrent: requireCurrent)
+      let target = try FolderSyncLocal.location(
+        at: root, expectedLineage: expectedLineage, path: path)
+      return try Self.coordinatedRead(target.url, failure: .sourceChanged) { coordinated in
+        try FolderSyncLocal.requireSameURL(target.url, coordinated)
+        try FolderSyncLocal.requireLocation(at: root, expectedLineage: expectedLineage, path: path)
+        let result = try work(coordinated, target.lineage)
+        try FolderSyncLocal.requireLocation(at: root, expectedLineage: expectedLineage, path: path)
+        return result
       }
     }
   }
@@ -55,23 +106,84 @@ extension FolderBackupSource {
   public func syncCreate(
     name: String, bytes: Data, account: CloudAccount, expectedLineage: [Data],
     preserving original: (name: String, version: FolderSyncDecision.Local)? = nil,
+    path: FolderSyncPath = .init(),
+    requireCurrent: @escaping @Sendable () throws -> Void
+  ) throws {
+    try syncCreate(
+      name: name, payload: .bytes(bytes), account: account, expectedLineage: expectedLineage,
+      preserving: original, path: path, requireCurrent: requireCurrent)
+  }
+
+  public func syncCreate(
+    name: String, stage: FolderSyncStage, account: CloudAccount, expectedLineage: [Data],
+    preserving original: (name: String, version: FolderSyncDecision.Local)? = nil,
+    path: FolderSyncPath = .init(),
+    requireCurrent: @escaping @Sendable () throws -> Void
+  ) throws {
+    try syncCreate(
+      name: name, payload: .stage(stage), account: account, expectedLineage: expectedLineage,
+      preserving: original, path: path, requireCurrent: requireCurrent)
+  }
+
+  private func syncCreate(
+    name: String, payload: FolderSyncLocal.Payload, account: CloudAccount, expectedLineage: [Data],
+    preserving original: (name: String, version: FolderSyncDecision.Local)?, path: FolderSyncPath,
     requireCurrent: @escaping @Sendable () throws -> Void
   ) throws {
     try requireCurrent()
     try withResolvedDirectory(account: account) { root in
-      try Self.coordinatedSyncWrite(root) { coordinated in
-        try FolderSyncLocal.requireSameURL(root, coordinated)
-        // An editor may have saved during the download. Check again under the
-        // same provider coordination as the exclusive sibling creation.
-        if let original {
-          _ = try FolderSyncLocal.read(
-            name: original.name, expected: original.version, at: coordinated,
-            expectedLineage: expectedLineage, requireCurrent: requireCurrent)
+      let target = try FolderSyncLocal.location(
+        at: root, expectedLineage: expectedLineage, path: path)
+      try Self.coordinatedSyncWrite(target.url) { coordinated in
+        try FolderSyncLocal.requireSameURL(target.url, coordinated)
+        let verifyLocation = {
+          try FolderSyncLocal.requireLocation(
+            at: root, expectedLineage: expectedLineage, path: path)
         }
+        try verifyLocation()
         try FolderSyncLocal.create(
-          name: name, bytes: bytes, at: coordinated, expectedLineage: expectedLineage,
-          requireCurrent: requireCurrent)
+          name: name, payload: payload, at: coordinated, expectedLineage: target.lineage,
+          preserving: original,
+          verifyLocation: verifyLocation, requireCurrent: requireCurrent)
       }
+    }
+  }
+
+  public func syncChildIdentity(
+    name: String, account: CloudAccount, expectedLineage: [Data], path: FolderSyncPath
+  ) throws -> Data {
+    try withResolvedDirectory(account: account) { root in
+      let target = try FolderSyncLocal.location(
+        at: root, expectedLineage: expectedLineage, path: path)
+      return try Self.coordinatedRead(target.url, failure: .incompleteInventory) { coordinated in
+        try FolderSyncLocal.requireSameURL(target.url, coordinated)
+        return try FolderSyncLocal.childIdentity(
+          name, at: root, expectedLineage: expectedLineage, path: path)
+      }
+    }
+  }
+
+  /// Create one reviewed child in the original Files grant.
+  public func syncCreateEmptyFolder(
+    name: String, account: CloudAccount, expectedLineage: [Data], path: FolderSyncPath,
+    requireCurrent: @escaping @Sendable () throws -> Void
+  ) throws -> Data {
+    try requireCurrent()
+    return try withResolvedDirectory(account: account) { root in
+      let target = try FolderSyncLocal.location(
+        at: root, expectedLineage: expectedLineage, path: path)
+      let result = Mutex<Data?>(nil)
+      try Self.coordinatedSyncWrite(target.url) { coordinated in
+        try FolderSyncLocal.requireSameURL(target.url, coordinated)
+        let identity = try FolderSyncLocal.createEmptyFolder(
+          name: name, at: root, expectedLineage: expectedLineage, path: path,
+          requireCurrent: requireCurrent)
+        result.withLock { $0 = identity }
+      }
+      guard let identity = result.withLock({ $0 }) else {
+        throw FolderSyncLocalError.publicationUncertain
+      }
+      return identity
     }
   }
 
@@ -87,8 +199,22 @@ extension FolderBackupSource {
 }
 
 enum FolderSyncLocal {
-  // Keep foreground comparison work bounded even if thousands of files are individually eligible.
-  private static let maximumFingerprintBytes = 256 * 1_024 * 1_024
+  enum Payload: Sendable {
+    case bytes(Data)
+    case stage(FolderSyncStage)
+
+    func fingerprint() throws -> FolderSyncDecision.Local {
+      switch self {
+      case .bytes(let bytes):
+        guard bytes.count <= FolderSyncReview.maximumFileBytes else {
+          throw FolderSyncLocalError.storage
+        }
+        return try FolderSyncLocal.fingerprint(SHA256.hash(data: bytes), size: Int64(bytes.count))
+      case .stage(let stage): return try stage.fingerprint()
+      }
+    }
+  }
+
   private static let chunkBytes = 64 * 1_024
   // Darwin's SF_DATALESS bit can be set on a provider placeholder outside iCloud.
   private static let datalessFlag: UInt32 = 0x4000_0000
@@ -97,9 +223,94 @@ enum FolderSyncLocal {
     .ubiquitousItemDownloadingStatusKey,
   ]
 
+  static func location(
+    at root: URL, expectedLineage: [Data], path: FolderSyncPath
+  ) throws -> (url: URL, lineage: [Data]) {
+    guard !path.steps.isEmpty else { return (root, expectedLineage) }
+    return try walk(path.steps[...], at: root, expectedLineage: expectedLineage) { url, directory in
+      (url, try lineage(of: url, directory: directory))
+    }
+  }
+
+  static func requireLocation(at root: URL, expectedLineage: [Data], path: FolderSyncPath) throws {
+    guard !path.steps.isEmpty else { return }
+    _ = try location(at: root, expectedLineage: expectedLineage, path: path)
+  }
+
+  static func childIdentity(
+    _ name: String, at root: URL, expectedLineage: [Data], path: FolderSyncPath
+  ) throws -> Data {
+    try walk(path.steps[...], at: root, expectedLineage: expectedLineage) { url, directory in
+      try withChild(name, at: url, in: directory) { _, child in
+        let identity = try directoryIdentity(child)
+        guard identity != expectedLineage.first,
+          !path.steps.contains(where: { $0.localID == identity })
+        else { throw FolderSyncLocalError.sourceChanged }
+        return identity
+      }
+    }
+  }
+
+  private static func walk<Value>(
+    _ steps: ArraySlice<FolderSyncPath.Step>, at root: URL, expectedLineage: [Data],
+    work: (URL, Int32) throws -> Value
+  ) throws -> Value {
+    func descend(_ remaining: ArraySlice<FolderSyncPath.Step>, at url: URL, in descriptor: Int32)
+      throws -> Value
+    {
+      try Task.checkCancellation()
+      guard let step = remaining.first else { return try work(url, descriptor) }
+      return try withChild(step.name, at: url, in: descriptor) { child, fd in
+        guard step.localID != expectedLineage.first, try directoryIdentity(fd) == step.localID
+        else {
+          throw FolderSyncLocalError.sourceChanged
+        }
+        return try descend(remaining.dropFirst(), at: child, in: fd)
+      }
+    }
+    return try withDirectory(root, expectedLineage: expectedLineage) {
+      let value = try descend(steps, at: root, in: $0)
+      try verifyDirectory($0, at: root)
+      return value
+    }
+  }
+
+  private static func withChild<Value>(
+    _ name: String, at parent: URL, in directory: Int32, work: (URL, Int32) throws -> Value
+  ) throws -> Value {
+    guard FolderSyncReview.validLocalEditName(name) else { throw FolderSyncLocalError.invalidName }
+    let child = parent.appendingPathComponent(name, isDirectory: true)
+    guard let status = statusAt(directory, name), isDirectory(status), !isDataless(status),
+      try hasExactChild(name, in: directory), isDirectoryAvailable(at: child)
+    else { throw FolderSyncLocalError.sourceChanged }
+    let fd = Darwin.openat(directory, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+    guard fd >= 0 else { throw FolderSyncLocalError.sourceChanged }
+    defer { Darwin.close(fd) }
+    guard sameIdentity(status, try descriptorStatus(fd, failure: .sourceChanged)) else {
+      throw FolderSyncLocalError.sourceChanged
+    }
+    try verifyDirectory(fd, at: child)
+    let value = try work(child, fd)
+    guard try hasExactChild(name, in: directory), isDirectoryAvailable(at: child) else {
+      throw FolderSyncLocalError.sourceChanged
+    }
+    try verifyDirectory(fd, at: child)
+    return value
+  }
+
+  private static func hasExactChild(_ name: String, in directory: Int32) throws -> Bool {
+    let names = try matchingNames(name, in: directory, requireCurrent: {})
+    return names.count == 1 && names[0].utf8.elementsEqual(name.utf8)
+  }
+
+  private static func fileIdentity(_ status: stat) -> Data {
+    Data("file-v1/\(status.st_dev)/\(status.st_ino)".utf8)
+  }
+
   static func inventory(
     at root: URL, maximumEntries: Int = FolderBackupSource.maximumEntries,
-    expectedLineage: [Data]? = nil, requireCurrent: () throws -> Void = {}
+    expectedLineage: [Data]? = nil, observeFileIdentity: Bool = false,
+    requireCurrent: () throws -> Void = {}
   ) throws -> FolderSyncReview.Inventory<FolderSyncDecision.Local> {
     try withDirectory(root, expectedLineage: expectedLineage) { directory in
       let before = try descriptorStatus(directory, failure: .incompleteInventory)
@@ -108,7 +319,6 @@ enum FolderSyncLocal {
       let placeholderAliases = Set(
         names.compactMap(placeholderName).map(FolderSyncReview.foldedName))
       var reportedPlaceholders = Set<Data>()
-      var budget = maximumFingerprintBytes
       var entries:
         [FolderSyncReview.Entry<FolderSyncDecision.Observation<FolderSyncDecision.Local>>] = []
       for name in logicalNames.sorted(by: { $0.utf8.lexicographicallyPrecedes($1.utf8) }) {
@@ -122,18 +332,23 @@ enum FolderSyncLocal {
         let status = statusAt(directory, name)
         let value: FolderSyncDecision.Observation<FolderSyncDecision.Local>
         let child = root.appendingPathComponent(name)
-        if let status, isDirectory(status), !isDataless(status), !name.hasPrefix("."),
-          let hidden = try? child.resourceValues(forKeys: [.isHiddenKey]).isHidden, !hidden
+        if let status, isDirectory(status), !isDataless(status),
+          FolderSyncReview.validLocalEditName(name), isDirectoryAvailable(at: child)
         {
           value = .nonFile
         } else if FolderSyncReview.validCopyName(name), let status, isOrdinaryFile(status),
-          status.st_size <= budget, isAvailable(at: child)
+          isAvailable(at: child)
         {
-          budget -= Int(status.st_size)
           do {
-            let bytes = try load(
-              name, in: directory, expected: status, requireCurrent: requireCurrent)
-            value = .file(try fingerprint(bytes))
+            value = try withSourceFile(
+              name, in: directory, expected: status, requireCurrent: requireCurrent
+            ) { file in
+              let version = try hashFile(
+                file, size: Int64(status.st_size), requireCurrent: requireCurrent)
+              return .file(
+                observeFileIdentity && status.st_ino != 0
+                  ? version.identified(by: fileIdentity(status)) : version)
+            }
           } catch FolderSyncLocalError.sourceChanged {
             // Keep the occupied name when the provider refused or changed the file.
             value = .unverified
@@ -155,33 +370,102 @@ enum FolderSyncLocal {
     name: String, expected: FolderSyncDecision.Local, at root: URL,
     expectedLineage: [Data]? = nil, requireCurrent: () throws -> Void = {}
   ) throws -> Data {
+    try withReviewedFile(
+      name: name, expected: expected, at: root, expectedLineage: expectedLineage,
+      requireCurrent: requireCurrent
+    ) { file, size in
+      guard size <= FolderSyncReview.maximumFileBytes else {
+        throw FolderSyncLocalError.sourceChanged
+      }
+      var bytes = Data(capacity: Int(size))
+      let actual = try hashFile(file, size: size, requireCurrent: requireCurrent) {
+        bytes.append($0)
+      }
+      guard actual == expected else { throw FolderSyncLocalError.sourceChanged }
+      return bytes
+    }
+  }
+
+  static func stage(
+    name: String, expected: FolderSyncDecision.Local, at root: URL,
+    expectedLineage: [Data]? = nil, requireCurrent: () throws -> Void
+  ) throws -> FolderSyncStage {
+    try withReviewedFile(
+      name: name, expected: expected, at: root, expectedLineage: expectedLineage,
+      requireCurrent: requireCurrent
+    ) { file, size in
+      let stage = try FolderSyncStage(expectedSize: size)
+      do {
+        try readChunks(file, size: size, requireCurrent: requireCurrent, consume: stage.append)
+        guard try stage.seal() == expected else { throw FolderSyncLocalError.sourceChanged }
+      } catch {
+        try stage.discard()
+        throw error
+      }
+      return stage
+    }
+  }
+
+  static func verify(
+    name: String, expected: FolderSyncDecision.Local, at root: URL,
+    expectedLineage: [Data]? = nil, requireCurrent: () throws -> Void
+  ) throws {
+    try withReviewedFile(
+      name: name, expected: expected, at: root, expectedLineage: expectedLineage,
+      requireCurrent: requireCurrent
+    ) { file, size in
+      guard try hashFile(file, size: size, requireCurrent: requireCurrent) == expected else {
+        throw FolderSyncLocalError.sourceChanged
+      }
+    }
+  }
+
+  private static func withReviewedFile<Value>(
+    name: String, expected: FolderSyncDecision.Local, at root: URL,
+    expectedLineage: [Data]?, requireCurrent: () throws -> Void,
+    work: (Int32, Int64) throws -> Value
+  ) throws -> Value {
     guard FolderSyncReview.validCopyName(name) else { throw FolderSyncLocalError.invalidName }
     return try withDirectory(root, expectedLineage: expectedLineage) { directory in
       let parent = try descriptorStatus(directory, failure: .sourceChanged)
       let matches = try matchingNames(name, in: directory, requireCurrent: requireCurrent)
       guard matches.count == 1, let candidate = matches.first,
         candidate.utf8.elementsEqual(name.utf8), let status = statusAt(directory, name),
-        isOrdinaryFile(status), isAvailable(at: root.appendingPathComponent(name))
+        expected.providerIdentity.map({ $0 == fileIdentity(status) }) ?? true,
+        isOrdinaryFile(status), expected.size.map({ $0 == status.st_size }) ?? true,
+        isAvailable(at: root.appendingPathComponent(name))
       else { throw FolderSyncLocalError.sourceChanged }
-      let bytes = try load(name, in: directory, expected: status, requireCurrent: requireCurrent)
-      guard try fingerprint(bytes) == expected,
-        sameSnapshot(parent, try descriptorStatus(directory, failure: .sourceChanged))
+      let result = try withSourceFile(
+        name, in: directory, expected: status, requireCurrent: requireCurrent
+      ) { file in
+        try work(file, Int64(status.st_size))
+      }
+      guard sameSnapshot(parent, try descriptorStatus(directory, failure: .sourceChanged))
       else { throw FolderSyncLocalError.sourceChanged }
       try check(requireCurrent)
       try verifyDirectory(directory, at: root)
-      return bytes
+      return result
     }
   }
 
   static func create(
     name: String, bytes: Data, at root: URL, expectedLineage: [Data]? = nil,
-    requireCurrent: () throws -> Void
+    verifyLocation: () throws -> Void = {}, requireCurrent: () throws -> Void
+  ) throws {
+    try create(
+      name: name, payload: .bytes(bytes), at: root, expectedLineage: expectedLineage,
+      verifyLocation: verifyLocation, requireCurrent: requireCurrent)
+  }
+
+  static func create(
+    name: String, payload: Payload, at root: URL, expectedLineage: [Data]? = nil,
+    preserving original: (name: String, version: FolderSyncDecision.Local)? = nil,
+    verifyLocation: () throws -> Void = {}, requireCurrent: () throws -> Void
   ) throws {
     guard FolderSyncReview.validCopyName(name) else { throw FolderSyncLocalError.invalidName }
-    guard bytes.count <= FolderSyncReview.maximumFileBytes else {
-      throw FolderSyncLocalError.storage
-    }
     try check(requireCurrent)
+    let expected = try payload.fingerprint()
+    guard let size = expected.size else { throw FolderSyncLocalError.storage }
     try withDirectory(root, expectedLineage: expectedLineage) { directory in
       guard try matchingNames(name, in: directory, requireCurrent: requireCurrent).isEmpty else {
         throw FolderSyncLocalError.occupied
@@ -194,15 +478,23 @@ enum FolderSyncLocal {
       let created = try descriptorStatus(file, failure: .cleanupRequired)
       var published = false
       do {
-        let staged = try stage(bytes, in: file, requireCurrent: requireCurrent)
+        let staged = try writeAndVerify(
+          payload, expected: expected, size: size, to: file, requireCurrent: requireCurrent)
+        // An editor may have saved while the incoming bytes were being written.
+        if let original {
+          try verify(
+            name: original.name, expected: original.version, at: root,
+            expectedLineage: expectedLineage, requireCurrent: requireCurrent)
+        }
         guard try matchingNames(name, in: directory, requireCurrent: requireCurrent).isEmpty else {
           throw FolderSyncLocalError.occupied
         }
+        try verifyLocation()
+        try check(requireCurrent)
+        try verifyDirectory(directory, at: root)
         guard let current = statusAt(directory, partial), sameSnapshot(staged, current) else {
           throw FolderSyncLocalError.storage
         }
-        try check(requireCurrent)
-        try verifyDirectory(directory, at: root)
         // The provider can reject exclusive rename. A copy or ordinary rename could overwrite.
         guard Darwin.renameatx_np(directory, partial, directory, name, UInt32(RENAME_EXCL)) == 0
         else {
@@ -211,13 +503,68 @@ enum FolderSyncLocal {
             ? FolderSyncLocalError.occupied : FolderSyncLocalError.storage
         }
         published = true
-        try verifyPublication(bytes, file: file, name: name, directory: directory, root: root)
+        try verifyPublication(
+          expected, size: size, file: file, name: name, directory: directory, root: root,
+          requireCurrent: requireCurrent)
+        do { try verifyLocation() } catch { throw FolderSyncLocalError.publicationUncertain }
       } catch {
         if !published {
           try removePartial(partial, matching: created, from: directory)
         }
         throw error
       }
+    }
+  }
+
+  static func createEmptyFolder(
+    name: String, at root: URL, expectedLineage: [Data], path: FolderSyncPath,
+    requireCurrent: () throws -> Void
+  ) throws -> Data {
+    guard FolderSyncReview.validLocalEditName(name) else { throw FolderSyncLocalError.invalidName }
+    try check(requireCurrent)
+    var created = false
+    do {
+      return try walk(path.steps[...], at: root, expectedLineage: expectedLineage) {
+        parent, directory in
+        let before = try descriptorStatus(directory, failure: .sourceChanged)
+        guard try matchingNames(name, in: directory, requireCurrent: requireCurrent).isEmpty else {
+          throw FolderSyncLocalError.occupied
+        }
+        try check(requireCurrent)
+        try requireLocation(at: root, expectedLineage: expectedLineage, path: path)
+        try verifyDirectory(directory, at: parent)
+        var exact = stat()
+        if Darwin.fstatat(directory, name, &exact, AT_SYMLINK_NOFOLLOW) == 0 {
+          throw FolderSyncLocalError.occupied
+        }
+        guard errno == ENOENT,
+          sameSnapshot(before, try descriptorStatus(directory, failure: .sourceChanged))
+        else { throw FolderSyncLocalError.sourceChanged }
+        // The exact name is reserved atomically even when another writer appears.
+        guard Darwin.mkdirat(directory, name, mode_t(0o700)) == 0 else {
+          let reason = errno
+          throw reason == EEXIST ? FolderSyncLocalError.occupied : FolderSyncLocalError.storage
+        }
+        created = true
+        guard let published = statusAt(directory, name) else {
+          throw FolderSyncLocalError.publicationUncertain
+        }
+        return try withChild(name, at: parent, in: directory) { _, child in
+          let opened = try descriptorStatus(child, failure: .publicationUncertain)
+          let identity = try directoryIdentity(child)
+          guard published.st_dev == before.st_dev, sameIdentity(published, opened),
+            identity != expectedLineage.first,
+            !path.steps.contains(where: { $0.localID == identity }),
+            try directNames(child, limit: 1, requireCurrent: requireCurrent).isEmpty,
+            sameSnapshot(opened, try descriptorStatus(child, failure: .publicationUncertain))
+          else { throw FolderSyncLocalError.publicationUncertain }
+          return identity
+        }
+      }
+    } catch {
+      // The new directory belongs to the user even when the final outcome is uncertain.
+      if created { throw FolderSyncLocalError.publicationUncertain }
+      throw error
     }
   }
 
@@ -228,10 +575,8 @@ enum FolderSyncLocal {
   private static func lineage(of root: URL, directory: Int32) throws -> [Data] {
     let canonical = root.resolvingSymlinksInPath().standardizedFileURL
     try verifyDirectory(directory, at: canonical)
-    let status = try descriptorStatus(directory, failure: .sourceChanged)
-    let identity = Data("raiun-sync-directory-v1\0\(status.st_dev)\0\(status.st_ino)".utf8)
     // Keep the leaf path hash last so ancestry and reservations continue to match.
-    var lineage = [Data(SHA256.hash(data: identity))]
+    var lineage = [try directoryIdentity(directory)]
     var prefix = Data()
     for component in canonical.pathComponents {
       prefix.append(0)
@@ -239,6 +584,12 @@ enum FolderSyncLocal {
       lineage.append(Data(SHA256.hash(data: prefix)))
     }
     return lineage
+  }
+
+  private static func directoryIdentity(_ directory: Int32) throws -> Data {
+    let status = try descriptorStatus(directory, failure: .sourceChanged)
+    let identity = Data("raiun-sync-directory-v1\0\(status.st_dev)\0\(status.st_ino)".utf8)
+    return Data(SHA256.hash(data: identity))
   }
 
   static func requireSameURL(_ expected: URL, _ actual: URL) throws {
@@ -317,6 +668,13 @@ enum FolderSyncLocal {
     return FolderSyncReview.validCopyName(logical) ? logical : nil
   }
 
+  private static func isDirectoryAvailable(at url: URL) -> Bool {
+    guard let values = try? url.resourceValues(forKeys: metadataKeys),
+      values.isHidden == false, values.isAliasFile == false, values.isPackage == false
+    else { return false }
+    return values.isUbiquitousItem != true || values.ubiquitousItemDownloadingStatus == .current
+  }
+
   private static func isAvailable(at url: URL) -> Bool {
     guard let values = try? url.resourceValues(forKeys: metadataKeys), values.isHidden != true,
       values.isAliasFile == false, values.isPackage != true
@@ -324,9 +682,10 @@ enum FolderSyncLocal {
     return values.isUbiquitousItem != true || values.ubiquitousItemDownloadingStatus == .current
   }
 
-  private static func load(
-    _ name: String, in directory: Int32, expected: stat, requireCurrent: () throws -> Void
-  ) throws -> Data {
+  private static func withSourceFile<Value>(
+    _ name: String, in directory: Int32, expected: stat, requireCurrent: () throws -> Void,
+    work: (Int32) throws -> Value
+  ) throws -> Value {
     try check(requireCurrent)
     let file = Darwin.openat(directory, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
     guard file >= 0 else { throw FolderSyncLocalError.sourceChanged }
@@ -335,16 +694,38 @@ enum FolderSyncLocal {
     guard isOrdinaryFile(before), sameSnapshot(before, expected) else {
       throw FolderSyncLocalError.sourceChanged
     }
-    let bytes = try readBytes(file, length: Int(before.st_size)) { try check(requireCurrent) }
+    let result = try work(file)
+    try check(requireCurrent)
     guard sameSnapshot(before, try descriptorStatus(file, failure: .sourceChanged)),
       let after = statusAt(directory, name), sameSnapshot(before, after)
     else { throw FolderSyncLocalError.sourceChanged }
-    return bytes
+    return result
   }
 
-  private static func stage(
-    _ bytes: Data, in file: Int32, requireCurrent: () throws -> Void
+  private static func writeAndVerify(
+    _ payload: Payload, expected: FolderSyncDecision.Local, size: Int64, to file: Int32,
+    requireCurrent: () throws -> Void
   ) throws -> stat {
+    switch payload {
+    case .bytes(let bytes): try write(bytes, to: file, requireCurrent: requireCurrent)
+    case .stage(let stage):
+      try stage.read(requireCurrent: requireCurrent) {
+        try write($0, to: file, requireCurrent: requireCurrent)
+      }
+    }
+    try check(requireCurrent)
+    guard Darwin.fsync(file) == 0 else { throw FolderSyncLocalError.storage }
+    let snapshot = try descriptorStatus(file, failure: .storage)
+    guard isOrdinaryFile(snapshot), snapshot.st_size == size,
+      try hashFile(file, size: size, requireCurrent: requireCurrent) == expected,
+      sameSnapshot(snapshot, try descriptorStatus(file, failure: .storage))
+    else { throw FolderSyncLocalError.storage }
+    return snapshot
+  }
+
+  private static func write(_ bytes: Data, to file: Int32, requireCurrent: () throws -> Void)
+    throws
+  {
     try bytes.withUnsafeBytes { payload in
       var written = 0
       while written < payload.count {
@@ -357,24 +738,20 @@ enum FolderSyncLocal {
         written += count
       }
     }
-    guard Darwin.fsync(file) == 0 else { throw FolderSyncLocalError.storage }
-    let snapshot = try descriptorStatus(file, failure: .storage)
-    guard isOrdinaryFile(snapshot), snapshot.st_size == bytes.count,
-      try readBytes(file, length: bytes.count, check: { try check(requireCurrent) }) == bytes,
-      sameSnapshot(snapshot, try descriptorStatus(file, failure: .storage))
-    else { throw FolderSyncLocalError.storage }
-    return snapshot
   }
 
   private static func verifyPublication(
-    _ bytes: Data, file: Int32, name: String, directory: Int32, root: URL
+    _ expected: FolderSyncDecision.Local, size: Int64, file: Int32, name: String,
+    directory: Int32, root: URL, requireCurrent: () throws -> Void
   ) throws {
     do {
       let published = try descriptorStatus(file, failure: .publicationUncertain)
-      let matches = try matchingNames(name, in: directory, requireCurrent: {})
-      guard isOrdinaryFile(published), published.st_size == bytes.count,
+      guard isOrdinaryFile(published), published.st_size == size,
+        try hashFile(file, size: size, requireCurrent: requireCurrent) == expected
+      else { throw FolderSyncLocalError.publicationUncertain }
+      let matches = try matchingNames(name, in: directory, requireCurrent: requireCurrent)
+      guard
         matches.count == 1, let candidate = matches.first, candidate.utf8.elementsEqual(name.utf8),
-        try readBytes(file, length: bytes.count, check: {}) == bytes,
         let current = statusAt(directory, name), sameSnapshot(published, current)
       else { throw FolderSyncLocalError.publicationUncertain }
       try verifyDirectory(directory, at: root)
@@ -384,30 +761,50 @@ enum FolderSyncLocal {
     }
   }
 
-  private static func readBytes(_ file: Int32, length: Int, check: () throws -> Void) throws -> Data
-  {
-    var bytes = Data(capacity: length)
-    var buffer = [UInt8](repeating: 0, count: min(chunkBytes, length + 1))
+  private static func readChunks(
+    _ file: Int32, size: Int64, requireCurrent: () throws -> Void,
+    consume: (Data) throws -> Void
+  ) throws {
+    var offset: Int64 = 0
+    var buffer = [UInt8](repeating: 0, count: chunkBytes)
     while true {
-      try check()
-      let size = min(buffer.count, length - bytes.count + 1)
-      let offset = off_t(bytes.count)
-      let count = buffer.withUnsafeMutableBytes { Darwin.pread(file, $0.baseAddress, size, offset) }
+      try check(requireCurrent)
+      let remaining = size - offset
+      // Try one trailing byte to detect growth without overflowing the largest off_t.
+      let requested = remaining >= chunkBytes ? chunkBytes : Int(remaining) + 1
+      let count = buffer.withUnsafeMutableBytes {
+        Darwin.pread(file, $0.baseAddress, requested, off_t(offset))
+      }
       if count < 0 && errno == EINTR { continue }
-      guard count >= 0, count <= length - bytes.count else {
+      guard count >= 0, count <= remaining else {
         throw FolderSyncLocalError.sourceChanged
       }
       if count == 0 {
-        guard bytes.count == length else { throw FolderSyncLocalError.sourceChanged }
-        return bytes
+        guard offset == size else { throw FolderSyncLocalError.sourceChanged }
+        return
       }
-      bytes.append(contentsOf: buffer.prefix(count))
+      try consume(Data(buffer.prefix(count)))
+      offset += Int64(count)
     }
   }
 
-  private static func fingerprint(_ bytes: Data) throws -> FolderSyncDecision.Local {
-    let hex = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-    guard let version = FolderSyncDecision.Local(sha256: hex) else {
+  private static func hashFile(
+    _ file: Int32, size: Int64, requireCurrent: () throws -> Void,
+    consume: (Data) throws -> Void = { _ in }
+  ) throws -> FolderSyncDecision.Local {
+    var hasher = SHA256()
+    try readChunks(file, size: size, requireCurrent: requireCurrent) { chunk in
+      hasher.update(data: chunk)
+      try consume(chunk)
+    }
+    return try fingerprint(hasher.finalize(), size: size)
+  }
+
+  private static func fingerprint(_ digest: some Sequence<UInt8>, size: Int64) throws
+    -> FolderSyncDecision.Local
+  {
+    let hex = digest.map { String(format: "%02x", $0) }.joined()
+    guard let version = FolderSyncDecision.Local(sha256: hex, size: size) else {
       throw FolderSyncLocalError.sourceChanged
     }
     return version
@@ -454,7 +851,7 @@ enum FolderSyncLocal {
 
   private static func isOrdinaryFile(_ status: stat) -> Bool {
     status.st_mode & S_IFMT == S_IFREG && status.st_nlink == 1 && !isDataless(status)
-      && status.st_size >= 0 && status.st_size <= FolderSyncReview.maximumFileBytes
+      && status.st_size >= 0
   }
 
   private static func sameIdentity(_ left: stat, _ right: stat) -> Bool {

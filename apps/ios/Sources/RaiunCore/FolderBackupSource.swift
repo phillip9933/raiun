@@ -211,6 +211,12 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
     else { throw FolderBackupSourceError.wrongAccount }
   }
 
+  func matchesBinding(_ other: Self) -> Bool {
+    version == other.version && accountID.utf8.elementsEqual(other.accountID.utf8)
+      && server.absoluteString.utf8.elementsEqual(other.server.absoluteString.utf8)
+      && bookmark == other.bookmark
+  }
+
   static func scan(
     _ directory: URL, maximumEntries: Int = FolderBackupSource.maximumEntries,
     excluding: ([String], Bool) throws -> Bool

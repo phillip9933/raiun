@@ -465,6 +465,51 @@ final class FileUploadTests: XCTestCase {
     XCTAssertEqual(counter.received, 6)
   }
 
+  func testStagedSyncBodyProvidesBytesOnce() throws {
+    let source = try preparedSource()
+    var body = SingleUseUploadBody(try UploadSource(source, expectedLength: 6))
+    XCTAssertFalse(body.wasRequested)
+    let stream = try body.take(from: 0)
+    stream.open()
+    defer { stream.close() }
+    var buffer = [UInt8](repeating: 0, count: 6)
+    XCTAssertEqual(stream.read(&buffer, maxLength: buffer.count), 6)
+    XCTAssertEqual(Data(buffer), Data("abcdef".utf8))
+    XCTAssertTrue(body.wasRequested)
+    for offset: Int64 in [0, 1, 6] {
+      XCTAssertThrowsError(try body.take(from: offset)) {
+        XCTAssertEqual($0 as? FileUploadError, .bodyReplayRefused)
+      }
+    }
+  }
+
+  func testStagedSyncBodyRefusesOffsetWithoutReadingAndRejectsChangedFile() throws {
+    let source = try preparedSource()
+    var body = SingleUseUploadBody(try UploadSource(source, expectedLength: 6))
+    XCTAssertThrowsError(try body.take(from: 1)) {
+      XCTAssertEqual($0 as? FileUploadError, .bodyReplayRefused)
+    }
+    XCTAssertFalse(body.wasRequested)
+    try Data("change".utf8).write(to: source, options: .atomic)
+    XCTAssertThrowsError(try body.take(from: 0)) {
+      XCTAssertEqual($0 as? FileUploadError, .sourceChanged)
+    }
+    XCTAssertThrowsError(try body.take(from: 0)) {
+      XCTAssertEqual($0 as? FileUploadError, .bodyReplayRefused)
+    }
+  }
+
+  func testStagedSyncBodySupportsAnEmptyFile() throws {
+    let source = try preparedSource(content: "")
+    var body = SingleUseUploadBody(try UploadSource(source, expectedLength: 0))
+    let stream = try body.take(from: 0)
+    stream.open()
+    defer { stream.close() }
+    var byte: UInt8 = 0
+    XCTAssertEqual(stream.read(&byte, maxLength: 1), 0)
+    XCTAssertThrowsError(try body.take(from: 0))
+  }
+
   private func preparedSource(content: String = "abcdef") throws -> URL {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

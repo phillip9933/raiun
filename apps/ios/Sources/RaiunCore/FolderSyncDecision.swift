@@ -7,7 +7,24 @@ public enum FolderSyncDecision: Equatable, Sendable {
   public struct Local: Equatable, Sendable {
     public let sha256: String
 
-    public init?(sha256: String) {
+    public let size: Int64?
+
+    // A live provider identity is required for unattended edits. Receipts
+    // compare content and never persist this transient Files identifier.
+    private(set) var providerIdentity: Data?
+
+    func identified(by identity: Data) -> Self {
+      var copy = self
+      copy.providerIdentity = identity
+      return copy
+    }
+
+    // Receipts from previous comparisons contain only the content digest.
+    public static func == (lhs: Self, rhs: Self) -> Bool { lhs.sha256 == rhs.sha256 }
+
+    public init?(sha256: String, size: Int64? = nil) {
+      if let size, size < 0 { return nil }
+      self.size = size
       guard sha256.utf8.count == 64,
         sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
       else { return nil }
@@ -19,7 +36,11 @@ public enum FolderSyncDecision: Equatable, Sendable {
     public let resourceID: String
     public let etag: String
 
-    public init?(resourceID: String, etag: String?) {
+    public let size: Int64?
+
+    public init?(resourceID: String, etag: String?, size: Int64? = nil) {
+      if let size, size < 0 { return nil }
+      self.size = size
       guard resourceID.utf8.count <= 4_096,
         !resourceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
         !resourceID.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
@@ -78,6 +99,8 @@ public enum FolderSyncDecision: Equatable, Sendable {
     case interruptedDownload
   }
 
+  case matchingFolder
+  case missingOnDevice, missingInCloud
   case unchanged
   case awaitingVerification
   case conflict(Conflict)

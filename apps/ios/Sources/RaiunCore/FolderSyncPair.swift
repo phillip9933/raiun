@@ -10,9 +10,54 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   public let folderID: String
   public let lineage: [Data]
   public private(set) var lastVerifiedCopy: Date?
+  public private(set) var automaticDownloads: Bool?
+  private var automaticDownloadsRequireCharging: Bool?
+  private var automaticMatchingSubfolders: Bool?
+  private var automaticCreateDeviceFolders: Bool?
+
+  /// An interrupted mkdir must not turn into an ordinary matching folder on restart.
+  private struct PendingDeviceFolder: Codable, Sendable {
+    let parent: FolderSyncPath
+    let name: String
+    let remoteID: Data
+    let revision: UUID
+  }
+  private var pendingDeviceFolder: PendingDeviceFolder?
+  public var hasPendingDeviceFolder: Bool { pendingDeviceFolder != nil }
+  public var createsDeviceFolders: Bool {
+    includesMatchingSubfolders && automaticCreateDeviceFolders == true
+  }
+
+  public var includesMatchingSubfolders: Bool {
+    automaticDownloads == true && automaticMatchingSubfolders == true
+  }
+  fileprivate var needsSubfolderAutomationSupport: Bool {
+    automaticMatchingSubfolders == true
+      || (branches ?? []).contains { $0.receipts.contains { $0.editInFlight != nil } }
+  }
+  // Every opt-in gets a new identity so evidence from an old schedule expires.
+  private(set) var editConsent: UUID?
+  public var syncsEdits: Bool { automaticDownloads == true && editConsent != nil }
+  fileprivate var needsEditSupport: Bool {
+    editConsent != nil || receipts.contains { $0.editInFlight != nil }
+  }
+
+  /// Older consent records did not specify a charging restriction.
+  public var requiresCharging: Bool {
+    automaticDownloads == true && automaticDownloadsRequireCharging == true
+  }
   private var receipts: [Receipt] = []
   // Optional for pairs saved before conflict copies were available.
   private var serverCopies: [Receipt]?
+
+  private struct Branch: Codable, Sendable {
+    let path: FolderSyncPath
+    let receipts: [Receipt]
+    let serverCopies: [Receipt]?
+  }
+  private var branches: [Branch]?
+  fileprivate var hasBranches: Bool { branches?.isEmpty == false }
+  private static let maximumBranches = 256
 
   public init(
     name: String, source: FolderBackupSource, space: CloudSpace, folder: URL,
@@ -32,11 +77,14 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     let digest: String?
     let resourceID: String?
     let etag: String?
+    enum PendingEdit: String, Codable, Sendable { case upload, serverCopy }
+    var editInFlight: PendingEdit?
 
     func history() throws -> FolderSyncReview.Entry<FolderSyncReview.History> {
       try EndpointPolicy.validateName(name)
       guard name.utf8.count <= 255 else { throw FolderBackupProfileError.invalidProfile }
       if digest == nil && resourceID == nil && etag == nil {
+        guard editInFlight == nil else { throw FolderBackupProfileError.invalidProfile }
         return .init(name: name, value: .init(baseline: nil, pendingDownload: true))
       }
       guard let digest, let resourceID,
@@ -45,31 +93,293 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
       else { throw FolderBackupProfileError.invalidProfile }
       return .init(
         name: name,
-        value: .init(baseline: .init(local: local, remote: remote), pendingDownload: false))
+        value: .init(
+          baseline: .init(local: local, remote: remote), pendingDownload: false,
+          pendingEdit: editInFlight != nil))
+    }
+  }
+
+  /// Each component has exactly one parent and spelling on both sides. A
+  /// renamed, moved, or recreated folder needs a new review outside this pair.
+  private func branchIndex(for path: FolderSyncPath) throws -> Int? {
+    guard !path.steps.isEmpty else { return nil }
+    guard
+      path.steps.allSatisfy({
+        $0.localID != lineage.first && !$0.remoteID.utf8.elementsEqual(folderID.utf8)
+      })
+    else { throw FolderSyncPreview.Failure.stale }
+    let pathLocal = Set(path.steps.map(\.localID))
+    let pathRemote = Set(path.steps.map { Data($0.remoteID.utf8) })
+    var found: Int?
+    for (index, branch) in (branches ?? []).enumerated() {
+      let other = branch.path.steps
+      var depth = 0
+      while depth < min(other.count, path.steps.count), other[depth] == path.steps[depth] {
+        depth += 1
+      }
+      if depth == path.steps.count && depth == other.count {
+        guard found == nil else { throw FolderBackupProfileError.invalidProfile }
+        found = index
+      }
+      if depth < min(other.count, path.steps.count),
+        FolderSyncReview.foldedName(other[depth].name)
+          == FolderSyncReview.foldedName(path.steps[depth].name)
+      {
+        throw FolderSyncPreview.Failure.stale
+      }
+      guard
+        !other.dropFirst(depth).contains(where: {
+          pathLocal.contains($0.localID) || pathRemote.contains(Data($0.remoteID.utf8))
+        })
+      else { throw FolderSyncPreview.Failure.stale }
+    }
+    return found
+  }
+
+  private func reservedFolders(in path: FolderSyncPath) -> [String] {
+    (branches ?? []).compactMap {
+      guard $0.path.steps.starts(with: path.steps) else { return nil }
+      return $0.path.steps.dropFirst(path.steps.count).first?.name
     }
   }
 
   public func compare(
     local: FolderSyncReview.Inventory<FolderSyncDecision.Local>,
     remote: FolderSyncReview.Inventory<FolderSyncDecision.Remote>,
-    offerCloudRestore: Bool = false, offerLocalEdits: Bool = false
+    offerCloudRestore: Bool = false, offerLocalEdits: Bool = false, path: FolderSyncPath = .init(),
+    automatic: Bool = false
   ) throws -> [FolderSyncPreview.Row] {
-    try FolderSyncReview.compare(
-      local: local, remote: remote, history: receipts.map { try $0.history() },
-      offerServerCopies: true, serverCopies: try copyEvidence(),
-      offerCloudRestore: offerCloudRestore, offerLocalEdits: offerLocalEdits)
+    let index = try branchIndex(for: path)
+    let records = path.steps.isEmpty ? receipts : (index.flatMap { branches?[$0].receipts } ?? [])
+    let history = try records.map { try $0.history() }
+    let copies = path.steps.isEmpty ? serverCopies : index.flatMap { branches?[$0].serverCopies }
+    let canRecord = canRecordHistory(in: path, branchIndex: index)
+    let rows = try FolderSyncReview.compare(
+      local: local, remote: remote, history: history,
+      offerServerCopies: canRecord, serverCopies: try Self.copyEvidence(copies),
+      offerCloudRestore: offerCloudRestore, offerLocalEdits: offerLocalEdits,
+      reservedFolders: reservedFolders(in: path),
+      offerMissingFolders: (branches?.count ?? 0) < Self.maximumBranches && path.steps.count < 64)
+    let interrupted =
+      automatic
+      ? Set(history.filter { $0.value.pendingDownload }.map { Data($0.name.utf8) }) : []
+    let uncertainEdits =
+      automatic
+      ? Set(history.filter { $0.value.pendingEdit }.map { Data($0.name.utf8) }) : []
+    guard !canRecord || !interrupted.isEmpty || !uncertainEdits.isEmpty else { return rows }
+    return rows.map { row in
+      if uncertainEdits.contains(Data(row.name.utf8)) {
+        return .init(name: row.name, value: .awaitingVerification)
+      }
+      // An interrupted publication requires an explicit retry, even if the device name is vacant.
+      if interrupted.contains(Data(row.name.utf8)) {
+        return .init(name: row.name, value: .conflict(.interruptedDownload))
+      }
+      // Keep the folder browsable when a successful copy would have nowhere to save its receipt.
+      if !canRecord, FolderSyncPreview.copy(for: row) != nil {
+        return .init(name: row.name, value: .awaitingVerification)
+      }
+      return row
+    }
   }
 
-  private func copyEvidence() throws -> [FolderSyncReview.Entry<FolderSyncDecision.Baseline>] {
+  /// A manual server-copy offer can also represent two conflicting edits or a
+  /// missing baseline. Only a verified, unchanged device original permits an
+  /// automatic sibling. A missing copy of a previously saved version is manual.
+  func eligibleCloudEdits(in path: FolderSyncPath) throws -> [Data: FolderSyncDecision.Baseline] {
+    guard syncsEdits else { return [:] }
+    let index = try branchIndex(for: path)
+    let records = path.steps.isEmpty ? receipts : (index.flatMap { branches?[$0].receipts } ?? [])
+    var originals: [Data: FolderSyncDecision.Baseline] = [:]
+    for receipt in records where receipt.editInFlight == nil {
+      try Task.checkCancellation()
+      if let baseline = try receipt.history().value.baseline {
+        originals[Data(receipt.name.utf8)] = baseline
+      }
+    }
+    return originals
+  }
+
+  fileprivate mutating func setAutomaticDownloads(
+    _ enabled: Bool, requiresCharging: Bool, syncEdits: Bool, includeMatchingSubfolders: Bool,
+    createDeviceFolders: Bool
+  ) throws {
+    guard
+      !enabled || !createDeviceFolders || (includeMatchingSubfolders && automaticDownloads != true)
+    else { throw FolderSyncPreview.Failure.stale }
+    if !enabled { pendingDeviceFolder = nil }
+    automaticCreateDeviceFolders = enabled && createDeviceFolders ? true : nil
+    editConsent = enabled && syncEdits ? UUID() : nil
+    automaticMatchingSubfolders = enabled && includeMatchingSubfolders ? true : nil
+    automaticDownloads = enabled
+    automaticDownloadsRequireCharging = enabled && requiresCharging
+  }
+
+  private func canRecordHistory(in path: FolderSyncPath, branchIndex: Int?) -> Bool {
+    path.steps.isEmpty || branchIndex != nil || (branches?.count ?? 0) < Self.maximumBranches
+  }
+
+  /// Refuse even a one-sided proposal when the source could be a renamed
+  /// or moved directory, or the new path could not be recorded.
+  public func requireNewFolder(
+    _ proposal: FolderSyncPreview.FolderProposal, in path: FolderSyncPath
+  ) throws {
+    try requireVacantHistory(name: proposal.name, in: path)
+    switch proposal.source {
+    case .device(let id):
+      let known = path.steps + (branches ?? []).flatMap(\.path.steps)
+      guard id.count == 32, id != lineage.first, !known.contains(where: { $0.localID == id })
+      else { throw FolderSyncPreview.Failure.overlap }
+    case .cloud(let id):
+      try requireNewCloudFolderID(id, in: path)
+    }
+  }
+
+  private func requireNewCloudFolderID(_ id: Data, in path: FolderSyncPath) throws {
+    let known = path.steps + (branches ?? []).flatMap(\.path.steps)
+    guard id.count <= 4096, let remote = String(data: id, encoding: .utf8),
+      !remote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+      !remote.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+      id != Data(folderID.utf8), id != Data(space.rootItemID.utf8),
+      !known.contains(where: { Data($0.remoteID.utf8) == id })
+    else { throw FolderSyncPreview.Failure.overlap }
+  }
+
+  fileprivate mutating func beginDeviceFolder(
+    _ proposal: FolderSyncPreview.FolderProposal, parent: FolderSyncPath, revision: UUID
+  ) throws {
+    guard createsDeviceFolders, !hasPendingDeviceFolder, case .cloud(let remoteID) = proposal.source
+    else { throw FolderSyncPreview.Failure.stale }
+    try requireNewFolder(proposal, in: parent)
+    pendingDeviceFolder = PendingDeviceFolder(
+      parent: parent, name: proposal.name, remoteID: remoteID, revision: revision)
+  }
+
+  fileprivate mutating func finishDeviceFolder(_ path: FolderSyncPath, revision: UUID) throws {
+    guard createsDeviceFolders, let pending = pendingDeviceFolder, pending.revision == revision,
+      let leaf = path.steps.last, pending.parent == path.parent,
+      pending.name.utf8.elementsEqual(leaf.name.utf8), pending.remoteID == Data(leaf.remoteID.utf8)
+    else { throw FolderSyncPreview.Failure.stale }
+    try requireVacantHistory(name: pending.name, in: pending.parent)
+    try requireNewCloudFolderID(pending.remoteID, in: pending.parent)
+    try updateHistory(in: path) { _ in }
+    pendingDeviceFolder = nil
+  }
+
+  fileprivate func requireVacantHistory(name: String, in path: FolderSyncPath) throws {
+    let key = FolderSyncReview.foldedName(name)
+    let index = try branchIndex(for: path)
+    let previous = path.steps.isEmpty ? receipts : (index.flatMap { branches?[$0].receipts } ?? [])
+    let copies = path.steps.isEmpty ? serverCopies : index.flatMap { branches?[$0].serverCopies }
+    guard (branches?.count ?? 0) < Self.maximumBranches,
+      !(previous + (copies ?? [])).contains(where: { FolderSyncReview.foldedName($0.name) == key }),
+      !reservedFolders(in: path).contains(where: { FolderSyncReview.foldedName($0) == key }),
+      path.steps.count < 64, FolderSyncReview.validLocalEditName(name),
+      path.steps.reduce(name.utf8.count, { $0 + $1.name.utf8.count + 1 }) <= 4096
+    else { throw FolderSyncPreview.Failure.stale }
+  }
+
+  /// Apply the existing receipt rules in isolation, then commit the selected
+  /// branch together with the pair revision in a single protected write.
+  fileprivate mutating func updateHistory(
+    in path: FolderSyncPath, change: (inout FolderSyncPair) throws -> Void
+  ) throws {
+    guard !path.steps.isEmpty else { return try change(&self) }
+    let index = try branchIndex(for: path)
+    guard canRecordHistory(in: path, branchIndex: index) else {
+      throw FolderSyncReview.Failure.tooLarge
+    }
+    var scoped = self
+    scoped.receipts = index.flatMap { branches?[$0].receipts } ?? []
+    scoped.serverCopies = index.flatMap { branches?[$0].serverCopies }
+    try change(&scoped)
+    let branch = Branch(path: path, receipts: scoped.receipts, serverCopies: scoped.serverCopies)
+    var all = branches ?? []
+    if let index {
+      all[index] = branch
+    } else {
+      all.append(branch)
+    }
+    branches = all
+    lastVerifiedCopy = scoped.lastVerifiedCopy
+  }
+
+  private static func copyEvidence(_ serverCopies: [Receipt]?) throws -> [FolderSyncReview.Entry<
+    FolderSyncDecision.Baseline
+  >] {
     let records = serverCopies ?? []
     guard records.count <= 10_000, Set(records.map { Data($0.name.utf8) }).count == records.count
     else { throw FolderBackupProfileError.invalidProfile }
     return try records.map { receipt in
-      guard let version = try receipt.history().value.baseline,
+      guard receipt.editInFlight == nil, let version = try receipt.history().value.baseline,
         FolderSyncReview.serverCopyName(for: receipt.name, remote: version.remote) != nil
       else { throw FolderBackupProfileError.invalidProfile }
       return .init(name: receipt.name, value: version)
     }
+  }
+
+  fileprivate mutating func recordMatches(
+    _ matches: [FolderSyncReview.Entry<FolderSyncDecision.Baseline>]
+  ) throws {
+    guard (1...8).contains(matches.count) else { throw FolderSyncReview.Failure.invalidEntry }
+    let existingNames = Dictionary(
+      grouping: receipts.map(\.name) + (serverCopies ?? []).map(\.name)
+    ) {
+      FolderSyncReview.foldedName($0)
+    }
+    var matchedNames = Set<String>()
+    for match in matches {
+      try Task.checkCancellation()
+      let name = match.name
+      guard name.utf8.count <= 255, FolderSyncReview.validLocalEditName(name) else {
+        throw FolderSyncReview.Failure.invalidEntry
+      }
+      let folded = FolderSyncReview.foldedName(name)
+      guard matchedNames.insert(folded).inserted,
+        existingNames[FolderSyncReview.foldedName(".\(name).icloud")] == nil,
+        (existingNames[folded] ?? []).allSatisfy({ $0.utf8.elementsEqual(name.utf8) })
+      else { throw FolderSyncReview.Failure.invalidEntry }
+      try recordMatch(name: name, verified: match.value)
+    }
+    try Task.checkCancellation()
+  }
+
+  private mutating func recordMatch(name: String, verified: FolderSyncDecision.Baseline) throws {
+    let receipt = Receipt(
+      name: name, digest: verified.local.sha256, resourceID: verified.remote.resourceID,
+      etag: verified.remote.etag)
+    let original = receipts.firstIndex { $0.name.utf8.elementsEqual(name.utf8) }
+    let sibling = serverCopies?.firstIndex { $0.name.utf8.elementsEqual(name.utf8) }
+    let previous = try original.map { try Self.matchBaseline(receipts[$0]) }
+    if let sibling, let saved = serverCopies?[sibling] {
+      let copied = try Self.matchBaseline(saved)
+      try Self.requireConsistentMatch(verified, copied)
+      if let previous { try Self.requireConsistentMatch(previous, copied) }
+      // Verified originals supersede this sibling receipt. The sibling file stays on the device.
+      serverCopies?.remove(at: sibling)
+    }
+    if let original, let previous {
+      try Self.requireConsistentMatch(verified, previous)
+      receipts[original] = receipt
+    } else {
+      guard receipts.count < 10_000 else { throw FolderSyncReview.Failure.tooLarge }
+      receipts.append(receipt)
+    }
+  }
+
+  private static func matchBaseline(_ receipt: Receipt) throws -> FolderSyncDecision.Baseline {
+    guard let baseline = try receipt.history().value.baseline else {
+      throw FolderSyncPreview.Failure.stale
+    }
+    return baseline
+  }
+
+  private static func requireConsistentMatch(
+    _ first: FolderSyncDecision.Baseline, _ second: FolderSyncDecision.Baseline
+  ) throws {
+    guard first.remote.resourceID.utf8.elementsEqual(second.remote.resourceID.utf8),
+      first.remote != second.remote || first.local == second.local
+    else { throw FolderSyncPreview.Failure.stale }
   }
 
   fileprivate mutating func recordServerCopy(
@@ -89,7 +399,12 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
       records.append(receipt)
     }
     serverCopies = records
-    _ = try copyEvidence()
+    _ = try Self.copyEvidence(serverCopies)
+    if let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
+      receipts[index].editInFlight == .serverCopy
+    {
+      receipts[index].editInFlight = nil
+    }
     lastVerifiedCopy = Date()
   }
 
@@ -105,6 +420,35 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     receipts[index] = Receipt(
       name: name, digest: previous.local.sha256, resourceID: created.resourceID, etag: created.etag)
     lastVerifiedCopy = Date()
+  }
+
+  fileprivate mutating func beginAutomaticServerCopy(
+    name: String, copy: FolderSyncDecision.ServerCopy
+  ) throws {
+    guard syncsEdits, copy.previousDownload == nil,
+      let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
+      receipts[index].editInFlight == nil,
+      let baseline = try receipts[index].history().value.baseline,
+      baseline.local == copy.local, baseline.remote != copy.remote,
+      baseline.remote.resourceID.utf8.elementsEqual(copy.remote.resourceID.utf8),
+      !(serverCopies ?? []).contains(where: {
+        $0.name.utf8.elementsEqual(name.utf8)
+          && $0.etag?.utf8.elementsEqual(copy.remote.etag.utf8) == true
+      })
+    else { throw FolderSyncPreview.Failure.stale }
+    receipts[index].editInFlight = .serverCopy
+  }
+
+  fileprivate mutating func beginAutomaticEdit(
+    name: String, previous: FolderSyncDecision.Baseline
+  ) throws {
+    guard syncsEdits,
+      let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
+      receipts[index].editInFlight == nil,
+      try receipts[index].history().value.baseline == previous,
+      serverCopies?.contains(where: { $0.name.utf8.elementsEqual(name.utf8) }) != true
+    else { throw FolderSyncPreview.Failure.stale }
+    receipts[index].editInFlight = .upload
   }
 
   fileprivate mutating func recordLocalEdit(
@@ -143,7 +487,11 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   }
 
   func validate(account: CloudAccount) throws {
-    guard space.isPersonal == true || space.isProject == true,
+    guard editConsent == nil || automaticDownloads == true,
+      automaticMatchingSubfolders != true || automaticDownloads == true,
+      automaticCreateDeviceFolders != true || includesMatchingSubfolders,
+      !hasPendingDeviceFolder || createsDeviceFolders,
+      space.isPersonal == true || space.isProject == true,
       (1...256).contains(lineage.count), lineage.allSatisfy({ $0.count == 32 }),
       receipts.count <= 10_000, Set(receipts.map { Data($0.name.utf8) }).count == receipts.count
     else { throw FolderBackupProfileError.invalidProfile }
@@ -152,7 +500,21 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
       exclusions: "", dateOrganization: "NONE", timeZoneIdentifier: "UTC"
     ).validate(for: account)
     for receipt in receipts { _ = try receipt.history() }
-    _ = try copyEvidence()
+    _ = try Self.copyEvidence(serverCopies)
+    guard (branches?.count ?? 0) <= Self.maximumBranches else {
+      throw FolderBackupProfileError.invalidProfile
+    }
+    for branch in branches ?? [] {
+      guard !branch.path.steps.isEmpty, branch.receipts.count <= 10_000,
+        Set(branch.receipts.map { Data($0.name.utf8) }).count == branch.receipts.count
+      else { throw FolderBackupProfileError.invalidProfile }
+      for receipt in branch.receipts { _ = try receipt.history() }
+      _ = try Self.copyEvidence(branch.serverCopies)
+    }
+    if let pending = pendingDeviceFolder {
+      try requireVacantHistory(name: pending.name, in: pending.parent)
+      try requireNewCloudFolderID(pending.remoteID, in: pending.parent)
+    }
   }
 
   public static func overlaps(_ lhs: [Data], _ rhs: [Data]) -> Bool {
@@ -192,6 +554,15 @@ extension FolderBackupProfileStore {
     let pairs: [FolderSyncPair]
   }
 
+  // Older readers must refuse schedules whose restrictions or pending writes they cannot enforce.
+  private static func syncVersion(_ pairs: [FolderSyncPair]) -> Int {
+    if pairs.contains(where: { $0.createsDeviceFolders || $0.hasPendingDeviceFolder }) { return 6 }
+    if pairs.contains(where: \.needsSubfolderAutomationSupport) { return 5 }
+    if pairs.contains(where: \.needsEditSupport) { return 4 }
+    if pairs.contains(where: \.requiresCharging) { return 3 }
+    return pairs.contains(where: \.hasBranches) ? 2 : 1
+  }
+
   private func syncURL(_ id: String, create: Bool) throws -> URL {
     try path(for: id, create: create).deletingPathExtension().appendingPathExtension("sync.json")
   }
@@ -221,7 +592,8 @@ extension FolderBackupProfileStore {
       return SavedSyncPairs(pairs: [], revision: nil)
     }
     let record = try JSONDecoder().decode(SyncRecord.self, from: bytes)
-    guard record.version == 1, record.accountID.utf8.elementsEqual(account.id.utf8),
+    guard record.version == Self.syncVersion(record.pairs),
+      record.accountID.utf8.elementsEqual(account.id.utf8),
       record.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8),
       record.pairs.count <= 16, Set(record.pairs.map(\.id)).count == record.pairs.count
     else { throw FolderBackupProfileError.invalidProfile }
@@ -238,13 +610,24 @@ extension FolderBackupProfileStore {
   }
 
   public func requireFreeLocalFolder(
-    _ lineage: [Data], account: CloudAccount, excluding: UUID? = nil
+    _ lineage: [Data], account: CloudAccount, excluding: UUID? = nil,
+    path: FolderSyncPath = .init(),
+    additionalIdentity: Data? = nil
   ) throws {
     guard FolderSyncPair.hasUsableLineage(lineage) else { throw FolderSyncPreview.Failure.overlap }
+    var identities = Set(path.steps.map(\.localID))
+    identities.insert(lineage[0])
+    if let additionalIdentity { identities.insert(additionalIdentity) }
+    // Decode opaque device fingerprints only. A second grant can resolve to
+    // an existing subfolder under an unrelated provider path.
     struct Reservations: Decodable {
+      struct Step: Decodable { let localID: Data }
+      struct Path: Decodable { let steps: [Step] }
+      struct Branch: Decodable { let path: Path }
       struct Pair: Decodable {
         let id: UUID
         let lineage: [Data]
+        let branches: [Branch]?
       }
       let pairs: [Pair]
     }
@@ -258,7 +641,14 @@ extension FolderBackupProfileStore {
       let reservations = try JSONDecoder().decode(Reservations.self, from: bytes)
       for other in reservations.pairs {
         if own.lastPathComponent == url.lastPathComponent && other.id == excluding { continue }
-        guard !FolderSyncPair.overlaps(lineage, other.lineage) else {
+        guard !FolderSyncPair.overlaps(lineage, other.lineage),
+          let root = other.lineage.first, !identities.contains(root),
+          (other.branches ?? []).allSatisfy({ branch in
+            branch.path.steps.allSatisfy {
+              $0.localID.count == 32 && !identities.contains($0.localID)
+            }
+          })
+        else {
           throw FolderSyncPreview.Failure.overlap
         }
       }
@@ -288,44 +678,135 @@ extension FolderBackupProfileStore {
     _ = try persistSync(saved.pairs.filter { $0.id != id }, account: account)
   }
 
-  public func recordSync(
-    _ id: UUID, name: String, verified: FolderSyncDecision.Baseline?,
+  public func setAutomaticDownloads(
+    _ enabled: Bool, pairID: UUID, for account: CloudAccount, revision: UUID,
+    requiresCharging: Bool = false, syncEdits: Bool = false,
+    includeMatchingSubfolders: Bool = false,
+    createDeviceFolders: Bool = false
+  ) throws -> UUID {
+    try updatePair(
+      pairID, account: account, revision: revision, path: .init(), resolvingPending: !enabled
+    ) {
+      try $0.setAutomaticDownloads(
+        enabled, requiresCharging: requiresCharging, syncEdits: syncEdits,
+        includeMatchingSubfolders: includeMatchingSubfolders,
+        createDeviceFolders: createDeviceFolders)
+    }
+  }
+
+  /// Save the exact cloud proposal before touching Files. Only the returned revision
+  /// may complete this attempt. A failure leaves automation suspended until disabled.
+  public func beginAutomaticDeviceFolder(
+    _ id: UUID, proposal: FolderSyncPreview.FolderProposal, parent: FolderSyncPath,
     for account: CloudAccount, revision: UUID
   ) throws -> UUID {
-    try updatePair(id, account: account, revision: revision) {
+    let pendingRevision = UUID()
+    return try updatePair(
+      id, account: account, revision: revision, path: .init(), nextRevision: pendingRevision
+    ) { pair in
+      try requireFreeLocalFolder(pair.lineage, account: account, excluding: id, path: parent)
+      try pair.beginDeviceFolder(proposal, parent: parent, revision: pendingRevision)
+    }
+  }
+
+  public func finishAutomaticDeviceFolder(
+    _ id: UUID, path: FolderSyncPath, for account: CloudAccount, revision: UUID
+  ) throws -> UUID {
+    try updatePair(
+      id, account: account, revision: revision, path: .init(), resolvingPending: true
+    ) { pair in
+      try requireFreeLocalFolder(pair.lineage, account: account, excluding: id, path: path)
+      try pair.finishDeviceFolder(path, revision: revision)
+    }
+  }
+
+  public func recordCreatedSyncFolder(
+    _ id: UUID, path: FolderSyncPath, for account: CloudAccount, revision: UUID
+  ) throws -> UUID {
+    return try updatePair(
+      id, account: account, revision: revision, path: path, creatingFolder: true
+    ) { _ in }
+  }
+
+  public func recordSync(
+    _ id: UUID, name: String, verified: FolderSyncDecision.Baseline?,
+    for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision, path: path) {
       try $0.record(name: name, verified: verified)
+    }
+  }
+
+  /// Save one reviewed group after re-verifying identical bytes on both sides.
+  public func recordSyncMatches(
+    _ id: UUID, matches: [FolderSyncReview.Entry<FolderSyncDecision.Baseline>],
+    for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision, path: path) {
+      try $0.recordMatches(matches)
+    }
+  }
+
+  /// If the process ends after exclusive publication, the next pass cannot
+  /// distinguish a deleted sibling from a failed rename. Require review.
+  public func beginAutomaticServerCopy(
+    _ id: UUID, name: String, copy: FolderSyncDecision.ServerCopy,
+    for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision, path: path) {
+      guard path.steps.isEmpty || $0.includesMatchingSubfolders else {
+        throw FolderSyncPreview.Failure.stale
+      }
+      try $0.beginAutomaticServerCopy(name: name, copy: copy)
+    }
+  }
+
+  /// Save the uncertainty before submitting a conditional edit. A verified
+  /// response or a later manual reconciliation replaces the marked receipt.
+  public func beginAutomaticEdit(
+    _ id: UUID, name: String, previous: FolderSyncDecision.Baseline,
+    for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision, path: path) {
+      guard path.steps.isEmpty || $0.includesMatchingSubfolders else {
+        throw FolderSyncPreview.Failure.stale
+      }
+      try $0.beginAutomaticEdit(name: name, previous: previous)
     }
   }
 
   public func recordLocalEdit(
     _ id: UUID, name: String, previous: FolderSyncDecision.Baseline,
-    verified: FolderSyncDecision.Baseline, for account: CloudAccount, revision: UUID
+    verified: FolderSyncDecision.Baseline, for account: CloudAccount, revision: UUID,
+    path: FolderSyncPath = .init()
   ) throws -> UUID {
-    try updatePair(id, account: account, revision: revision) {
+    try updatePair(id, account: account, revision: revision, path: path) {
       try $0.recordLocalEdit(name: name, previous: previous, verified: verified)
     }
   }
 
   public func recordServerCopy(
     _ id: UUID, name: String, verified: FolderSyncDecision.Baseline,
-    for account: CloudAccount, revision: UUID
+    for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
   ) throws -> UUID {
-    try updatePair(id, account: account, revision: revision) {
+    try updatePair(id, account: account, revision: revision, path: path) {
       try $0.recordServerCopy(name: name, verified: verified)
     }
   }
 
   public func recordCloudRestore(
     _ id: UUID, name: String, previous: FolderSyncDecision.Baseline,
-    created: FolderSyncDecision.Remote, for account: CloudAccount, revision: UUID
+    created: FolderSyncDecision.Remote, for account: CloudAccount, revision: UUID,
+    path: FolderSyncPath = .init()
   ) throws -> UUID {
-    try updatePair(id, account: account, revision: revision) {
+    try updatePair(id, account: account, revision: revision, path: path) {
       try $0.recordCloudRestore(name: name, previous: previous, created: created)
     }
   }
 
   private func updatePair(
-    _ id: UUID, account: CloudAccount, revision: UUID,
+    _ id: UUID, account: CloudAccount, revision: UUID, path: FolderSyncPath,
+    creatingFolder: Bool = false, resolvingPending: Bool = false, nextRevision: UUID = UUID(),
     change: (inout FolderSyncPair) throws -> Void
   ) throws -> UUID {
     let saved = try syncPairs(for: account)
@@ -333,14 +814,28 @@ extension FolderBackupProfileStore {
     guard saved.revision == revision, let index = pairs.firstIndex(where: { $0.id == id }) else {
       throw FolderSyncPreview.Failure.stale
     }
-    try change(&pairs[index])
-    return try persistSync(pairs, account: account)
+    guard resolvingPending || !pairs[index].hasPendingDeviceFolder else {
+      throw FolderSyncPreview.Failure.stale
+    }
+    if creatingFolder {
+      guard let leaf = path.steps.last,
+        !leaf.remoteID.utf8.elementsEqual(pairs[index].space.rootItemID.utf8)
+      else { throw FolderSyncPreview.Failure.stale }
+      try pairs[index].requireVacantHistory(name: leaf.name, in: path.parent)
+    }
+    if !path.steps.isEmpty {
+      try requireFreeLocalFolder(pairs[index].lineage, account: account, excluding: id, path: path)
+    }
+    try pairs[index].updateHistory(in: path, change: change)
+    return try persistSync(pairs, account: account, revision: nextRevision)
   }
 
-  private func persistSync(_ pairs: [FolderSyncPair], account: CloudAccount) throws -> UUID {
-    let revision = UUID()
+  private func persistSync(
+    _ pairs: [FolderSyncPair], account: CloudAccount, revision: UUID = UUID()
+  ) throws -> UUID {
     let record = SyncRecord(
-      version: 1, accountID: account.id, server: account.server, revision: revision, pairs: pairs)
+      version: Self.syncVersion(pairs), accountID: account.id,
+      server: account.server, revision: revision, pairs: pairs)
     let bytes = try JSONEncoder().encode(record)
     guard bytes.count <= 4_194_304 else { throw FolderBackupProfileError.storage }
     try bytes.write(
