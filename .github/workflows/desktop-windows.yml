@@ -103,6 +103,16 @@ jobs:
           "source-commit=$source" >> $env:GITHUB_OUTPUT
           "installer-sha256=$installerHash" >> $env:GITHUB_OUTPUT
           "manifest-sha256=$manifestHash" >> $env:GITHUB_OUTPUT
+      - name: Package separate native MSVC headless review bundle
+        run: python scripts/package-headless-windows.py --output "${{ runner.temp }}/raiun-headless-${{ github.run_id }}-${{ github.run_attempt }}"
+      - name: Upload separate headless CLI and agent
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: raiun-headless-windows-x86_64-review
+          path: |
+            ${{ runner.temp }}/raiun-headless-${{ github.run_id }}-${{ github.run_attempt }}/raiun-headless-windows-x86_64.zip
+            ${{ runner.temp }}/raiun-headless-${{ github.run_id }}-${{ github.run_attempt }}/SHA256SUMS
+          if-no-files-found: error
       - name: Upload candidate and provenance
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
