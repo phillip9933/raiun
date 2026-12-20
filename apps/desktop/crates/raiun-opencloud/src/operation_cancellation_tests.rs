@@ -38,6 +38,9 @@ impl Server {
                     }
                     Err(error) => panic!("fixture accept: {error}"),
                 };
+                // Winsock can inherit the listener's nonblocking mode. Only
+                // accept is polled. The request reader uses a bounded wait.
+                stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();

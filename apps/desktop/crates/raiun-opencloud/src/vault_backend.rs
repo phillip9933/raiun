@@ -4473,6 +4473,11 @@ impl VaultBackend {
             Ok(true) => {
                 record_pending_reconcile(guard, Some(&uploaded))?;
                 if let Some((state, generation)) = claimed_retry {
+                    // The Windows reader denies delete sharing. Release our
+                    // handle after verified readback, before the exact claim
+                    // is retired and its unreferenced ciphertext reclaimed.
+                    #[cfg(windows)]
+                    drop(plaintext);
                     cache.retire_interrupted_file_create_retry(
                         &self.sessions,
                         id,
