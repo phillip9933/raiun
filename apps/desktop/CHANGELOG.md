@@ -1,6 +1,20 @@
 # Raiun Desktop changelog
 
-## 0.7.5 Beta — unreleased
+## 1.0.0 Beta — in review
+
+- Both desktop apps share Storm navigation, an integrated title bar, six color palettes and adjustable text size. Account colors remain independent.
+- Transfers shows Windows Explorer activity separately from Sync Folder history. Linux users can see when an upload moves into cloud confirmation.
+- The standalone CLI provides a separate mount-only drive on Linux and Windows. See [setup](docs/HEADLESS.md), [Windows commands](docs/HEADLESS-WINDOWS.md) and [automatic startup](docs/HEADLESS-STARTUP.md).
+- Windows retires an outdated offline directory listing when an encrypted child is detected. Linux preserves the original upload intent when closing a frozen file.
+- Review [platform differences](docs/GUI-PARITY.md) before switching clients or setting up a second drive.
+
+## 0.8.0 Beta — Linux
+
+- The GUI and standalone CLI share upload workers and make fewer repeated cloud reads after ordinary uploads.
+- Transfers separates activity, saved files and encrypted operations. Resolved activity warnings can be dismissed and restored.
+- Eligible stopped uploads can be discarded after confirmation with the drive unmounted. This removes the local recovery copy and leaves the cloud file alone.
+
+## 0.7.5 Beta
 
 - Windows can explicitly continue an interrupted new-file upload as a protected conditional edit, preserving the original recovery body and completing the same local file only after verification.
 
