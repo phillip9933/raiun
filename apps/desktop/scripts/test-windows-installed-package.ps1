@@ -184,6 +184,8 @@ $script:events = [System.Collections.Generic.List[object]]::new()
 $script:phase = 'preflight'
 $script:failure = $null
 $script:lastControlFailure = $null
+$script:controlFailureBeforeCleanup = $null
+$script:initializingReplies = 0
 $script:agent = $null
 $script:agentPath = $null
 $script:baseline = $null
@@ -702,8 +704,19 @@ try {
     $finalReply = $null
     do {
         if ($script:agent.HasExited) { throw 'final_agent_exited' }
-        try { $finalReply = Invoke-Control $finalAgent ([ordered]@{ action = 'status' }); break }
-        catch { Start-Sleep -Milliseconds 250 }
+        try { $reply = Invoke-Control $finalAgent ([ordered]@{ action = 'status' }) }
+        catch { Start-Sleep -Milliseconds 250; continue }
+        # The beta answers status while its protected profile checks are in progress.
+        # Only this exact interim reply can wait within the existing readiness window.
+        if ($isBetaUpgrade -and $reply.ok -is [bool] -and -not $reply.ok -and
+            $reply.error -is [string] -and $reply.error -ceq 'The account broker is initializing') {
+            $script:initializingReplies++
+            if ($script:initializingReplies -eq 1) { Add-Event 'final_broker_initializing' 'waiting' }
+            Start-Sleep -Milliseconds 250
+            continue
+        }
+        $finalReply = $reply
+        break
     } while ([DateTime]::UtcNow -lt $until)
     if ($null -eq $finalReply) { throw 'final_agent_not_ready' }
     $script:phase = 'final_agent_status_validation'
@@ -731,6 +744,7 @@ try {
     $transition = if ($script:baseline.version -eq $script:final.version) { 'same-version candidate-to-final' } else { "$($script:baseline.version)-to-$($script:final.version) in-place upgrade" }
     Add-Event 'acceptance' 'passed' @{ transition = $transition; version = $script:final.version }
 } catch {
+    $script:controlFailureBeforeCleanup = $script:lastControlFailure
     $script:failure = $script:phase + ':' + $_.Exception.GetType().Name
     Add-Event $script:phase 'failed' @{ exceptionType = $_.Exception.GetType().Name }
 } finally {
@@ -807,6 +821,8 @@ try {
         baselineAgentStatus = $script:baselineStatus
         finalAgentStatus = $script:finalStatus
         incompletePairUpdateRejected = $script:invalidPairRejected
+        initializingReplies = $script:initializingReplies
+        controlFailureBeforeCleanup = $script:controlFailureBeforeCleanup
         lastControlFailure = $script:lastControlFailure
         baselineAgentExitCode = $script:baselineAgentExit
         finalAgentExitCode = $script:finalAgentExit
