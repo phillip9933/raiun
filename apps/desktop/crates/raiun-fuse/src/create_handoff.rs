@@ -386,8 +386,13 @@ pub(super) fn close_and_commit(
     if write.create.as_ref().is_some_and(|create| create.cancelled) {
         return write.file.sync_all().map_err(io_cloud);
     }
-    let marker = working_marker(write)?;
-    if marker.cancelled {
+    let needs_working_marker = write
+        .create
+        .as_ref()
+        .ok_or_else(|| invalid("create handle is missing"))?
+        .intent
+        .is_none();
+    if needs_working_marker && working_marker(write)?.cancelled {
         return Err(invalid("cancelled working copy cannot be admitted"));
     }
     let create = write
@@ -397,15 +402,13 @@ pub(super) fn close_and_commit(
     create.closing = true; // terminal even when local sync/admission later fails
     write.file.flush().map_err(io_cloud)?;
     write.file.sync_all().map_err(io_cloud)?;
-    if write
-        .create
-        .as_ref()
-        .is_some_and(|create| create.intent.is_none())
-    {
+    if needs_working_marker {
         // Retention sync is allowed after owner stop; it grants no new remote
         // authority and publishes a durable closed/recovery attention marker.
         persist_working(write, true)?;
     }
+    // A frozen intent can already own a V3 marker. Commit validates its
+    // durable scope and projection before looking up or admitting a receipt.
     let result = commit(fs, write);
     if result.is_err() {
         // Retained local custody is independent of this best-effort UI row.
@@ -495,6 +498,7 @@ pub(super) fn persist(write: &WriteHandle) -> Result<(), CloudError> {
         (4, None, Some(old))
             if old.valid()
                 && old.closing
+                && !old.cancelled
                 && old.id == write.create.as_ref().expect("create").working_id
                 && old.parent_id == intent.parent_id => {}
         (3, Some(old), None)

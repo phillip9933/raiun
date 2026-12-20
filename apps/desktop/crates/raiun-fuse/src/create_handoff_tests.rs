@@ -1847,6 +1847,12 @@ fn create_handoff_directory_view_preserves_subfolder_provenance_after_completion
             }
         }));
     });
+    // An absent nested LOOKUP can return a definitive point result without
+    // listing the directory. Exercise READDIR to trigger the listing boundary.
+    let children = fs.children(parent.ino).unwrap();
+    assert!(children.iter().any(|child| {
+        child.ino == a.ino && matches!(&child.kind, NodeKind::PendingCreate { .. })
+    }));
     let lookup = fs.lookup_child_with_lease(parent.ino, "uncreated.txt", None);
     owner.stop_and_join().unwrap();
     assert_eq!(lookup.err().unwrap().kind, ErrorKind::NotFound);
