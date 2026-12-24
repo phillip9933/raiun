@@ -1,4 +1,5 @@
-// This linked development target uses a verified VaultBridge SDK generated on macOS.
+// Xcode Cloud stages verified libraries. Other builds supply the paths explicitly.
+#include? "../VaultBridge/Generated/Cloud.xcconfig"
 SWIFT_OBJC_BRIDGING_HEADER = $(SRCROOT)/VaultBridge/include/raiun_vault_bridge.h
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) RAIUN_VAULT_LINKED
 RAIUN_VAULT_LIBRARY[sdk=iphoneos*] = $(RAIUN_VAULT_DEVICE_LIBRARY)
