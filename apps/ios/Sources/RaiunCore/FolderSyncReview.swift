@@ -133,12 +133,12 @@ public enum FolderSyncReview {
         let history = prior[key], !history.pendingDownload, let baseline = history.baseline,
         baseline.local == local
       {
-        decision = .offerCloudRestore(baseline)
+        decision = .offerCloudRestore(.init(local: local, remote: baseline.remote))
       } else if phone[key] == nil, case .file(let remote)? = server[key],
         let history = prior[key], !history.pendingDownload, let baseline = history.baseline,
         baseline.remote == remote
       {
-        decision = .offerDeviceRestore(baseline)
+        decision = .offerDeviceRestore(.init(local: baseline.local, remote: remote))
       } else {
         let compared = Decision.compare(
           baseline: prior[key]?.baseline, local: phone[key] ?? .missing,
@@ -158,12 +158,15 @@ public enum FolderSyncReview {
           // Offer an explicit byte comparison to resolve the uncertain receipt.
           match = .init(local: local, remote: remote)
           decision = .awaitingVerification
-        } else if offerLocalEdits, case .suggestUpload(let edited, .some) = compared,
+        } else if offerLocalEdits, case .suggestUpload(let edited, let server?) = compared,
           let baseline = prior[key]?.baseline, copies[key] == nil,
           validLocalEditName(name.original),
           !index.equivalents.contains(foldedName(".\(name.original).icloud"))
         {
-          decision = .offerLocalEdit(local: edited, previous: baseline)
+          // Receipts retain the verified hash, ID and ETag. Carry the length
+          // from this exact matching listing into the edit budget and GET.
+          decision = .offerLocalEdit(
+            local: edited, previous: .init(local: baseline.local, remote: server))
         } else if offerServerCopies, hasUnreconciledOriginals(compared),
           case .file(let local)? = phone[key], case .file(let remote)? = server[key],
           let destinationName = serverCopyName(for: name.original, remote: remote)

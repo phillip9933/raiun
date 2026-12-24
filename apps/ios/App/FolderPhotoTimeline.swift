@@ -184,27 +184,35 @@ struct FolderPhotoTimeline<Header: View>: View {
       }
       .overlay(alignment: .bottomLeading) {
         if isVideo {
-          HStack(spacing: 4) {
-            Image(systemName: "play.fill")
-            if let duration {
-              Text(
-                duration,
-                format: .time(
-                  pattern: duration >= .seconds(3_600) ? .hourMinuteSecond : .minuteSecond)
-              )
-              .monospacedDigit()
-              .lineLimit(1)
-            }
-          }
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(Color.primary)
-          .padding(.horizontal, 6)
-          .frame(minWidth: 24, minHeight: 24)
-          .background(theme.surface, in: RoundedRectangle(cornerRadius: 4))
-          .padding(4)
+          GalleryVideoBadge(duration: duration)
         }
       }
       .allowsHitTesting(false)
       .accessibilityHidden(true)
+  }
+}
+
+struct GalleryVideoBadge: View {
+  @Environment(\.raiunTheme) private var theme
+  let duration: Duration?
+  var body: some View {
+    HStack(spacing: 4) {
+      Image(systemName: "play.fill")
+      if let duration {
+        Text(
+          duration,
+          format: .time(
+            pattern: duration >= .seconds(3_600) ? .hourMinuteSecond : .minuteSecond)
+        )
+        .monospacedDigit()
+        .lineLimit(1)
+      }
+    }
+    .font(.caption.weight(.semibold))
+    .foregroundStyle(Color.primary)
+    .padding(.horizontal, 6)
+    .frame(minWidth: 24, minHeight: 24)
+    .background(theme.surface, in: RoundedRectangle(cornerRadius: 4))
+    .padding(4)
   }
 }

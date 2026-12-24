@@ -337,10 +337,48 @@ extension AppStore {
     }
   }
 
+  func reviewNoteHandoff(
+    _ copy: CloudNoteCopySnapshot, session: ExistingCloudNoteSession,
+    scene: AppLockSceneState.ID?, personal: CloudSpace
+  ) throws -> EditorDraftHandoff {
+    guard let source = folderDestination() else { throw UploadAdmissionError.destinationChanged }
+    try requireExistingNoteOrigin(copy, destination: source, scene: scene, session: session)
+    try OCNoteImport.validateBytes(copy.bytes)
+    let snapshot = try session.source.replacingSnapshot(copy.bytes)
+    guard let text = String(validating: snapshot.encodedBytes, as: UTF8.self) else {
+      throw DraftHandoffError.invalidPayload
+    }
+    return try EditorDraftHandoff(
+      personal: personal, source: source, reservation: session.id,
+      name: snapshot.item.name, text: text,
+      current: { store in
+        store.existingNoteEditorIsCurrent(session) && store.folderDestinationIsCurrent(source)
+      },
+      requireRevision: { store in
+        try store.requireExistingNoteOrigin(
+          copy, destination: source, scene: scene, session: session)
+      })
+  }
+
   private func requireExistingNoteCopy(
     _ copy: CloudNoteCopySnapshot, filename: String, destination: OrdinaryFolderDestination,
     scene: AppLockSceneState.ID?, session: ExistingCloudNoteSession,
     chosen: ExistingNoteCopyDestination?
+  ) throws {
+    try requireExistingNoteOrigin(
+      copy, destination: destination, scene: scene, session: session, chosen: chosen)
+    let target = session.selection.target
+    let client = makeClient(target.session.account)
+    let url = try client.childURL(name: filename, parent: destination.folder, in: destination.space)
+    guard !FileVersionsContext.sameURL(url, target.item.url) else {
+      throw NewTextDraftError.invalidFilename
+    }
+  }
+
+  private func requireExistingNoteOrigin(
+    _ copy: CloudNoteCopySnapshot, destination: OrdinaryFolderDestination,
+    scene: AppLockSceneState.ID?, session: ExistingCloudNoteSession,
+    chosen: ExistingNoteCopyDestination? = nil
   ) throws {
     try requireExistingNoteEditor(session)
     let target = session.selection.target
@@ -361,11 +399,6 @@ extension AppStore {
     guard saved?.revision == copy.originalDraftRevision,
       saved.map({ isExistingNoteDraftCurrent($0, session: session) }) != false
     else { throw TextDraftError.changed }
-    let client = makeClient(target.session.account)
-    let url = try client.childURL(name: filename, parent: destination.folder, in: destination.space)
-    guard !FileVersionsContext.sameURL(url, target.item.url) else {
-      throw NewTextDraftError.invalidFilename
-    }
   }
 
   private func requireExistingNoteEditor(_ session: ExistingCloudNoteSession) throws {

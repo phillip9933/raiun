@@ -4,6 +4,7 @@ import SwiftUI
 struct FolderBackupProfilesView: View {
   @Environment(\.raiunTheme) private var theme
   let session: AccountSearchContext
+  @StateObject private var conflicts = BackupConflictDecision()
   @ObservedObject var runs: FolderBackupRunCoordinator
   @Binding var showingSync: Bool
   let photoAccessNeedsPermission: Bool
@@ -22,6 +23,7 @@ struct FolderBackupProfilesView: View {
   @State private var setupScope: ScanDestinationScope?
   @State private var profileAction: ProfileAction?
   @State private var exclusionsEdit: ProfileEdit?
+  @State private var initialEdit: ProfileEdit?
   @State private var mediaTypeEdit: ProfileEdit?
   @State private var dateOrganizationEdit: ProfileEdit?
   @State private var task: Task<Void, Never>?
@@ -70,6 +72,11 @@ struct FolderBackupProfilesView: View {
       && !runs.running
   }
 
+  private var canInspectAutomaticRun: Bool {
+    runs.automaticPairID != nil && current && scenePhase == .active && task == nil
+      && uploading == nil
+  }
+
   var body: some View {
     List {
       if current {
@@ -79,7 +86,10 @@ struct FolderBackupProfilesView: View {
             Text("Two-way sync").tag(true)
           }
           .pickerStyle(.segmented)
-          .disabled(task != nil || uploading != nil || runs.running || requestingPhotoAccess)
+          .disabled(
+            task != nil || uploading != nil || (runs.running && !canInspectAutomaticRun)
+              || requestingPhotoAccess
+          )
           .listRowBackground(Color.clear)
           .listRowInsets(EdgeInsets())
         } footer: {
@@ -98,6 +108,7 @@ struct FolderBackupProfilesView: View {
     .scrollContentBackground(.hidden)
     .background { RaiunSettingsBackground() }
     .accessibilityIdentifier("settings.backups.hub")
+    .modifier(BackupConflictPrompt(conflicts: conflicts))
     .navigationTitle("Backup & sync")
     .navigationBarTitleDisplayMode(.inline)
     .opaqueNavigationBarOnModernIOS()
@@ -186,6 +197,28 @@ struct FolderBackupProfilesView: View {
           exclusionsEdit = nil
         })
     }
+    .sheet(item: $initialEdit) { edit in
+      InitialBackupEditor(profile: edit.profile) { mode in
+        guard ready, initialEdit?.id == edit.id, let saved = snapshot,
+          saved.revision == edit.revision
+        else { throw FolderBackupProfileError.changed }
+        let account = try store.folderBackupsAccount(session)
+        let profile = edit.profile
+        let updated = try await store.network {
+          try profile.preparingInitialBackup(mode, account: account)
+        }
+        try Task.checkCancellation()
+        guard ready, initialEdit?.id == edit.id else { throw FolderBackupProfileError.changed }
+        snapshot = try store.updateFolderBackupProfiles(
+          saved.profiles.map { $0.id == profile.id ? updated : $0 }, session: session,
+          expectedRevision: edit.revision)
+        approval = nil
+        inspected = nil
+        summary = nil
+        failure = nil
+        initialEdit = nil
+      }
+    }
     .sheet(item: $mediaTypeEdit) { edit in
       FolderBackupMediaTypeEditor(
         profile: edit.profile,
@@ -220,9 +253,12 @@ struct FolderBackupProfilesView: View {
           dateOrganizationEdit = nil
         })
     }
+    .onChange(of: runs.automaticPairID) { _, _ in
+      if showingSync { loadSyncPairs() }
+    }
     .task(id: ready) {
       if ready && snapshot == nil { load() }
-      if ready && showingSync { loadSyncPairs() }
+      if (ready || canInspectAutomaticRun) && showingSync { loadSyncPairs() }
     }
     .onAppear { visible = true }
     .onChange(of: scenePhase) { _, phase in
@@ -244,7 +280,7 @@ struct FolderBackupProfilesView: View {
   }
 
   private func loadSyncPairs() {
-    guard ready, showingSync else { return }
+    guard ready || canInspectAutomaticRun, showingSync else { return }
     do {
       pairs = try store.syncPairs(session)
       syncFailure = false
@@ -280,18 +316,40 @@ struct FolderBackupProfilesView: View {
           reviewPair = pair
         } label: {
           HStack {
-            FolderSyncLabels(pair: pair)
+            VStack(alignment: .leading, spacing: 6) {
+              FolderSyncLabels(pair: pair)
+              if runs.automaticPairID == pair.id {
+                Label(
+                  pair.syncsEdits
+                    ? LocalizedStringKey("Running automatic sync…")
+                    : "Downloading new cloud files…",
+                  systemImage: pair.syncsEdits
+                    ? "arrow.triangle.2.circlepath" : "arrow.down.circle"
+                )
+                .font(.caption)
+              } else {
+                if runs.waitingForStableEdit.contains(pair.id) {
+                  Label("Waiting for a stable device edit", systemImage: "clock").font(.caption)
+                }
+                if runs.automaticReviewNeeded.contains(pair.id) {
+                  Text("Automatic transfers need review. Compare files to check both folders.")
+                    .font(.caption)
+                }
+              }
+            }
             Spacer()
             Image(systemName: "chevron.right").foregroundStyle(theme.mutedText)
           }
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!ready)
+        .disabled(!ready && !(canInspectAutomaticRun && runs.automaticPairID == pair.id))
         .raiunSettingsRowSurface()
       }
     } footer: {
-      Text("Manual sync only. Saving a pair doesn’t start a transfer.")
+      Text(
+        "Saving a pair does not start a transfer. Compare files to review changes or turn on automatic transfers."
+      )
     }
   }
 
@@ -351,8 +409,9 @@ struct FolderBackupProfilesView: View {
   private func profileSection(_ profile: FolderBackupProfile) -> some View {
     Section {
       let expanded = managedID == profile.id
+      let canManage = ready || canDisableAutomaticUpload(profile)
       Button {
-        guard ready else { return }
+        guard canManage else { return }
         managedID = expanded ? nil : profile.id
       } label: {
         HStack(spacing: 12) {
@@ -376,7 +435,7 @@ struct FolderBackupProfilesView: View {
         }
         .contentShape(Rectangle())
       }
-      .disabled(!ready)
+      .disabled(!canManage)
       .accessibilityIdentifier("backup.manage.\(profile.id)")
       .raiunSettingsRowSurface()
       if expanded { profileControls(profile) }
@@ -399,12 +458,23 @@ struct FolderBackupProfilesView: View {
       Text("\(inspected.plan.candidates.count) files to back up")
       Text("\(inspected.plan.excludedEntries) excluded entries")
       Text("\(inspected.plan.skippedSpecialEntries) skipped special entries")
+      if profile.initialBackup == .newFilesOnly {
+        LabeledContent("Items excluded at setup", value: inspected.plan.existingAtSetup.formatted())
+      }
       if profile.mediaType != .allFiles {
         Text("\(inspected.plan.filteredFiles) files outside the selected type")
       }
       Button("Back up now") { approval = profile }
         .disabled(!ready || inspected.plan.candidates.isEmpty)
     }
+    Button {
+      guard ready, let revision = snapshot?.revision else { return }
+      initialEdit = ProfileEdit(profile: profile, revision: revision)
+    } label: {
+      LabeledContent("Initial backup") { Text(profile.initialBackup.title) }
+    }
+    .disabled(!ready)
+    .accessibilityIdentifier("backup.edit-initial.\(profile.id)")
     foregroundStatus(profile.id)
     Button {
       guard ready, let revision = snapshot?.revision else { return }
@@ -449,6 +519,37 @@ struct FolderBackupProfilesView: View {
     )
     .disabled(!ready)
     .accessibilityIdentifier("backup.unmetered.\(profile.id)")
+    if !profile.paused && profile.destinationItemID != nil {
+      Toggle(
+        "Check for backup files automatically",
+        isOn: Binding(
+          get: { profile.scheduledCheckID != nil },
+          set: { setScheduledCheck($0, profile: profile) })
+      )
+      .disabled(!ready)
+      .accessibilityIdentifier("backup.scheduled-check.\(profile.id)")
+      if profile.automaticUploadID == nil {
+        Text(
+          "Raiun checks the saved source about every 15 minutes while open and unlocked. With App Lock off, iOS can also allow a background check. Uploads require your review."
+        )
+        .font(.caption)
+        .foregroundStyle(theme.mutedText)
+      }
+      AutomaticBackupUploadToggle(
+        enabled: Binding(
+          get: { profile.automaticUploadID != nil },
+          set: { setAutomaticUpload($0, profile: profile) }),
+        folderCreationEnabled: Binding(
+          get: { profile.allowsAutomaticFolderCreation },
+          set: { setAutomaticFolderCreation($0, profile: profile) }),
+        canToggle: ready || canDisableAutomaticUpload(profile),
+        canToggleFolderCreation: ready
+          || (profile.allowsAutomaticFolderCreation && canDisableAutomaticUpload(profile)),
+        identifier: "backup.automatic-upload.\(profile.id)")
+      if let id = profile.scheduledRunID {
+        BackupCheckScheduleStatus(schedule: store.backupCheckSchedule, id: id)
+      }
+    }
     Button(profile.paused ? "Resume" : "Pause") { toggle(profile) }.disabled(!ready)
     Button("Remove profile", role: .destructive) { profileAction = .remove(profile) }
       .disabled(!ready)
@@ -466,6 +567,9 @@ struct FolderBackupProfilesView: View {
       } else if let summary, summary.profileID == profileID {
         Text("\(summary.result.uploaded) files backed up")
         Text("\(summary.result.alreadyPresent) destinations already occupied")
+        if summary.result.identical > 0 {
+          Text("\(summary.result.identical) identical files skipped")
+        }
         foregroundScope
       }
     }
@@ -515,6 +619,55 @@ struct FolderBackupProfilesView: View {
   private func remove(_ profile: FolderBackupProfile) {
     guard ready, let snapshot else { return }
     write(snapshot.profiles.filter { $0.id != profile.id }, expected: snapshot.revision)
+  }
+
+  private func canDisableAutomaticUpload(_ profile: FolderBackupProfile) -> Bool {
+    guard let consent = profile.automaticUploadID else { return false }
+    return current && scenePhase == .active && store.backupCheckSchedule.runningUpload == consent
+  }
+
+  private func setAutomaticUpload(_ enabled: Bool, profile: FolderBackupProfile) {
+    guard ready || (!enabled && canDisableAutomaticUpload(profile)),
+      let revision = snapshot?.revision
+    else { return }
+    do {
+      snapshot = try store.setFolderBackupAutomaticUpload(
+        enabled, profileID: profile.id, session: session, expectedRevision: revision)
+      inspected = nil
+      approval = nil
+      failure = nil
+    } catch {
+      failure = Self.message(error)
+    }
+  }
+
+  private func setAutomaticFolderCreation(_ enabled: Bool, profile: FolderBackupProfile) {
+    guard ready || (!enabled && canDisableAutomaticUpload(profile)),
+      let revision = snapshot?.revision, let consent = profile.automaticUploadID
+    else { return }
+    do {
+      snapshot = try store.setFolderBackupAutomaticFolderCreation(
+        enabled, profileID: profile.id, session: session, expectedRevision: revision,
+        expectedAutomaticUploadID: consent)
+      inspected = nil
+      approval = nil
+      failure = nil
+    } catch {
+      failure = Self.message(error)
+    }
+  }
+
+  private func setScheduledCheck(_ enabled: Bool, profile: FolderBackupProfile) {
+    guard ready, let revision = snapshot?.revision else { return }
+    do {
+      snapshot = try store.setFolderBackupScheduledCheck(
+        enabled, profileID: profile.id, session: session, expectedRevision: revision)
+      inspected = nil
+      approval = nil
+      failure = nil
+    } catch {
+      failure = Self.message(error)
+    }
   }
 
   private func setUnmeteredOnly(_ value: Bool, profile: FolderBackupProfile) {
@@ -619,7 +772,7 @@ struct FolderBackupProfilesView: View {
     summary = nil
     do {
       let active = try store.startFolderBackup(
-        inspected.plan, session: session, revision: inspected.revision)
+        inspected.plan, session: session, revision: inspected.revision, conflicts: conflicts)
       self.inspected = nil
       uploading = active
       Task {
@@ -662,6 +815,7 @@ struct FolderBackupProfilesView: View {
     summary = nil
     profileAction = nil
     exclusionsEdit = nil
+    initialEdit = nil
     mediaTypeEdit = nil
     dateOrganizationEdit = nil
     failure = nil
@@ -680,6 +834,10 @@ struct FolderBackupProfilesView: View {
     if let error = error as? FolderBackupProfileError { return error.localizedDescription }
     if let error = error as? FolderBackupPreparationError { return error.localizedDescription }
     if let error = error as? FolderBackupRunError { return error.localizedDescription }
+    if error is FileDownloadError || error is CloudError {
+      return String(
+        localized: "Check the destination and compare files again before retrying this backup.")
+    }
     if error as? OAuthSessionError == .refreshRequired { return error.localizedDescription }
     return "Raiun could not check this backup. Review its settings and try again."
   }

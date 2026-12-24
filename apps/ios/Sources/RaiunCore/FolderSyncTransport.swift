@@ -54,6 +54,7 @@ extension OpenCloudClient {
 
   func sendSyncStage(
     _ request: URLRequest, stage: FolderSyncStage, expected: Set<Int>,
+    deadline: ContinuousClock.Instant? = nil,
     requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> HTTPResponse {
     let validated = try UploadRequest(request)
@@ -65,6 +66,7 @@ extension OpenCloudClient {
       writer = URLSessionFileUploadTransport(syncAdmission: {
         try await requireCurrent()
         _ = try stage.uploadURL()
+        try FolderSyncPreview.requireTimeRemaining(until: deadline)
       })
     } else {
       throw FileUploadError.invalidRequest
@@ -73,9 +75,12 @@ extension OpenCloudClient {
     try await requireCurrent()
     // The seal hashes the input chunks. Rehash the actual file in bounded
     // chunks, then recheck access and the file snapshot before handing it off.
-    try stage.read(requireCurrent: {}, consume: { _ in })
+    try stage.read(
+      requireCurrent: { try FolderSyncPreview.requireTimeRemaining(until: deadline) },
+      consume: { _ in })
     try await requireCurrent()
     try Task.checkCancellation()
+    try FolderSyncPreview.requireTimeRemaining(until: deadline)
     let result = try await writer.upload(
       request, from: stage.uploadURL(), maximumResponseBytes: limit)
     try Task.checkCancellation()

@@ -22,6 +22,8 @@ struct FolderBackupSetupView: View {
   @State private var exclusionDraft = FolderBackupExclusionDraft()
   @State private var mediaType = FolderBackupMediaType.allFiles
   @State private var dateOrganization = "NONE"
+  @State private var startPaused = false
+  @State private var initialBackup: InitialBackup = .allFiles
   @State private var unmeteredOnly = true
   @State private var selecting = false
   @State private var destinationScope: ScanDestinationScope?
@@ -94,7 +96,7 @@ struct FolderBackupSetupView: View {
             Button("Choose folder in Files") { selecting = true }.disabled(!canChooseDestination)
             Text(
               isSync
-                ? "Raiun keeps access to this folder for manual sync."
+                ? "Raiun keeps access to this folder. Automatic transfers are off until you turn them on."
                 : "Raiun keeps access to the selected folder for this backup profile."
             )
             .font(.caption).foregroundStyle(theme.mutedText)
@@ -120,6 +122,12 @@ struct FolderBackupSetupView: View {
           if !isSync {
             Section {
               FolderBackupMediaTypePicker(selection: $mediaType)
+            }
+            .disabled(!ready)
+            InitialBackupPicker(selection: $initialBackup).disabled(!ready)
+            Section {
+              Toggle("Start paused", isOn: $startPaused)
+                .accessibilityIdentifier("backup.startPaused")
             }
             .disabled(!ready)
             Section("Organization") {
@@ -270,7 +278,8 @@ struct FolderBackupSetupView: View {
           try await store.saveFolderBackup(
             source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
             timeZoneIdentifier: zone, destination: origin,
-            mediaType: mediaType, unmeteredOnly: unmeteredOnly, choice: chosenDestination)
+            mediaType: mediaType, initialBackup: initialBackup, startPaused: startPaused,
+            unmeteredOnly: unmeteredOnly, choice: chosenDestination)
         case .settings(let scope):
           guard let chosenDestination, chosenDestination.scope.scene == scope.scene,
             chosenDestination.scope.session.id == scope.session.id
@@ -287,7 +296,8 @@ struct FolderBackupSetupView: View {
             source, name: sourceName, exclusions: exclusions, dateOrganization: dateOrganization,
             timeZoneIdentifier: zone, settingsScope: chosenDestination.scope,
             choice: chosenDestination,
-            mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+            mediaType: mediaType, initialBackup: initialBackup, startPaused: startPaused,
+            unmeteredOnly: unmeteredOnly)
         }
         try Task.checkCancellation()
         if current && destinationCurrent {

@@ -116,10 +116,34 @@ struct TrashView: View {
                   .raiunSettingsRowSurface()
               }
               if selectingDeletedItems {
-                Text("Select up to \(TrashPurgeCoordinator.maximumBatchItems) items.")
-                  .font(.caption).foregroundStyle(theme.mutedText)
-                  .fixedSize(horizontal: false, vertical: true)
+                if listing.entries.count > TrashPurgeCoordinator.maximumBatchItems {
+                  Text("Select up to \(TrashPurgeCoordinator.maximumBatchItems) items.")
+                    .font(.caption).foregroundStyle(theme.mutedText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .raiunSettingsRowSurface()
+                }
+                if selectedDeletionIDs.isEmpty {
+                  Button {
+                    guard canSelectDeletedItems, selectingDeletedItems,
+                      batchReview == nil, let current = controller.listing
+                    else { return }
+                    selectedDeletionIDs = Set(
+                      current.entries.prefix(TrashPurgeCoordinator.maximumBatchItems)
+                        .map { Data($0.id.utf8) })
+                  } label: {
+                    if listing.entries.count <= TrashPurgeCoordinator.maximumBatchItems {
+                      Text("Select all")
+                    } else {
+                      Text("Select the first \(TrashPurgeCoordinator.maximumBatchItems) items")
+                    }
+                  }
+                  .accessibilityIdentifier("trash.select-batch")
                   .raiunSettingsRowSurface()
+                } else {
+                  Button("Clear selection") { selectedDeletionIDs.removeAll() }
+                    .accessibilityIdentifier("trash.clear-selection")
+                    .raiunSettingsRowSurface()
+                }
               }
               ForEach(listing.entries.map(TrashDisplayRow.init)) { row in
                 if selectingDeletedItems {
@@ -191,7 +215,7 @@ struct TrashView: View {
         }
         ToolbarItem(placement: .primaryAction) {
           Button("Refresh", systemImage: "arrow.clockwise") { refresh() }
-            .disabled(!available || controller.phase == .loading || purgeState == .running)
+            .disabled(!available || controller.phase == .loading || purgeState.isRunning)
             .accessibilityIdentifier("trash.refresh")
         }
       }
@@ -241,7 +265,7 @@ struct TrashView: View {
   }
 
   private func refresh() {
-    guard available, controller.phase != .loading, purgeState != .running else { return }
+    guard available, controller.phase != .loading, !purgeState.isRunning else { return }
     path.removeAll()
     clearDeletionSelection()
     batchFailure = nil
@@ -411,8 +435,12 @@ private struct TrashDetailsView: View {
   let close: () -> Void
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
   @State private var purgeSelection: TrashPurgeSelection?
   @State private var purgeFailure: String?
+  @State private var restoreCheck: UUID?
+  @State private var restoreReview: TrashRestoreReview?
+  @State private var restoreFailed = false
 
   private var entry: TrashEntry? {
     guard scenePhase == .active, controller.phase == .loaded,
@@ -450,11 +478,10 @@ private struct TrashDetailsView: View {
               }
             }
             value("Encryption", TrashMetadata.encryption(entry))
-            Text(
-              "These are server-reported details. The original location is not a restore destination."
-            )
-            .font(.caption).foregroundStyle(.primary)
             if !store.isUITest, let listing = controller.listing {
+              if TrashRestoreClient.canOffer(entry) {
+                restoreControls(listing: listing)
+              }
               Button(role: .destructive) {
                 guard store.trashPurges.state(for: context) == .ready else { return }
                 purgeFailure = nil
@@ -464,8 +491,11 @@ private struct TrashDetailsView: View {
                 Label("Delete permanently…", systemImage: "trash")
                   .foregroundStyle(Color(uiColor: .label))
                   .frame(minHeight: 48)
-              }.disabled(store.trashPurges.state(for: context) != .ready)
-                .accessibilityIdentifier("trash.purge-open")
+              }.disabled(
+                store.trashPurges.state(for: context) != .ready || restoreCheck != nil
+                  || restoreReview != nil
+              )
+              .accessibilityIdentifier("trash.purge-open")
             }
             if let purgeFailure {
               Text(verbatim: purgeFailure).fixedSize(horizontal: false, vertical: true)
@@ -487,6 +517,22 @@ private struct TrashDetailsView: View {
     }
     .navigationTitle("Deleted item")
     .opaqueNavigationBarOnModernIOS()
+    .task(id: restoreCheck) {
+      guard let check = restoreCheck else { return }
+      defer { if restoreCheck == check { restoreCheck = nil } }
+      guard let scene = sceneID, let entry, let listing = controller.listing else { return }
+      do {
+        let review = try await store.prepareRestore(
+          entry, listing: listing, context: context, scene: scene)
+        guard restoreCheck == check, scene == sceneID, !Task.isCancelled, self.entry != nil
+        else { return }
+        restoreReview = review
+      } catch {
+        if restoreCheck == check, !Task.isCancelled { restoreFailed = true }
+      }
+    }
+    .onDisappear { cancelRestore() }
+    .onChange(of: sceneID) { _, _ in cancelRestore() }
     .sheet(item: $purgeSelection) { selection in
       TrashPurgeConfirmation(
         selection: selection,
@@ -496,14 +542,69 @@ private struct TrashDetailsView: View {
     }
     .onChange(of: controller.phase) { _, phase in
       if phase != .loaded {
+        cancelRestore()
         purgeSelection = nil
         purgeFailure = nil
       }
     }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active {
+        cancelRestore()
         purgeSelection = nil
         purgeFailure = nil
+      }
+    }
+  }
+
+  private func cancelRestore() {
+    restoreCheck = nil
+    restoreReview = nil
+    restoreFailed = false
+  }
+
+  @ViewBuilder private func restoreControls(listing: TrashListing) -> some View {
+    if let review = restoreReview {
+      GroupBox {
+        VStack(alignment: .leading, spacing: 12) {
+          Text("Restore in the original folder with this name?").font(.headline)
+          Text(verbatim: review.offer.filename)
+          Text("A file created with this exact name during the restore could still be overwritten.")
+            .font(.footnote)
+          Button("Confirm restore") {
+            guard let current = restoreReview, current.revision == review.revision,
+              current.offer.id == review.offer.id, entry != nil, scenePhase == .active, let sceneID
+            else { return }
+            restoreReview = nil
+            do {
+              try store.restoreTrash(current, listing: listing, context: context, scene: sceneID)
+            } catch {
+              restoreFailed = true
+            }
+          }
+          .buttonStyle(.borderedProminent)
+          .accessibilityIdentifier("trash.restore.confirm")
+          Button("Cancel", role: .cancel) { cancelRestore() }
+            .buttonStyle(.bordered)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+    } else if restoreCheck != nil {
+      ProgressView("Checking the original folder…")
+      Button("Cancel", role: .cancel) { cancelRestore() }
+    } else {
+      Button("Restore with a unique name", systemImage: "arrow.uturn.backward") {
+        guard entry != nil, purgeSelection == nil, restoreCheck == nil else { return }
+        purgeFailure = nil
+        restoreFailed = false
+        restoreCheck = UUID()
+      }
+      .buttonStyle(.bordered)
+      .disabled(sceneID == nil || store.trashPurges.state(for: context) != .ready)
+      .accessibilityIdentifier("trash.restore.review")
+      if restoreFailed {
+        Text(
+          "Couldn’t verify this file or its original folder. Refresh Deleted files and check your access."
+        )
       }
     }
   }

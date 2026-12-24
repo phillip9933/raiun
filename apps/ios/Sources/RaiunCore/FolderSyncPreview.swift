@@ -10,12 +10,23 @@ public final class FolderSyncPreview: Identifiable {
   public let revision: UUID
   public let rows: [Row]
   public let expires: ContinuousClock.Instant
-  private static let maximumNewFiles = 8
+  private let comparedAt: ContinuousClock.Instant
+  private nonisolated static let maximumNewFiles = 8
+  private nonisolated static let maximumNewBytes: Int64 = 128 * 1_024 * 1_024
+  private static let maximumChoices = 256
+  private let pendingNames: Set<Data>
+  private let verifiedOriginals: [Data: FolderSyncDecision.Baseline]
   private var scanID = UUID()
   private var consumed = false
   private var selection: Row?
 
   public enum Failure: Error, Equatable { case stale, manual, overlap }
+
+  public nonisolated static func requireTimeRemaining(until deadline: ContinuousClock.Instant?)
+    throws
+  {
+    if let deadline, ContinuousClock.now >= deadline { throw Failure.stale }
+  }
 
   public struct FolderProposal: Identifiable, Sendable {
     public enum Source: Sendable, Hashable {
@@ -26,6 +37,13 @@ public final class FolderSyncPreview: Identifiable {
     public let name: String
     public let source: Source
     fileprivate let previewID: UUID
+    fileprivate struct Approval: Sendable {
+      let pairID: UUID
+      let parent: FolderSyncPath
+      let selectedAt: ContinuousClock.Instant
+      let deadline: ContinuousClock.Instant
+    }
+    fileprivate var approval: Approval?
     public var onDevice: Bool {
       if case .cloud = source { return true }
       return false
@@ -49,6 +67,65 @@ public final class FolderSyncPreview: Identifiable {
     }
   }
 
+  /// Approve only these empty directories, in the order shown. File transfers
+  /// and any contents of a new directory require another comparison.
+  public func consumeFolders(
+    _ selected: [FolderProposal], pairID: UUID, revision: UUID
+  ) throws -> [FolderProposal] {
+    let now = ContinuousClock.now
+    try beginConsumption(pairID: pairID, revision: revision, now: now)
+    guard (1...8).contains(selected.count),
+      Set(selected.map(\.id)).count == selected.count,
+      Set(selected.map(\.source)).count == selected.count
+    else { throw Failure.manual }
+    let approval = FolderProposal.Approval(
+      pairID: pairID, parent: path, selectedAt: now, deadline: expires)
+    var byName: [Data: FolderProposal] = [:]
+    for var proposal in selected {
+      let key = Data(proposal.name.utf8)
+      guard proposal.previewID == id, proposal.approval == nil,
+        byName[key] == nil, validGroupedFolder(proposal)
+      else { throw Failure.stale }
+      proposal.approval = approval
+      byName[key] = proposal
+    }
+    return rows.compactMap { byName[Data($0.name.utf8)] }
+  }
+
+  /// The pair revision can advance after each verified creation. The caller
+  /// checks that revision and reopens the live source before creating anything.
+  public func recheckFolder(_ proposal: FolderProposal) throws -> FolderProposal {
+    let now = ContinuousClock.now
+    guard !consumed, proposal.previewID != id, now < expires,
+      let approval = proposal.approval, now < approval.deadline,
+      comparedAt >= approval.selectedAt, approval.pairID == pairID, approval.parent == path,
+      validGroupedFolder(proposal)
+    else { throw Failure.stale }
+    return FolderProposal(
+      name: proposal.name, source: proposal.source, previewID: id, approval: approval)
+  }
+
+  private func validGroupedFolder(_ proposal: FolderProposal) -> Bool {
+    let name = proposal.name
+    let key = Data(name.utf8)
+    guard path.steps.count < 64, FolderSyncReview.validLocalEditName(name),
+      !FolderSyncReview.foldedName(name).hasSuffix(".vault"),
+      path.steps.reduce(name.utf8.count, { $0 + $1.name.utf8.count + 1 }) <= 4096,
+      !pendingNames.contains(key), verifiedOriginals[key] == nil,
+      contains(proposal), uniqueName(name)
+    else { return false }
+    switch proposal.source {
+    case .device(let id):
+      return id.count == 32 && !path.steps.contains { $0.localID == id }
+    case .cloud(let id):
+      guard id.count <= 4096, let remote = String(data: id, encoding: .utf8),
+        !remote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        !remote.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+      else { return false }
+      return !path.steps.contains { $0.remoteID.utf8.elementsEqual(id) }
+    }
+  }
+
   public func consumeFolder(
     _ proposal: FolderProposal, against fresh: FolderSyncPreview
   ) throws {
@@ -57,6 +134,11 @@ public final class FolderSyncPreview: Identifiable {
       path == fresh.path, !fresh.consumed, ContinuousClock.now < fresh.expires,
       fresh.contains(proposal)
     else { throw Failure.stale }
+    if let approval = proposal.approval {
+      guard ContinuousClock.now < approval.deadline, fresh.comparedAt >= comparedAt,
+        fresh.validGroupedFolder(proposal)
+      else { throw Failure.stale }
+    }
   }
 
   /// A summary cannot authorize a copy. Open its exact path for a new review.
@@ -72,14 +154,74 @@ public final class FolderSyncPreview: Identifiable {
     public let rows: [Row]
   }
 
-  public struct SubfolderBatch: Identifiable, Sendable {
+  /// Only an ID from this exact comparison may select its original row.
+  /// The label is for display. Two folders may contain the same filename.
+  public struct NewFileChoice: Identifiable, Sendable {
+    public struct ID: Hashable, Sendable {
+      fileprivate let batch: UUID
+      fileprivate let group: Int
+      fileprivate let index: Int
+    }
+    public let id: ID
+    public let path: FolderSyncPath
+    public let row: Row
+
+    public var bytes: Int64 {
+      Source.cost(row) ?? .max
+    }
+  }
+
+  public struct NewFileBatch: Identifiable, Sendable {
     public let id: UUID
     public let groups: [SubfolderGroup]
     public let count: Int
     public let bytes: Int64
     public let expires: ContinuousClock.Instant
     fileprivate let previewID: UUID
+
+    public var canSelectAll: Bool {
+      count <= FolderSyncPreview.maximumNewFiles && bytes <= FolderSyncPreview.maximumNewBytes
+    }
+
+    /// The full comparison can be larger than one copy operation.
+    public func permits(_ selected: Set<NewFileChoice.ID>) -> Bool {
+      !selected.isEmpty && remainingBytes(after: selected) != nil
+    }
+
+    public func availableAdditions(to selected: Set<NewFileChoice.ID>) -> Set<NewFileChoice.ID> {
+      guard selected.count < FolderSyncPreview.maximumNewFiles,
+        let remaining = remainingBytes(after: selected)
+      else { return [] }
+      return Set(
+        choices.compactMap { choice in
+          !selected.contains(choice.id) && choice.bytes <= remaining ? choice.id : nil
+        })
+    }
+
+    private func remainingBytes(after selected: Set<NewFileChoice.ID>) -> Int64? {
+      guard selected.count <= FolderSyncPreview.maximumNewFiles else { return nil }
+      var remaining = FolderSyncPreview.maximumNewBytes
+      var matched = 0
+      for choice in choices where selected.contains(choice.id) {
+        guard choice.bytes >= 0, choice.bytes <= remaining else { return nil }
+        matched += 1
+        remaining -= choice.bytes
+      }
+      return matched == selected.count ? remaining : nil
+    }
+
+    public var choices: [NewFileChoice] {
+      groups.enumerated().flatMap { groupIndex, group in
+        group.rows.enumerated().map { rowIndex, row in
+          NewFileChoice(
+            id: .init(batch: id, group: groupIndex, index: rowIndex),
+            path: group.path, row: row)
+        }
+      }
+    }
   }
+
+  public typealias SubfolderBatch = NewFileBatch
 
   public struct SubfolderReview: Sendable {
     public let summaries: [FolderSummary]
@@ -121,34 +263,79 @@ public final class FolderSyncPreview: Identifiable {
       localRoots: localRoots, remoteRoots: remoteRoots, open: open)
     return SubfolderReview(
       summaries: tree.dropFirst().map { $0.summary() },
-      batch: subfolderBatch(tree, localRoots: localRoots, remoteRoots: remoteRoots))
+      batch: newFileBatch(tree, localRoots: localRoots, remoteRoots: remoteRoots))
   }
 
-  private struct Source: Equatable {
+  private struct Source {
     enum Identity: Hashable {
       case local(Data)
       case remote(Data)
     }
-    let identity: Identity
+    let identities: [Identity]
     let size: Int64
-    init?(_ row: Row) {
-      guard row.match == nil, FolderSyncReview.validLocalEditName(row.name),
-        !FolderSyncReview.foldedName(row.name).hasSuffix(".vault")
-      else { return nil }
+    let sibling: String?
+
+    static func cost(_ row: Row) -> Int64? {
       switch row.value {
-      case .suggestUpload(let version, nil):
-        guard let id = version.providerIdentity, !id.isEmpty, let bytes = version.size else {
-          return nil
-        }
-        identity = .local(id)
-        size = bytes
-      case .suggestDownload(let version, nil):
-        guard let bytes = version.size else { return nil }
-        identity = .remote(Data(version.resourceID.utf8))
-        size = bytes
+      case .suggestUpload(let local, nil): return local.size
+      case .suggestDownload(let remote, nil): return remote.size
+      case .offerLocalEdit(let local, let previous):
+        // Verify the previous cloud file even if the replacement is tiny.
+        guard let bytes = local.size, bytes > 0, let old = previous.remote.size else { return nil }
+        return max(bytes, old)
+      case .offerServerCopy(let copy): return copy.remote.size
       default: return nil
       }
     }
+
+    init?(_ row: Row, original: FolderSyncDecision.Baseline?) {
+      guard let bytes = Self.cost(row), bytes <= FolderSyncPreview.maximumNewBytes,
+        FolderSyncReview.validLocalEditName(row.name),
+        !FolderSyncReview.foldedName(row.name).hasSuffix(".vault"),
+        let action = FolderSyncPreview.copy(for: row)
+      else { return nil }
+      size = bytes
+      switch action {
+      case .upload(let local):
+        guard original == nil, row.match == nil, let id = local.providerIdentity, !id.isEmpty
+        else { return nil }
+        identities = [.local(id)]
+        sibling = nil
+      case .download(let remote):
+        guard original == nil, row.match == nil else { return nil }
+        identities = [.remote(Data(remote.resourceID.utf8))]
+        sibling = nil
+      case .uploadEdit(let local, let previous):
+        guard original == previous, row.match == nil,
+          let id = local.providerIdentity, !id.isEmpty
+        else { return nil }
+        identities = [.local(id), .remote(Data(previous.remote.resourceID.utf8))]
+        sibling = nil
+      case .saveServerCopy(let copy):
+        // A server-copy offer alone can also mean two edits or no common baseline.
+        guard let original, copy.previousDownload == nil, copy.local == original.local,
+          copy.remote != original.remote,
+          copy.remote.resourceID.utf8.elementsEqual(original.remote.resourceID.utf8),
+          let id = copy.local.providerIdentity, !id.isEmpty, copy.local.size != nil,
+          let match = row.match, match.local == copy.local, match.remote == copy.remote,
+          match.local.providerIdentity == id, match.local.size == copy.local.size,
+          match.remote.size == copy.remote.size
+        else { return nil }
+        identities = [.local(id), .remote(Data(copy.remote.resourceID.utf8))]
+        sibling = copy.destinationName
+      case .restoreCloud, .restoreDevice: return nil
+      }
+    }
+
+    func unique(in counts: [Identity: Int]) -> Bool {
+      identities.allSatisfy { counts[$0] == 1 }
+    }
+  }
+
+  private func source(for row: Row) -> Source? {
+    let key = Data(row.name.utf8)
+    guard !pendingNames.contains(key) else { return nil }
+    return Source(row, original: verifiedOriginals[key])
   }
 
   private func uniqueName(_ name: String) -> Bool {
@@ -166,28 +353,45 @@ public final class FolderSyncPreview: Identifiable {
     return found
   }
 
-  private func sourceCounts(_ counts: inout [Source.Identity: Int]) {
-    func record(_ local: FolderSyncDecision.Local?, _ remote: FolderSyncDecision.Remote?) {
-      if let id = local?.providerIdentity { counts[.local(id), default: 0] += 1 }
-      if let id = remote?.resourceID { counts[.remote(Data(id.utf8)), default: 0] += 1 }
-    }
-    for row in rows {
-      switch row.value {
-      case .suggestUpload(let local, let remote): record(local, remote)
-      case .suggestDownload(let remote, let local):
-        record(local, remote)
-      case .offerLocalEdit(let local, let previous): record(local, previous.remote)
-      case .offerServerCopy(let copy): record(copy.local, copy.remote)
-      case .offerDeviceRestore(let saved), .offerCloudRestore(let saved):
-        record(saved.local, saved.remote)
-      default: record(row.match?.local, row.match?.remote)
-      }
+  private static func versions(of row: Row) -> (
+    FolderSyncDecision.Local?, FolderSyncDecision.Remote?
+  ) {
+    switch row.value {
+    case .suggestUpload(let local, let remote): (local, remote)
+    case .suggestDownload(let remote, let local): (local, remote)
+    case .offerLocalEdit(let local, let previous): (local, previous.remote)
+    case .offerServerCopy(let copy): (copy.local, copy.remote)
+    case .offerDeviceRestore(let saved), .offerCloudRestore(let saved): (saved.local, saved.remote)
+    default: (row.match?.local, row.match?.remote)
     }
   }
 
-  private func subfolderBatch(
-    _ tree: [FolderSyncPreview], localRoots: [Data], remoteRoots: [String]
-  ) -> SubfolderBatch? {
+  // Long-lived receipts compare by digest and server revision. An open review
+  // also binds the transient provider identity and lengths it actually saw.
+  private static func sameObservation(_ lhs: Row, _ rhs: Row) -> Bool {
+    guard lhs.name.utf8.elementsEqual(rhs.name.utf8), lhs.value == rhs.value,
+      lhs.match == rhs.match
+    else { return false }
+    let (leftLocal, leftRemote) = versions(of: lhs)
+    let (rightLocal, rightRemote) = versions(of: rhs)
+    return leftLocal?.providerIdentity == rightLocal?.providerIdentity
+      && leftLocal?.size == rightLocal?.size && leftRemote?.size == rightRemote?.size
+  }
+
+  private func sourceCounts(_ counts: inout [Source.Identity: Int]) {
+    for row in rows {
+      let (local, remote) = Self.versions(of: row)
+      if let id = local?.providerIdentity { counts[.local(id), default: 0] += 1 }
+      if let id = remote?.resourceID { counts[.remote(Data(id.utf8)), default: 0] += 1 }
+    }
+  }
+
+  public private(set) lazy var directBatch: NewFileBatch? = newFileBatch(
+    [self], localRoots: [], remoteRoots: [], direct: true)
+
+  private func newFileBatch(
+    _ tree: [FolderSyncPreview], localRoots: [Data], remoteRoots: [String], direct: Bool = false
+  ) -> NewFileBatch? {
     var counts: [Source.Identity: Int] = [:]
     for id in localRoots + path.steps.map(\.localID) { counts[.local(id)] = 1 }
     for id in remoteRoots + path.steps.map(\.remoteID) { counts[.remote(Data(id.utf8))] = 1 }
@@ -203,35 +407,85 @@ public final class FolderSyncPreview: Identifiable {
     var groups: [SubfolderGroup] = []
     var count = 0
     var bytes: Int64 = 0
-    for folder in tree.dropFirst() {
+    for folder in tree.dropFirst(direct ? 0 : 1) {
       var selected: [Row] = []
+      // Compute equivalent names once per directory, even for a full review page.
+      var names: [String: Int] = [:]
+      for row in folder.rows { names[FolderSyncReview.foldedName(row.name), default: 0] += 1 }
       for row in folder.rows {
-        switch row.value {
-        case .suggestUpload(_, nil), .suggestDownload(_, nil): break
-        default: continue
+        guard let source = folder.source(for: row) else {
+          // Preserve the all-or-nothing inventory checks for new names.
+          if !folder.pendingNames.contains(Data(row.name.utf8)) {
+            switch row.value {
+            case .suggestUpload(_, nil), .suggestDownload(_, nil): return nil
+            default: break
+            }
+          }
+          continue
         }
-        guard count < Self.maximumNewFiles, let source = Source(row),
-          source.size <= 128 * 1024 * 1024 - bytes, counts[source.identity] == 1,
-          folder.uniqueName(row.name)
+        guard count < Self.maximumChoices, source.unique(in: counts),
+          names[FolderSyncReview.foldedName(row.name)] == 1,
+          names[FolderSyncReview.foldedName(".\(row.name).icloud")] == nil
         else { return nil }
+        if let sibling = source.sibling {
+          let key = FolderSyncReview.foldedName(sibling)
+          guard names[key] == nil,
+            names[FolderSyncReview.foldedName(".\(sibling).icloud")] == nil
+          else { return nil }
+          names[key] = 1
+        }
         selected.append(row)
         count += 1
         bytes += source.size
       }
       if !selected.isEmpty { groups.append(SubfolderGroup(path: folder.path, rows: selected)) }
     }
-    guard count > 0 else { return nil }
-    return SubfolderBatch(
-      id: scanID, groups: groups, count: count, bytes: bytes, expires: deadline, previewID: id)
+    guard count >= (direct ? 2 : 1) else { return nil }
+    return NewFileBatch(
+      id: direct ? id : scanID, groups: groups, count: count, bytes: bytes, expires: deadline,
+      previewID: id)
   }
 
   public func consumeSubfolderBatch(
     _ batch: SubfolderBatch, pairID: UUID, revision: UUID, now: ContinuousClock.Instant = .now
   ) throws -> [SubfolderGroup] {
-    guard batch.previewID == id, batch.id == scanID else { throw Failure.stale }
+    guard batch.id == scanID else { throw Failure.stale }
+    // The legacy "all new files" action has no approval for replacements or siblings.
+    guard
+      batch.choices.allSatisfy({ choice in
+        switch choice.row.value {
+        case .suggestUpload(_, nil), .suggestDownload(_, nil): true
+        default: false
+        }
+      })
+    else { throw Failure.manual }
+    return try consumeSelectedNewFiles(
+      batch, selected: Set(batch.choices.map(\.id)), pairID: pairID, revision: revision, now: now)
+  }
+
+  /// Never substitute another file for a missing selection or follow tap order.
+  /// One apply consumes the comparison even when some rows were left unchecked.
+  public func consumeSelectedNewFiles(
+    _ batch: NewFileBatch, selected: Set<NewFileChoice.ID>,
+    pairID: UUID, revision: UUID, now: ContinuousClock.Instant = .now
+  ) throws -> [SubfolderGroup] {
+    guard batch.previewID == id, batch.id == id || batch.id == scanID else { throw Failure.stale }
     try beginConsumption(pairID: pairID, revision: revision, now: now)
     guard now < batch.expires else { throw Failure.stale }
-    return batch.groups
+    guard batch.permits(selected) else { throw Failure.manual }
+    var remaining = selected
+    var groups: [SubfolderGroup] = []
+    for (groupIndex, group) in batch.groups.enumerated() {
+      var rows: [Row] = []
+      for (index, row) in group.rows.enumerated() {
+        if remaining.remove(.init(batch: batch.id, group: groupIndex, index: index)) != nil {
+          rows.append(row)
+        }
+      }
+      if !rows.isEmpty { groups.append(.init(path: group.path, rows: rows)) }
+    }
+    guard remaining.isEmpty else { throw Failure.stale }
+    return groups
   }
 
   /// A complete, bounded read of the matching tree, including this folder.
@@ -299,12 +553,17 @@ public final class FolderSyncPreview: Identifiable {
 
   public init(
     pairID: UUID, revision: UUID, rows: [Row], path: FolderSyncPath = .init(),
+    pendingNames: Set<Data> = [],
+    verifiedOriginals: [Data: FolderSyncDecision.Baseline] = [:],
     now: ContinuousClock.Instant = .now
   ) {
+    self.pendingNames = pendingNames
+    self.verifiedOriginals = verifiedOriginals
     self.pairID = pairID
     self.revision = revision
     self.rows = rows
     self.path = path
+    comparedAt = now
     expires = now.advanced(by: .seconds(180))
   }
 
@@ -339,7 +598,11 @@ public final class FolderSyncPreview: Identifiable {
       case .suggestDownload(let version, nil): bytes = version.size
       default: continue
       }
-      guard Self.copy(for: row) != nil else { continue }
+      let key = Data(row.name.utf8)
+      guard !pendingNames.contains(key), verifiedOriginals[key] == nil, Self.copy(for: row) != nil
+      else {
+        continue
+      }
       guard eligible.count < Self.maximumNewFiles else { return [] }
       let size = bytes ?? Int64(FolderSyncReview.maximumFileBytes)
       guard size <= remaining else { return [] }
@@ -395,7 +658,11 @@ public final class FolderSyncPreview: Identifiable {
       self.revision == revision,
       !selected.isEmpty, selected.count == current.count,
       zip(selected, current).allSatisfy({ lhs, rhs in
-        lhs.name.utf8.elementsEqual(rhs.name.utf8) && lhs.match == rhs.match
+        // A sibling name becoming occupied does not change either original.
+        guard let left = lhs.match, let right = rhs.match else { return false }
+        return lhs.name.utf8.elementsEqual(rhs.name.utf8) && left == right
+          && left.local.providerIdentity == right.local.providerIdentity
+          && left.local.size == right.local.size && left.remote.size == right.remote.size
       })
     else { throw Failure.stale }
   }
@@ -419,16 +686,36 @@ public final class FolderSyncPreview: Identifiable {
             $0.name.utf8.elementsEqual(selected.name.utf8) && $0.value == selected.value
           })
         else { return false }
-        guard requireIdentity else { return true }
-        guard let source = Source(selected), Source(current) == source,
-          counts[source.identity] == 1, uniqueName(selected.name)
+        guard requireIdentity else {
+          switch current.value {
+          case .suggestUpload(_, nil), .suggestDownload(_, nil):
+            let key = Data(current.name.utf8)
+            return !pendingNames.contains(key) && verifiedOriginals[key] == nil
+          default: return false
+          }
+        }
+        guard Self.sameObservation(selected, current), let source = source(for: current),
+          source.unique(in: counts), uniqueName(selected.name)
         else { return false }
+        if let sibling = source.sibling {
+          let key = FolderSyncReview.foldedName(sibling)
+          let placeholder = FolderSyncReview.foldedName(".\(sibling).icloud")
+          guard
+            !rows.contains(where: {
+              let name = FolderSyncReview.foldedName($0.name)
+              return name == key || name == placeholder
+            })
+          else { return false }
+        }
         return true
       })
     else { throw Failure.stale }
     switch Self.copy(for: first) {
     case .upload(let local)?: return .upload(local)
     case .download(let remote)?: return .download(remote)
+    case .uploadEdit(let local, let previous)? where requireIdentity:
+      return .uploadEdit(local: local, previous: previous)
+    case .saveServerCopy(let copy)? where requireIdentity: return .saveServerCopy(copy)
     default: throw Failure.manual
     }
   }
@@ -438,7 +725,7 @@ public final class FolderSyncPreview: Identifiable {
   ) throws -> Copy {
     try beginConsumption(pairID: pairID, revision: revision, now: now)
     guard
-      rows.contains(where: { $0.name.utf8.elementsEqual(row.name.utf8) && $0.value == row.value })
+      rows.contains(where: { Self.sameObservation($0, row) })
     else { throw Failure.stale }
     guard let copy = Self.copy(for: row) else { throw Failure.manual }
     selection = row
@@ -466,12 +753,10 @@ public final class FolderSyncPreview: Identifiable {
     _ row: Row, against fresh: FolderSyncPreview, now: ContinuousClock.Instant = .now
   ) throws {
     defer { selection = nil }
-    guard let selection, selection.name.utf8.elementsEqual(row.name.utf8),
-      selection.value == row.value, now < expires, self !== fresh,
-      fresh.pairID == pairID, fresh.revision == revision, fresh.path == path,
-      fresh.rows.contains(where: {
-        $0.name.utf8.elementsEqual(row.name.utf8) && $0.value == row.value
-      })
+    guard let selection, Self.sameObservation(selection, row), now < expires, self !== fresh,
+      !fresh.consumed, now < fresh.expires, fresh.pairID == pairID,
+      fresh.revision == revision, fresh.path == path,
+      fresh.rows.contains(where: { Self.sameObservation($0, row) })
     else { throw Failure.stale }
   }
 }

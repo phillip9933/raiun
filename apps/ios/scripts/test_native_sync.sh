@@ -62,6 +62,9 @@ xcrun simctl keychain "$simulator" add-root-cert "$scratch/keys/trusted.cer"
     -only-testing:RaiunCoreTests/FolderSyncTransportTests \
     -only-testing:RaiunCoreTests/FolderSyncRemoteTests \
     -only-testing:RaiunCoreTests/FolderSyncPairTests \
-    -only-testing:RaiunCoreTests/FolderSyncAutomaticPlanTests
+    -only-testing:RaiunCoreTests/FolderSyncAutomaticPlanTests \
+    -only-testing:RaiunCoreTests/OfflineCatalogTests \
+    -only-testing:RaiunCoreTests/NewTextDraftOriginTests \
+    -only-testing:RaiunCoreTests/NewTextDraftStoreTests
 ) 2>&1 | tee "$EVIDENCE_DIR/xcodebuild.log"
 python3 scripts/native_sync_fixture.py "$scratch" | tee "$EVIDENCE_DIR/verification.log"

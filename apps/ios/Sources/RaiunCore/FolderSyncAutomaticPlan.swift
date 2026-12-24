@@ -33,9 +33,9 @@ public struct FolderSyncAutomaticPlan: Sendable {
 
   private static let maximumBatchBytes: Int64 = 128 * 1_024 * 1_024
 
-  public init(rows: [FolderSyncPreview.Row], downloadsOnly: Bool = false) throws {
+  public init(rows: [FolderSyncPreview.Row]) throws {
     try self.init(
-      folders: [(.init(), rows)], downloadsOnly: downloadsOnly, pair: nil, previous: nil, now: .now)
+      folders: [(.init(), rows)], pair: nil, previous: nil, now: .now)
   }
 
   /// Current deployments support conditional edits to a verified version.
@@ -45,7 +45,7 @@ public struct FolderSyncAutomaticPlan: Sendable {
     now: ContinuousClock.Instant = .now
   ) throws {
     try self.init(
-      folders: [(.init(), rows)], downloadsOnly: true, pair: pair, previous: previous, now: now)
+      folders: [(.init(), rows)], pair: pair, previous: previous, now: now)
   }
 
   @MainActor
@@ -57,12 +57,12 @@ public struct FolderSyncAutomaticPlan: Sendable {
       tree.allSatisfy({ $0.pairID == pair.id && $0.revision == root.revision && .now < $0.expires })
     else { throw FolderSyncPreview.Failure.stale }
     try self.init(
-      folders: tree.map { ($0.path, $0.rows) }, downloadsOnly: true, pair: pair, previous: previous,
+      folders: tree.map { ($0.path, $0.rows) }, pair: pair, previous: previous,
       now: now)
   }
 
   private init(
-    folders: [Folder], downloadsOnly: Bool, pair: FolderSyncPair?,
+    folders: [Folder], pair: FolderSyncPair?,
     previous: EditSamples?, now: ContinuousClock.Instant
   ) throws {
     if let pair {
@@ -111,11 +111,15 @@ public struct FolderSyncAutomaticPlan: Sendable {
           }
           missing.append(.init(path: folder.path, row: row))
           continue
-        case .suggestUpload(let source, nil):
-          size = downloadsOnly || row.match != nil ? nil : source.size
+        case .suggestUpload:
+          // A missing cloud name is a manual decision even for an empty file.
+          // Only a verified, consented edit below can upload automatically.
+          needsReview = true
+          continue
         case .offerLocalEdit(let local, let baseline):
           guard let pair, let consent, let identity = local.providerIdentity, !identity.isEmpty,
-            let length = local.size, length > 0, local != baseline.local,
+            let length = local.size, length > 0, let previousSize = baseline.remote.size,
+            local != baseline.local,
             row.match == nil
           else {
             needsReview = true
@@ -133,7 +137,8 @@ public struct FolderSyncAutomaticPlan: Sendable {
             waiting = true
             continue
           }
-          size = length
+          // Verification downloads the old version even when the edit is tiny.
+          size = max(length, previousSize)
         case .offerServerCopy(let copy):
           guard let baseline = originals[Data(row.name.utf8)],
             copy.previousDownload == nil, copy.local == baseline.local,
@@ -195,7 +200,7 @@ public struct FolderSyncAutomaticPlan: Sendable {
     let fields = [
       pairID.uuidString, consent.uuidString, name, local.sha256, String(length),
       baseline.local.sha256,
-      baseline.remote.resourceID, baseline.remote.etag,
+      baseline.remote.resourceID, baseline.remote.etag, String(baseline.remote.size ?? -1),
     ]
     for field in fields {
       hash.update(data: Data(field.utf8))
@@ -236,7 +241,10 @@ public struct FolderSyncAutomaticPlan: Sendable {
         first.local.size == current.local.size,
         first.local.providerIdentity == current.local.providerIdentity
       else { throw FolderSyncPreview.Failure.stale }
-    case (.offerLocalEdit(let first, _), .offerLocalEdit(let current, _)):
+    case (.offerLocalEdit(let first, let original), .offerLocalEdit(let current, let latest)):
+      guard original.remote.size == latest.remote.size else {
+        throw FolderSyncPreview.Failure.stale
+      }
       guard pair.syncsEdits, first.size == current.size, first.providerIdentity != nil,
         first.providerIdentity == current.providerIdentity
       else { throw FolderSyncPreview.Failure.stale }

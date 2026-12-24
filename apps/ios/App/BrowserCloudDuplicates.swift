@@ -5,83 +5,115 @@ import SwiftUI
 struct BrowserCloudDuplicates: View {
   @EnvironmentObject private var store: AppStore
   let items: [CloudItem]
+  let showHidden: Bool
+  let includesFile: @Sendable (CloudItem) -> Bool
   let scene: AppLockSceneState.ID?
   let isCurrent: @MainActor @Sendable () -> Bool
-  let close: @MainActor () -> Void
   @State private var report: CloudDuplicateReport?
-  @State private var failed = false
+  @Binding var includeSubfolders: Bool
+  @State private var resultFolder: URL?
+  @State private var request: UUID?
+  @State private var failure: LocalizedStringKey?
 
   var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        Text("Find cloud duplicates").font(.headline).accessibilityAddTraits(.isHeader)
-        Spacer()
-        Button(action: close) {
-          if report == nil && !failed { Text("Cancel") } else { Text("Done") }
-        }
-        .frame(minWidth: 44, minHeight: 44)
-        .accessibilityIdentifier("files.cloud-duplicates.done")
-      }
-      .padding(.horizontal)
-      List {
-        Text(
-          "Raiun compares server checksums for files shown in this folder. Review matches before removing any copies."
-        )
-        .fixedSize(horizontal: false, vertical: true)
+    List {
+      Text(
+        "Raiun compares server checksums. Review matches before removing any copies."
+      )
+      .fixedSize(horizontal: false, vertical: true)
+      .raiunSettingsRowSurface()
+      Toggle("Include subfolders", isOn: $includeSubfolders)
+        .disabled(request != nil)
+        .accessibilityIdentifier("files.cloud-duplicates.subfolders")
         .raiunSettingsRowSurface()
-        if let report, isCurrent() {
-          if report.skipped > 0 {
-            Text("Some files could not be checked. Results may be incomplete.")
+      Button("Find duplicates", systemImage: "square.on.square") {
+        reset()
+        request = UUID()
+      }
+      .disabled(request != nil || !isCurrent())
+      .accessibilityIdentifier("files.cloud-duplicates.start")
+      .raiunSettingsRowSurface()
+      if let report, isCurrent() {
+        if report.skipped > 0 {
+          Text("Some files could not be checked. Results may be incomplete.")
+            .fixedSize(horizontal: false, vertical: true)
+            .raiunSettingsRowSurface()
+        } else if report.matches.isEmpty {
+          Text("No matches found").raiunSettingsRowSurface()
+        }
+        ForEach(report.matches.indices, id: \.self) { index in
+          let match = report.matches[index]
+          let group = match.files
+          Section {
+            ForEach(group.indices, id: \.self) { offset in
+              let file = group[offset]
+              VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: file.name)
+                if let resultFolder, includeSubfolders {
+                  Text(
+                    verbatim: FileCheckLocation.label(
+                      file, below: resultFolder, named: store.breadcrumbs.last?.name)
+                  )
+                  .font(.caption).foregroundStyle(.secondary)
+                }
+              }
               .fixedSize(horizontal: false, vertical: true)
               .raiunSettingsRowSurface()
-          }
-          if report.matches.isEmpty {
-            Text("No matches found").raiunSettingsRowSurface()
-          }
-          ForEach(report.matches.indices, id: \.self) { index in
-            let match = report.matches[index]
-            let group = match.files
-            Section {
-              ForEach(group.indices, id: \.self) { offset in
-                let file = group[offset]
-                Text(verbatim: file.name)
-                  .fixedSize(horizontal: false, vertical: true)
-                  .raiunSettingsRowSurface()
-              }
-            } header: {
-              if let size = group.first?.size {
-                Text(
-                  verbatim:
-                    "\(group.count) × \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) · \(match.algorithm)"
-                )
-              }
+            }
+          } header: {
+            if let size = group.first?.size {
+              Text(
+                verbatim:
+                  "\(group.count) × \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) · \(match.algorithm)"
+              )
             }
           }
-        } else if failed {
-          Text("Could not check these files. Reopen the folder and try again.")
-            .raiunSettingsRowSurface()
-        } else {
-          ProgressView("Checking files…").raiunSettingsRowSurface()
         }
+      } else if let failure {
+        Text(failure).raiunSettingsRowSurface()
+      } else if request != nil {
+        HStack {
+          ProgressView("Checking files…")
+          Spacer()
+          Button("Cancel") { reset() }.frame(minHeight: 44)
+        }
+        .raiunSettingsRowSurface()
       }
-      .scrollContentBackground(.hidden)
-      .accessibilityIdentifier("files.cloud-duplicates.page")
     }
-    .background { RaiunMenuBackground() }
+    .scrollContentBackground(.hidden)
+    .accessibilityIdentifier("files.cloud-duplicates.page")
     .privacySensitive()
-    .task {
+    .task(id: request) {
+      guard let id = request else { return }
+      defer { if request == id { request = nil } }
       do {
-        let result = try await compare()
-        guard !Task.isCancelled, isCurrent() else { return }
+        let (result, folder) = try await compare(recursive: includeSubfolders)
+        guard !Task.isCancelled, request == id, isCurrent() else { return }
+        resultFolder = folder
         report = result
       } catch {
-        if !Task.isCancelled, isCurrent() { failed = true }
+        if !Task.isCancelled, request == id, isCurrent() {
+          failure =
+            (error as? OrdinaryPlacementError) == .treeLimit
+            ? "This folder is too large or deep to check safely. Choose a smaller folder."
+            : "Could not check these files. Reopen the folder and try again."
+        }
       }
     }
-    .onDisappear { report = nil }
+    .onChange(of: includeSubfolders) { reset() }
+    .onChange(of: showHidden) { reset() }
+    .onChange(of: items) { reset() }
+    .onDisappear { reset() }
   }
 
-  private func compare() async throws -> CloudDuplicateReport {
+  private func reset() {
+    request = nil
+    resultFolder = nil
+    report = nil
+    failure = nil
+  }
+
+  private func compare(recursive: Bool) async throws -> (CloudDuplicateReport, URL) {
     guard isCurrent(), !store.isUITest, let scene,
       let revision = store.appLock.ownerSceneRevision(scene),
       let session = store.searchContext(), let space = store.selectedSpace,
@@ -104,18 +136,28 @@ struct BrowserCloudDuplicates: View {
     let client = store.makeClient(session.account)
     let credential = try await store.credential(session.account)
     try check()
+    let showHidden = showHidden
+    let includesFile = includesFile
     let result = try await store.network {
-      try await client.compareCloudFiles(
+      if recursive {
+        return try await client.compareCloudFilesInTree(
+          folder: folder, folderID: folderID, in: space, credential: credential,
+          showHidden: showHidden, includesFile: includesFile, requireCurrent: { try await check() })
+      }
+      return try await client.compareCloudFiles(
         files, folder: folder, folderID: folderID, in: space, credential: credential,
         requireCurrent: { try await check() })
     }
     try check()
     let current = Dictionary(grouping: store.items, by: { Data($0.id.utf8) })
-    for file in result.groups.joined() {
+    for file in result.groups.joined()
+    where !recursive || file.url.pathComponents.count == folder.pathComponents.count + 1 {
       guard let entries = current[Data(file.id.utf8)], entries.count == 1,
-        FileVersionsContext.sameCapturedItem(entries[0], file)
+        recursive
+          ? FileVersionsContext.sameSource(entries[0], file)
+          : FileVersionsContext.sameCapturedItem(entries[0], file)
       else { throw CancellationError() }
     }
-    return result
+    return (result, folder)
   }
 }

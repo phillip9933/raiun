@@ -13,7 +13,7 @@ enum ScanFormat: String, CaseIterable, Hashable, Sendable {
 
 /// Bytes only. This value is not an account, destination or upload admission.
 struct EncodedScan: Sendable {
-  let data: Data
+  private(set) var data: Data
   let format: ScanFormat
   let pageCount: Int
 
@@ -21,6 +21,12 @@ struct EncodedScan: Sendable {
     self.data = data
     self.format = format
     self.pageCount = pageCount
+  }
+
+  mutating func takeData() -> Data {
+    let result = data
+    data = Data()
+    return result
   }
 }
 

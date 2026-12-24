@@ -68,6 +68,11 @@ struct VaultContentBytes: ~Copyable {
     }
   }
 
+  func editorBytes() throws -> Data {
+    _ = try plainText()
+    return Data(bytes)
+  }
+
   func plainText() throws -> String {
     guard bytes.allSatisfy({ $0 >= 32 || $0 == 9 || $0 == 10 || $0 == 13 }),
       let text = String(bytes: bytes, encoding: .utf8)
@@ -81,6 +86,7 @@ struct VaultContentBytes: ~Copyable {
 /// One owner serves one admitted epoch. The app still owns server, vault-root
 /// and scene admission. It must revoke that admission before awaiting seal.
 actor VaultCodecOwner {
+  static let maximumMediaBytes = 32 * 1_024 * 1_024
   nonisolated static let biometricWrappingKeyBytes = 32
   nonisolated static let biometricEnvelopeLimit = 4_487
   private let scope: VaultCodecScope
@@ -88,6 +94,28 @@ actor VaultCodecOwner {
   private var sealed = false
 
   init(scope: VaultCodecScope) { self.scope = scope }
+
+  func makeIntegrityProof(password: consuming [UInt8], scope: VaultCodecScope) throws -> Data {
+    var bytes = password
+    defer { Self.wipe(&bytes) }
+    try require(scope)
+    guard handle == nil, (1...4_096).contains(bytes.count) else {
+      throw VaultCodecError.invalidInput
+    }
+    var proof = [UInt8](repeating: 0, count: 256)
+    var written: UInt32 = 0
+    let status = bytes.withUnsafeMutableBufferPointer { password in
+      proof.withUnsafeMutableBufferPointer { output in
+        raiun_vault_make_integrity_proof(
+          password.baseAddress, UInt32(password.count), output.baseAddress,
+          UInt32(output.count), &written)
+      }
+    }
+    try checkStatus(status)
+    try require(scope)
+    guard (1...proof.count).contains(Int(written)) else { throw VaultCodecError.internalFailure }
+    return Data(proof.prefix(Int(written)))
+  }
 
   func unlock(password: consuming [UInt8], proof: Data, scope: VaultCodecScope) throws {
     var bytes = password
@@ -197,24 +225,166 @@ actor VaultCodecOwner {
     return validName
   }
 
+  func encodeName(_ name: String, scope: VaultCodecScope) throws -> String {
+    try require(scope)
+    guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
+    guard (1...255).contains(name.utf8.count) else { throw VaultCodecError.invalidName }
+    let input = Array(name.utf8)
+    var output = [UInt8](repeating: 0, count: 3_277)
+    var written: UInt32 = 0
+    let status = input.withUnsafeBufferPointer { input in
+      output.withUnsafeMutableBufferPointer { output in
+        raiun_vault_encode_name(
+          pointer, input.baseAddress, UInt32(input.count), output.baseAddress, UInt32(output.count),
+          &written)
+      }
+    }
+    try checkStatus(status)
+    try require(scope)
+    guard written > 0, Int(written) <= output.count,
+      let encoded = String(validating: output.prefix(Int(written)), as: UTF8.self)
+    else { throw VaultCodecError.internalFailure }
+    return encoded
+  }
+
+  /// Consumes the caller's temporary plaintext. The destination must be a new
+  /// file in a private, caller-admitted staging directory. No overwrite occurs.
+  func encryptContent(
+    _ plaintext: inout Data, to destination: URL, scope: VaultCodecScope
+  ) throws -> Int64 {
+    try encryptMemory(&plaintext, to: destination, scope: scope, usesMediaLimit: false)
+  }
+
+  func encryptOnlineText(
+    _ plaintext: inout Data, to destination: URL, scope: VaultCodecScope
+  ) throws -> Int64 {
+    try encryptMemory(&plaintext, to: destination, scope: scope, usesMediaLimit: true)
+  }
+
+  func encryptScan(
+    _ plaintext: inout Data, to destination: URL, scope: VaultCodecScope
+  ) throws -> Int64 {
+    try encryptMemory(&plaintext, to: destination, scope: scope, usesMediaLimit: true)
+  }
+
+  private func encryptMemory(
+    _ plaintext: inout Data, to destination: URL, scope: VaultCodecScope, usesMediaLimit: Bool
+  ) throws -> Int64 {
+    defer {
+      plaintext.withUnsafeMutableBytes { (buffer: UnsafeMutableRawBufferPointer) in
+        if let start = buffer.baseAddress { _ = memset_s(start, buffer.count, 0, buffer.count) }
+      }
+      plaintext.removeAll(keepingCapacity: false)
+    }
+    try require(scope)
+    guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
+    let limit = usesMediaLimit ? Self.maximumMediaBytes : 262_144
+    guard (1...limit).contains(plaintext.count), destination.isFileURL else {
+      throw VaultCodecError.invalidInput
+    }
+    let path = Array(destination.path.utf8)
+    guard (1...4_096).contains(path.count), path.first == 47, !path.contains(0) else {
+      throw VaultCodecError.invalidInput
+    }
+    var written: UInt64 = 0
+    let status = plaintext.withUnsafeMutableBytes { (input: UnsafeMutableRawBufferPointer) in
+      path.withUnsafeBufferPointer { path in
+        let encrypt = usesMediaLimit ? raiun_vault_encrypt_scan : raiun_vault_encrypt_content
+        return encrypt(
+          pointer, input.bindMemory(to: UInt8.self).baseAddress, UInt32(input.count),
+          path.baseAddress, UInt32(path.count), &written)
+      }
+    }
+    try checkStatus(status)
+    // This file was created exclusively by this call. Do not publish it after cancellation.
+    do { try require(scope) } catch {
+      try? FileManager.default.removeItem(at: destination)
+      throw error
+    }
+    guard written <= UInt64(Int64.max) else { throw VaultCodecError.internalFailure }
+    return Int64(written)
+  }
+
+  /// Borrow a stable, open regular file at offset zero. Its position and
+  /// ownership remain with the caller. The destination must be a new file in
+  /// an admitted private staging directory.
+  func encryptFile(
+    _ descriptor: Int32, expectedLength: Int64, to destination: URL, scope: VaultCodecScope
+  ) throws -> Int64 {
+    try require(scope)
+    guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
+    guard descriptor >= 0, expectedLength >= 0, destination.isFileURL
+    else { throw VaultCodecError.invalidInput }
+    let path = Array(destination.path.utf8)
+    guard (1...4_096).contains(path.count), path.first == 47, !path.contains(0) else {
+      throw VaultCodecError.invalidInput
+    }
+    var written: UInt64 = 0
+    let status = path.withUnsafeBufferPointer { path in
+      raiun_vault_encrypt_file(
+        pointer, descriptor, UInt64(expectedLength), path.baseAddress, UInt32(path.count),
+        { Task<Never, Never>.isCancelled ? 1 : 0 }, &written)
+    }
+    if status != 0 { try Task.checkCancellation() }
+    try checkStatus(status)
+    do { try require(scope) } catch {
+      try? FileManager.default.removeItem(at: destination)
+      throw error
+    }
+    guard written <= UInt64(Int64.max) else { throw VaultCodecError.internalFailure }
+    return Int64(written)
+  }
+
+  /// The caller holds both descriptors exclusively and keeps the unlinked
+  /// output private until it rechecks the current account, scene and vault.
+  func decryptFile(
+    _ ciphertext: Int32, expectedLength: Int64, to privateOutput: Int32, scope: VaultCodecScope
+  ) throws -> Int64 {
+    try require(scope)
+    guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
+    guard ciphertext >= 0, privateOutput >= 0, ciphertext != privateOutput,
+      expectedLength > 0
+    else { throw VaultCodecError.invalidInput }
+    var written: UInt64 = 0
+    let status = raiun_vault_decrypt_file(
+      pointer, ciphertext, UInt64(expectedLength), privateOutput,
+      { Task<Never, Never>.isCancelled ? 1 : 0 }, &written)
+    if status != 0 { try Task.checkCancellation() }
+    try checkStatus(status)
+    do {
+      try require(scope)
+      guard written == UInt64(expectedLength) else { throw VaultCodecError.internalFailure }
+    } catch {
+      guard Darwin.ftruncate(privateOutput, 0) == 0 else {
+        throw VaultCodecError.internalFailure
+      }
+      throw error
+    }
+    return expectedLength
+  }
+
   /// Decode the complete object using a trusted length from the admitted metadata.
   /// The consumer runs synchronously on this actor after authentication and cancellation checks.
   /// Keep it short. The app must separately recheck account and scene admission before publication.
   func withDecodedContent<Output: Sendable>(
     _ ciphertext: Data, expectedPlaintextLength: Int, scope: VaultCodecScope,
-    consume: @Sendable (borrowing VaultContentBytes) throws -> Output
+    media: Bool = false, consume: @Sendable (borrowing VaultContentBytes) throws -> Output
   ) throws -> Output {
     try require(scope)
     guard let pointer = handle?.pointer else { throw VaultCodecError.unavailable }
-    guard (1...131_072).contains(expectedPlaintextLength), (1...131_136).contains(ciphertext.count)
+    let limit = media ? Self.maximumMediaBytes : 262_144
+    let framedLimit = 32 + limit + 16 * (limit / 65_536)
+    guard (1...limit).contains(expectedPlaintextLength),
+      (1...framedLimit).contains(ciphertext.count)
     else { throw VaultCodecError.invalidInput }
+    let decode = media ? raiun_vault_decode_media : raiun_vault_decode_content
 
     var result = [UInt8](repeating: 0, count: expectedPlaintextLength)
     defer { Self.wipe(&result) }
     var written: UInt32 = 0
     let status = ciphertext.withUnsafeBytes { (input: UnsafeRawBufferPointer) in
       result.withUnsafeMutableBufferPointer { output in
-        raiun_vault_decode_content(
+        decode(
           pointer, input.bindMemory(to: UInt8.self).baseAddress, UInt32(input.count),
           UInt32(expectedPlaintextLength), output.baseAddress, UInt32(output.count), &written)
       }

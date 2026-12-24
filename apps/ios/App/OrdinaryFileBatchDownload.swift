@@ -9,6 +9,7 @@ struct OrdinaryFileBatchDownloadScope: Sendable {
   let scene: AppLockSceneState.ID
   let sceneRevision: UUID
   let admission: AppLockController.Admission
+  private let connectionRevision: UUID
   @MainActor private final class Usage {
     var consumed = false
   }
@@ -25,6 +26,7 @@ struct OrdinaryFileBatchDownloadScope: Sendable {
     }
     self.scene = scene
     sceneRevision = revision
+    connectionRevision = store.browsingConnectionRevision
     admission = try store.appLock.captureAdmission()
     usage = Usage()
     try requireCurrent(in: store)
@@ -41,11 +43,12 @@ struct OrdinaryFileBatchDownloadScope: Sendable {
   }
 
   @MainActor
-  func requireCurrent(in store: AppStore) throws {
+  func requireCurrent(in store: AppStore, target: FileActionsTarget? = nil) throws {
     try Task.checkCancellation()
     try store.appLock.require(admission)
     guard !store.isUITest, store.appLock.ownerSceneRevision(scene) == sceneRevision,
-      targets.allSatisfy({ $0.isCurrent(in: store) }),
+      store.browsingConnectionRevision == connectionRevision,
+      target?.isCurrent(in: store) ?? targets.allSatisfy({ $0.isCurrent(in: store) }),
       let accountID = targets.first?.session.account.id, store.library.isAccountAdmitted(accountID)
     else { throw CancellationError() }
   }
@@ -243,7 +246,7 @@ extension AppStore {
           target.item, in: target.space, account: target.session.account
         ) { [weak self] in
           guard let self else { throw CancellationError() }
-          try scope.requireCurrent(in: self)
+          try scope.requireCurrent(in: self, target: target)
         }
       })
   }
@@ -254,7 +257,9 @@ extension AppStore {
     requireCurrent: @escaping @MainActor @Sendable () throws -> Void
   ) async throws -> OrdinaryFileBatchDownload.Transfer? {
     try requireCurrent()
-    let client = makeClient(account)
+    let admission = try appLock.captureAdmission()
+    let transport = browsingTransport(account, admission: admission, requireCurrent: requireCurrent)
+    let client = OpenCloudClient(account: makeClient(account).account, transport: transport)
     let authorization = try await credential(account)
     try requireCurrent()
     let request = try await network {
@@ -267,6 +272,7 @@ extension AppStore {
     guard
       let id = library.download(
         item: item, space: space, account: account, request: request,
+        using: transport.downloader(for: item.url, in: space.davRoot),
         requireCurrent: requireCurrent, replacing: expectedPrevious,
         onSettled: { receipt.settle($0) })
     else { return nil }

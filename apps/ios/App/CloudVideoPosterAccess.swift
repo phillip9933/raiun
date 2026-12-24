@@ -21,6 +21,15 @@ extension AppStore {
       }
       try Task.checkCancellation()
     }
+    return try await loadCloudVideoPoster(for: target, requireCurrent: requireCurrent)
+  }
+
+  /// Files checks its live directory. Gallery checks its own reauthorized page and scene.
+  func loadCloudVideoPoster(
+    for target: FileActionsTarget, requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> CGImage? {
+    guard !isUITest, CloudVideoPosterRangeSource.supports(target.item) else { return nil }
+    try await requireCurrent()
     let saved = target.session.account
     let account = makeClient(saved).account
     let credential = try await credential(saved)

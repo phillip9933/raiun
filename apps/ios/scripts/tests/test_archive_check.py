@@ -29,7 +29,9 @@ class ArchiveCheckTests(unittest.TestCase):
         self.camera_purpose = "Use the camera to scan documents for upload."
         self.photos_purpose = "Review photos you choose to back up."
         self.app_permissions = {"NSCameraUsageDescription": self.camera_purpose,
-                                "NSPhotoLibraryUsageDescription": self.photos_purpose}
+                                "NSPhotoLibraryUsageDescription": self.photos_purpose,
+                                "NSLocationWhenInUseUsageDescription": "Check Wi-Fi name.",
+                                "NSLocalNetworkUsageDescription": "Test the local server."}
         self.plist(self.source / "Config/Info.plist", self.callback | self.app_permissions)
         privacy = {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": []}
         self.plist(self.source / "App/PrivacyInfo.xcprivacy", privacy)
@@ -124,6 +126,20 @@ class ArchiveCheckTests(unittest.TestCase):
                         info["NSCameraUsageDescription"] = value
                     self.plist(bundle / "Info.plist", info)
                     with self.assertRaisesRegex(ValueError, "camera usage description differs"):
+                        self.inspect()
+                    self.plist(bundle / "Info.plist", self.info)
+
+    def test_wifi_setup_requires_matching_purposes_and_no_background_location(self):
+        for bundle in [self.app, self.reference]:
+            for key, message in [
+                ("NSLocationWhenInUseUsageDescription", "Wi-Fi name usage description differs"),
+                ("NSLocalNetworkUsageDescription", "local network usage description differs"),
+                ("NSLocationAlwaysAndWhenInUseUsageDescription", "background location"),
+                ("NSLocationAlwaysUsageDescription", "background location"),
+            ]:
+                with self.subTest(bundle=bundle, key=key):
+                    self.plist(bundle / "Info.plist", self.info | {key: "Unexpected"})
+                    with self.assertRaisesRegex(ValueError, message):
                         self.inspect()
                     self.plist(bundle / "Info.plist", self.info)
 

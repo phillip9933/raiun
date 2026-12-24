@@ -22,7 +22,7 @@ extension AppStore {
             && !self.recoveryRequired && !self.recoveryInProgress
             && self.accounts.contains(session.account)
         },
-        services: { try self.onlinePreviewServices(account: session.account) },
+        services: { try self.onlinePreviewServices(target: target) },
         onPresented: { self.recordPreview($0) })
     } catch is CancellationError {
     } catch {
@@ -42,18 +42,22 @@ extension AppStore {
         target.session.account.server.absoluteString.utf8) == true
   }
 
-  private func onlinePreviewServices(account: SavedAccount) throws -> OnlinePreviewServices {
+  private func onlinePreviewServices(target: OnlinePreviewTarget) throws -> OnlinePreviewServices {
     guard !isUITest else { throw OnlinePreviewError.sampleAccount }
     #if DEBUG
       // DEV-LIMIT(IOS-013): No Release service override or sample-account bypass.
       if let services = onlinePreview.testServices { return services }
     #endif
-    let client = makeClient(account)
+    let account = target.session.account
+    let admission = try appLock.captureAdmission()
+    let transport = browsingTransport(account, admission: admission)
+    let client = OpenCloudClient(account: makeClient(account).account, transport: transport)
     return OnlinePreviewServices(
       files: try PreviewFiles(root: FileLibraryDisk.root()),
       authorization: { try await self.credential(account) },
       checkedRequest: { try await client.checkedDownloadRequest(for: $0, in: $1, credential: $2) },
-      downloader: FileDownloader(), presenter: localPreview)
+      downloader: transport.downloader(for: target.item.url, in: target.space.davRoot),
+      presenter: localPreview)
   }
 
   private static func previewSameURL(_ left: URL?, _ right: URL?) -> Bool {

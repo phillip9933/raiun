@@ -1,6 +1,88 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun uses the Wi-Fi network name to select the local address you set up for your server."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun verwendet den WLAN-Namen, um die lokale Adresse auszuwählen, die du für deinen Server eingerichtet hast."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun usa el nombre de la red Wi-Fi para seleccionar la dirección local que configuraste para el servidor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun utilise le nom du réseau Wi-Fi pour choisir l’adresse locale que vous avez configurée pour votre serveur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiunは、サーバーに設定したローカルアドレスを選ぶためにWi-Fiネットワーク名を使用します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun utiliza o nome da rede Wi-Fi para selecionar o endereço local que configurou para o seu servidor."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun connects to the local address you choose for your server over Wi-Fi."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun verbindet sich über WLAN mit der lokalen Adresse, die du für deinen Server auswählst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun se conecta por Wi-Fi a la dirección local que elijas para el servidor."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun se connecte par Wi-Fi à l’adresse locale que vous choisissez pour votre serveur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiunは、サーバーに指定したローカルアドレスにWi-Fi経由で接続します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun liga-se por Wi-Fi ao endereço local que escolher para o seu servidor."
+          }
+        }
+      }
+    },
     "NSCameraUsageDescription": {
       "extractionState": "manual",
       "localizations": {
@@ -48,37 +130,37 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raiun liest Informationen zu Fotos und Videos, wenn du eine Fotosicherung prüfst."
+            "value": "Raiun liest Fotos und Videos, um Sicherungen zu prüfen. Wenn du eine Sicherung startest oder automatische Uploads aktivierst, lädt Raiun die Dateien auf deinen Server hoch."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raiun reads information about photos and videos when you review a photo backup."
+            "value": "Raiun reads photos and videos to review backups and upload them to your server when you start a backup or enable automatic uploads."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raiun lee información sobre tus fotos y vídeos cuando revisas una copia de seguridad de fotos."
+            "value": "Raiun accede a tus fotos y vídeos para revisar las copias de seguridad y subirlos a tu servidor cuando inicias una copia o activas las subidas automáticas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raiun lit les informations de vos photos et vidéos lorsque vous vérifiez une sauvegarde de photos."
+            "value": "Raiun accède à vos photos et vidéos pour vérifier les sauvegardes et les envoyer à votre serveur lorsque vous lancez une sauvegarde ou activez les envois automatiques."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raiunは、写真のバックアップを確認するときに、写真やビデオの情報を読み取ります。"
+            "value": "Raiun はバックアップ内容の確認のために写真やビデオを読み取ります。バックアップを開始するか自動アップロードを有効にすると、選択したサーバーにアップロードします。"
           }
         },
         "pt-PT": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Raiun lê informações sobre as suas fotografias e vídeos quando revê uma cópia de segurança de fotografias."
+            "value": "O Raiun acede às fotografias e aos vídeos para rever as cópias de segurança e enviá-los para o seu servidor quando inicia uma cópia ou ativa os envios automáticos."
           }
         }
       }

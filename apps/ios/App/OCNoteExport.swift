@@ -145,6 +145,108 @@ enum OCNoteExport {
     }
     try check()
     let bytes = try content.validatedBytes(basename: basename)
+    return try publish(
+      .bytes(bytes), basename: basename, selection: selection,
+      provider: provider, check: check)
+  }
+
+  private enum Payload: Sendable {
+    case bytes(Data)
+    #if RAIUN_VAULT_LINKED
+      case authenticated(FileHandle, Int)
+    #endif
+
+    var count: Int {
+      switch self {
+      case .bytes(let data): data.count
+      #if RAIUN_VAULT_LINKED
+        case .authenticated(_, let size): size
+      #endif
+      }
+    }
+  }
+
+  /// One explicit native Files grant. Never reopen it as a bookmark or replace its inode.
+  struct OrdinaryDestination: Sendable {
+    let folder: URL
+    private let expected: Identity
+
+    static func supports(_ name: String) -> Bool {
+      (try? validateName(name, suffix: "")) != nil
+    }
+
+    init(folder: URL, provider: Provider = .system) throws {
+      let path = try folderPath(folder)
+      guard provider.startAccess(folder) else { throw OCNoteExportError.permissionDenied }
+      defer { provider.stopAccess(folder) }
+      expected = try folderIdentity(at: path)
+      self.folder = folder
+    }
+
+    func save(
+      _ bytes: Data, name: String, provider: Provider = .system,
+      requireCurrent: @escaping @Sendable () throws -> Void
+    ) throws {
+      try requireCurrent()
+      try validateName(name, suffix: "")
+      guard bytes.count <= OrdinaryFileCopyReader.maximumBytes
+      else { throw OCNoteExportError.stageUnavailable }
+      _ = try publish(
+        .bytes(bytes), basename: name, selection: [folder], provider: provider, original: expected,
+        check: {
+          try Task.checkCancellation()
+          try requireCurrent()
+        })
+    }
+  }
+
+  #if RAIUN_VAULT_LINKED
+    /// Capture the selected provider directory before the vault read. Reject
+    /// a different coordinated directory when publication eventually starts.
+    struct VaultDestination: Sendable {
+      static func supports(_ name: String) -> Bool {
+        (try? validateName(name, suffix: "")) != nil
+      }
+
+      fileprivate let folder: URL
+      fileprivate let expected: Identity
+      fileprivate let name: String
+
+      init(folder: URL, name: String, provider: Provider = .system) throws {
+        try validateName(name, suffix: "")
+        let path = try folderPath(folder)
+        guard provider.startAccess(folder) else { throw OCNoteExportError.permissionDenied }
+        defer { provider.stopAccess(folder) }
+        expected = try folderIdentity(at: path)
+        self.folder = folder
+        self.name = name
+      }
+
+      /// Only called after the complete object has authenticated. Use positional
+      /// reads from the unlinked device file, never an external plaintext URL.
+      func save(
+        _ reader: FileHandle, length: Int64, provider: Provider = .system,
+        check: @escaping @Sendable () throws -> Void
+      ) throws {
+        try check()
+        var info = stat()
+        guard (1...EncryptedCameraSelection.maximumBytes).contains(length),
+          Darwin.fstat(reader.fileDescriptor, &info) == 0,
+          info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 0,
+          info.st_uid == geteuid(), info.st_mode & 0o777 == 0o600, info.st_size == length
+        else { throw OCNoteExportError.stageUnavailable }
+        _ = try publish(
+          .authenticated(reader, Int(length)), basename: name, selection: [folder],
+          provider: provider, original: expected, check: check)
+      }
+    }
+  #endif
+
+  private static func publish(
+    _ bytes: Payload, basename: String, selection: [URL], provider: Provider,
+    original: Identity? = nil,
+    check: @escaping @Sendable () throws -> Void
+  ) throws -> String {
     guard selection.count == 1, let selected = selection.first else {
       throw OCNoteExportError.invalidFolder
     }
@@ -155,6 +257,7 @@ enum OCNoteExport {
 
     try check()
     let expected = try folderIdentity(at: selectedPath)
+    guard original == nil || original == expected else { throw OCNoteExportError.invalidFolder }
     let result = CoordinatedResult()
     let coordinated = provider.coordinate(selected) { accessor in
       result.value.withLock { output in
@@ -190,7 +293,7 @@ enum OCNoteExport {
     let value = Mutex<Result<Void, any Error>?>(nil)
   }
 
-  private struct Identity: Equatable {
+  fileprivate struct Identity: Equatable, Sendable {
     let device: dev_t
     let inode: ino_t
 
@@ -201,7 +304,7 @@ enum OCNoteExport {
   }
 
   private static func validateName(_ name: String, suffix: String) throws {
-    guard name.lowercased().hasSuffix(suffix),
+    guard suffix.isEmpty || name.lowercased().hasSuffix(suffix),
       name.utf8.count <= Int(NAME_MAX), !name.hasPrefix("."),
       name == name.trimmingCharacters(in: .whitespacesAndNewlines),
       !name.dropLast(suffix.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -247,7 +350,7 @@ enum OCNoteExport {
   }
 
   private static func writeCopy(
-    _ bytes: Data, basename: String, directoryPath: URL,
+    _ bytes: Payload, basename: String, directoryPath: URL,
     expected: Identity, check: () throws -> Void
   ) throws {
     let directory = directoryPath.withUnsafeFileSystemRepresentation { path in
@@ -279,7 +382,27 @@ enum OCNoteExport {
     let identity = Identity(created)
     var publishMayHaveOccurred = false
     do {
-      try write(bytes, to: stage, check: check)
+      switch bytes {
+      case .bytes(let data): try write(data, to: stage, check: check)
+      #if RAIUN_VAULT_LINKED
+        case .authenticated(let handle, let length):
+          var buffer = Data(count: 64 * 1_024)
+          defer { buffer.resetBytes(in: 0..<buffer.count) }
+          var offset = 0
+          while offset < length {
+            try check()
+            let count = buffer.withUnsafeMutableBytes { raw in
+              Darwin.pread(
+                handle.fileDescriptor, raw.baseAddress, min(raw.count, length - offset),
+                off_t(offset))
+            }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0 else { throw OCNoteExportError.stageUnavailable }
+            try write(buffer.prefix(count), to: stage, check: check)
+            offset += count
+          }
+      #endif
+      }
       guard Darwin.fsync(stage) == 0 else { throw OCNoteExportError.stageUnavailable }
       var staged = stat()
       guard Darwin.fstat(stage, &staged) == 0, Identity(staged) == identity,

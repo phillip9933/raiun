@@ -87,7 +87,7 @@ public struct TrashPurgeClient: Sendable {
     return matches.count == 1 && matches.contains { sameEntry($0, entry) }
   }
 
-  private static func target(_ id: String, endpoint: TrashEndpoint) throws -> URL {
+  static func target(_ id: String, endpoint: TrashEndpoint) throws -> URL {
     guard !id.isEmpty, id.utf8.count <= 4_096,
       !id.contains(where: { "*?[]".contains($0) })
     else { throw CloudError.invalidEndpoint }

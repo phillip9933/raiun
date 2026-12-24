@@ -50,6 +50,25 @@ final class EncryptedFileContentTests: XCTestCase {
     XCTAssertEqual(upperBound.file?.expectedPlaintextBytes, 262_144)
   }
 
+  func testLargerMediaNeedsStrongOnlineIdentityAndCannotBePinnedOrEdited() async throws {
+    let limit = 32 * 1_024 * 1_024
+    let maximum = try RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: Int64(limit))
+    let row = try await listFile(length: Int(maximum))
+    XCTAssertNil(row.file)
+    for name in ["scan.PDF", "scan.jpg", "scan.JPEG", "scan.png"] {
+      XCTAssertEqual(row.onlineMediaFile(named: name)?.expectedPlaintextBytes, limit)
+    }
+    for name in ["image.jpg.md", "file", "film.mp4"] {
+      XCTAssertNil(row.onlineMediaFile(named: name))
+    }
+    let weak = try await listFile(length: Int(maximum), etag: "W/\"v1\"")
+    let stale = try await listFile(length: Int(maximum), bindEpoch: false)
+    let larger = try await listFile(length: Int(maximum + 17))
+    for unavailable in [weak, stale, larger] {
+      XCTAssertNil(unavailable.onlineMediaFile(named: "scan.pdf"))
+    }
+  }
+
   func testMismatchedAccountVaultAndEpochCannotStartTransport() async throws {
     let file = try await listedFile()
     let current = EncryptedSpaceFixtures.locator()
@@ -181,11 +200,13 @@ final class EncryptedFileContentTests: XCTestCase {
     let account = EncryptedSpaceFixtures.account
     let (file, directory) = try await offlineIdentityInput(etag: #""v1""#)
     let original = try EncryptedOfflineFileIdentity(
-      file: file, in: directory, account: account, sessionEpoch: epoch)
+      file: file, in: directory, account: account, sessionEpoch: epoch
+    ).draftTarget
     let (changed, changedDirectory) = try await offlineIdentityInput(etag: #""v2""#)
     let newer = try EncryptedOfflineFileIdentity(
-      file: changed, in: changedDirectory, account: account, sessionEpoch: epoch)
-    XCTAssertEqual(original.draftCacheName, newer.draftCacheName)
+      file: changed, in: changedDirectory, account: account, sessionEpoch: epoch
+    ).draftTarget
+    XCTAssertEqual(original.cacheName, newer.cacheName)
     let content = EncryptedFileCiphertext(bytes: ciphertext, expectedPlaintextBytes: 1)
     let originDigest = Data(SHA256.hash(data: ciphertext))
     let key = SymmetricKey(data: Data(repeating: 0x3C, count: 32))

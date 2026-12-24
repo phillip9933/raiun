@@ -28,6 +28,35 @@ final class TrashMultistatusTests: XCTestCase {
     XCTAssertThrowsError(try TrashFixtures.parse([TrashFixtures.selfRow, TrashFixtures.selfRow]))
   }
 
+  func testRevaMissingVaultPropertyInTrashKeepsUnknownEvidence() throws {
+    let endpoint = try TrashEndpoint(account: TrashFixtures.account, space: TrashFixtures.space)
+    // The Spaces trash handler uses the requested namespace as a literal
+    // prefix for unsupported properties, with only d, s and oc declared.
+    let header = """
+      <?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" \
+      xmlns:s="http://sabredav.org/ns" xmlns:oc="http://owncloud.org/ns">
+      """
+    let missing = """
+      <d:propstat><d:prop><d:getcontenttype></d:getcontenttype>\
+      <ocrclone:integrity-id></ocrclone:integrity-id></d:prop>\
+      <d:status>HTTP/1.1 404 Not Found</d:status></d:propstat>
+      """
+    let row = TrashFixtures.row(path: "Documents/report.pdf").replacingOccurrences(
+      of: "</d:response>", with: missing + "</d:response>")
+    let original = header + row + "</d:multistatus>"
+    let result = try TrashMultistatus.parse(Data(original.utf8), endpoint: endpoint)
+    XCTAssertEqual(result.first?.encryption, .unknown)
+    XCTAssertEqual(result.first?.name, "report.pdf")
+    for invalid in [
+      original + "<extra/>",
+      original.replacingOccurrences(of: "404 Not Found", with: "200 OK"),
+      original.replacingOccurrences(of: "</ocrclone:", with: "token</ocrclone:"),
+      original.replacingOccurrences(of: "ocrclone:", with: "unrecognized:"),
+    ] {
+      XCTAssertThrowsError(try TrashMultistatus.parse(Data(invalid.utf8), endpoint: endpoint))
+    }
+  }
+
   func testFileAndFolderSizePrecedenceAndUnknownMetadata() throws {
     let rows = try TrashFixtures.parse([
       TrashFixtures.row(

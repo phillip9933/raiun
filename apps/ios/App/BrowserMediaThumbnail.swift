@@ -174,6 +174,7 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
   private struct Request: Hashable {
     let key: BrowserThumbnailKey
     let revision: UUID
+    let connection: UUID
   }
 
   var body: some View {
@@ -189,7 +190,9 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
     let key = target.map {
       BrowserThumbnailKey($0, savedRecordID: saved?.record.id ?? savedVideo?.record.id)
     }
-    let request = key.map { Request(key: $0, revision: thumbnails.revision) }
+    let request = key.map {
+      Request(key: $0, revision: thumbnails.revision, connection: store.browsingConnectionRevision)
+    }
     Group {
       if let key, let preview = thumbnails.images[key] {
         Image(uiImage: UIImage(cgImage: preview))
@@ -203,11 +206,12 @@ struct BrowserMediaThumbnail<Glyph: View>: View {
     }
     .accessibilityHidden(true)
     .task(id: request) {
-      guard let key, let target else { return }
+      guard let key, let target, let request else { return }
       await thumbnails.load(
         key,
         current: {
           scenePhase == .active && target.isCurrent(in: store)
+            && store.browsingConnectionRevision == request.connection
             && (saved?.isCurrent(in: store, records: library.offline) ?? true)
             && (savedVideo?.isCurrent(in: store, records: library.offline) ?? true)
         },
@@ -240,24 +244,25 @@ extension AppStore {
       throw CancellationError()
     }
     let saved = target.session.account
-    let client = FileThumbnailClient(account: makeClient(saved).account)
-    let credential = try await credential(saved)
-    guard !Task.isCancelled, target.isCurrent(in: self),
-      appLock.ownerSceneRevision(scene) == revision
-    else { throw CancellationError() }
-    let (item, space) = (target.item, target.space)
-    let data = try await network {
-      try await client.preview(for: item, in: space, credential: credential) {
-        try await MainActor.run {
-          guard self.appLock.ownerSceneRevision(scene) == revision,
-            target.isCurrent(in: self)
-          else { throw CancellationError() }
-        }
+    let admission = try appLock.captureAdmission()
+    let check: @MainActor @Sendable () throws -> Void = {
+      guard self.appLock.ownerSceneRevision(scene) == revision, target.isCurrent(in: self) else {
+        throw CancellationError()
       }
     }
-    guard !Task.isCancelled, target.isCurrent(in: self),
-      appLock.ownerSceneRevision(scene) == revision
-    else { throw CancellationError() }
+    let (item, space) = (target.item, target.space)
+    let transport = try browsingTransport(saved, admission: admission, requireCurrent: check)
+      .forThumbnail(for: item, in: space)
+    let client = FileThumbnailClient(account: makeClient(saved).account, transport: transport)
+    let credential = try await credential(saved)
+    try check()
+    let data = try await network {
+      try await client.preview(for: item, in: space, credential: credential) {
+        try await check()
+      }
+    }
+    try Task.checkCancellation()
+    try check()
     return data
   }
 }

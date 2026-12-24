@@ -171,18 +171,21 @@ def inspect_bundle(bundle, checkout):
         info = plistlib.load(info_file)
     with (APP_ROOT / "Config/Info.plist").open("rb") as source_file:
         source_info = plistlib.load(source_file)
-    camera_purpose = source_info.get("NSCameraUsageDescription")
-    if not isinstance(camera_purpose, str) or not camera_purpose.strip():
-        raise ValueError("Document scanning requires a camera usage description")
-    if info.get("NSCameraUsageDescription") != camera_purpose:
-        raise ValueError("Compiled camera usage description differs from source")
-    evidence["camera_usage_description"] = camera_purpose
-    photos_purpose = source_info.get("NSPhotoLibraryUsageDescription")
-    if not isinstance(photos_purpose, str) or not photos_purpose.strip():
-        raise ValueError("Photos backup review requires a photo library usage description")
-    if info.get("NSPhotoLibraryUsageDescription") != photos_purpose:
-        raise ValueError("Compiled photo library usage description differs from source")
-    evidence["photos_usage_description"] = photos_purpose
+    for key, label, receipt in (
+        ("NSCameraUsageDescription", "camera", "camera_usage_description"),
+        ("NSPhotoLibraryUsageDescription", "photo library", "photos_usage_description"),
+        ("NSLocationWhenInUseUsageDescription", "Wi-Fi name", "wifi_name_usage_description"),
+        ("NSLocalNetworkUsageDescription", "local network", "local_network_usage_description"),
+    ):
+        purpose = source_info.get(key)
+        if not isinstance(purpose, str) or not purpose.strip():
+            raise ValueError(f"Missing {label} usage description in source")
+        if info.get(key) != purpose:
+            raise ValueError(f"Compiled {label} usage description differs from source")
+        evidence[receipt] = purpose
+    for key in ("NSLocationAlwaysAndWhenInUseUsageDescription", "NSLocationAlwaysUsageDescription"):
+        if key in source_info or key in info:
+            raise ValueError("Wi-Fi routing does not use background location access")
     evidence["share_extension"] = inspect_share_extension(bundle, info)
     document_keys = ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace")
     if any(info.get(key, False) is not False for key in document_keys):

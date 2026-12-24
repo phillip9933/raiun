@@ -9,10 +9,11 @@ public enum EncryptedCameraBackupPlan {
 
   public enum Failure: Error, Equatable, Sendable {
     case invalidSelection, invalidScan, duplicateIdentity, observationLimit, changedSelection
+    case changedSource
   }
 
   /// Create a new activation on each explicit enable or destination/source change.
-  /// The source ID identifies one protected Files grant, not a filesystem path.
+  /// The source ID identifies one approved Files or Photos source.
   public struct Selection: Sendable {
     public let activationID: UUID
     public let activatedAt: Date
@@ -43,25 +44,163 @@ public enum EncryptedCameraBackupPlan {
     }
   }
 
-  /// A saved preference never recreates a directory handle or a Files grant.
-  /// Rebind it to a fresh listing and the current profile before each review.
+  /// Opaque evidence of the exact selected profile and grant. No bookmark is
+  /// duplicated into the camera setup and no Files access is granted by this value.
+  public struct SourceGrant: Sendable {
+    let sourceID: UUID
+    fileprivate let digest: Data
+    fileprivate let accountID: String
+    fileprivate let server: String
+
+    init(sourceID: UUID, account: CloudAccount, bookmark: Data) {
+      self.sourceID = sourceID
+      accountID = account.id
+      server = account.server.absoluteString
+      var data = Data("raiun-vault-camera-grant-v2".utf8)
+      for field in [
+        Data(accountID.utf8), Data(server.utf8), Data(sourceID.uuidString.utf8), bookmark,
+      ] {
+        data.append(contentsOf: "\(field.count):".utf8)
+        data.append(field)
+      }
+      digest = Data(SHA256.hash(data: data))
+    }
+
+    fileprivate func matches(_ account: CloudAccount) -> Bool {
+      accountID.utf8.elementsEqual(account.id.utf8)
+        && server.utf8.elementsEqual(account.server.absoluteString.utf8)
+    }
+  }
+
+  /// A directly picked folder belongs only to camera review. Existing ordinary
+  /// profiles are referenced by ID and never copied into this record.
+  public struct PickedFolder: Codable, Sendable, Equatable {
+    public let folder: FolderBackupSource
+    public let name: String
+
+    public init(folder: FolderBackupSource, name: String) throws {
+      guard Self.validName(name) else { throw Failure.invalidSelection }
+      self.folder = folder
+      self.name = name
+    }
+
+    fileprivate static func validName(_ name: String) -> Bool {
+      (1...1_024).contains(name.utf8.count) && !name.contains("/")
+        && !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.name.utf8.elementsEqual(rhs.name.utf8) && lhs.folder.matchesBinding(rhs.folder)
+    }
+  }
+
+  /// The setup alone never grants a vault session. Rebind to a fresh listing,
+  /// account and folder identity on every review.
   public struct Setup: Equatable, Sendable {
-    public static let maximumStoredBytes = 1_024
+    // Allow a 64 KiB bookmark encoded in the sealed record, plus routing metadata.
+    public static let maximumStoredBytes = 112 * 1_024
 
     private struct Record: Codable, Sendable, Equatable {
       let activationID: UUID
       let activatedAt: Date
       let sourceID: UUID
-      let profileRevision: UUID
+      let profileRevision: UUID?
       let destinationDigest: Data
+      let version: Int?
+      let grantDigest: Data?
+      let folderDigest: Data?
+
+      var picked: PickedFolder? = nil
+      var photoCursor: PhotoBackupPageCursor? = nil
+
+      var validSource: Bool {
+        if version == 4 {
+          return picked == nil && profileRevision == nil && grantDigest == nil
+            && folderDigest == nil
+        }
+        guard photoCursor == nil else { return false }
+        if let picked {
+          guard version == 3, PickedFolder.validName(picked.name) else { return false }
+        } else if version == 3 {
+          return false
+        }
+        return sourceFieldsValid
+      }
+
+      private var sourceFieldsValid: Bool {
+        switch version {
+        case nil: profileRevision != nil && grantDigest == nil && folderDigest == nil
+        case 2, 3: profileRevision == nil && grantDigest?.count == 32 && folderDigest?.count == 32
+        default: false
+        }
+      }
     }
 
     private let record: Record
     private let binding: Data
+    var activationID: UUID { record.activationID }
     public var sourceID: UUID { record.sourceID }
     public var activatedAt: Date { record.activatedAt }
+    public var canPrepareUpload: Bool { record.folderDigest != nil || usesPhotos }
+    public var usesPhotos: Bool { record.version == 4 }
+    public var photoCursor: PhotoBackupPageCursor? { record.photoCursor }
 
+    /// Only the destination and cutoff are saved. Every review still requires
+    /// full Photos authorization and a fresh unlocked vault session.
     public init(
+      photosAfter cutoff: Date, account: CloudAccount,
+      destination: EncryptedDirectory, proof: Data
+    ) throws {
+      guard !account.id.isEmpty, !proof.isEmpty else { throw Failure.invalidSelection }
+      let plan = try Selection(
+        activationID: UUID(), activatedAt: cutoff, sourceID: UUID(),
+        account: account, destination: destination)
+      binding = Self.binding(account.id)
+      record = Record(
+        activationID: plan.activationID, activatedAt: cutoff, sourceID: plan.sourceID,
+        profileRevision: nil,
+        destinationDigest: EncryptedOfflineFileIdentity.directoryFingerprint(
+          destination, proof: proof),
+        version: 4, grantDigest: nil, folderDigest: nil)
+    }
+
+    public func photoSelection(account: CloudAccount, destination: EncryptedDirectory, proof: Data)
+      throws -> Selection
+    {
+      guard usesPhotos, binding == Self.binding(account.id), !proof.isEmpty,
+        record.destinationDigest
+          == EncryptedOfflineFileIdentity.directoryFingerprint(destination, proof: proof)
+      else { throw Failure.changedSelection }
+      return try Selection(
+        activationID: activationID, activatedAt: activatedAt, sourceID: sourceID,
+        account: account, destination: destination)
+    }
+
+    private init(advancing setup: Self, to cursor: PhotoBackupPageCursor?) {
+      var updated = setup.record
+      updated.photoCursor = cursor
+      record = updated
+      binding = setup.binding
+    }
+
+    public func advancing(after page: EncryptedPhotoPage) throws -> Self {
+      guard usesPhotos, page.setup == self else { throw Failure.changedSelection }
+      return Self(advancing: self, to: page.hasMore ? page.last : nil)
+    }
+
+    public func uploadID(for file: File) -> EncryptedCameraUploadID {
+      return uploadID(forIdentity: file.id)
+    }
+
+    func uploadID(forIdentity identity: String) -> EncryptedCameraUploadID {
+      var data = Data("raiun-camera-upload-id-v1/".utf8)
+      data.append(record.destinationDigest)
+      data.append(contentsOf: identity.utf8)
+      return EncryptedCameraUploadID(digest: Data(SHA256.hash(data: data)))
+    }
+
+    // The original shape remains decodable. New approvals must bind the Files grant.
+    init(
       sourceID: UUID, profileRevision: UUID, activatedAt: Date, account: CloudAccount,
       destination: EncryptedDirectory, proof: Data
     ) throws {
@@ -74,15 +213,74 @@ public enum EncryptedCameraBackupPlan {
         activationID: selection.activationID, activatedAt: activatedAt, sourceID: sourceID,
         profileRevision: profileRevision,
         destinationDigest: EncryptedOfflineFileIdentity.directoryFingerprint(
-          destination, proof: proof))
+          destination, proof: proof), version: nil, grantDigest: nil, folderDigest: nil)
+    }
+
+    public init(
+      grant: SourceGrant, folderDigest: Data, activatedAt: Date, account: CloudAccount,
+      destination: EncryptedDirectory, proof: Data, picked: PickedFolder? = nil
+    ) throws {
+      if let picked {
+        let actual = try picked.folder.cameraGrant(sourceID: grant.sourceID, account: account)
+        guard actual.digest == grant.digest, PickedFolder.validName(picked.name) else {
+          throw Failure.changedSource
+        }
+      }
+      guard grant.matches(account), folderDigest.count == 32, !proof.isEmpty, !account.id.isEmpty
+      else { throw Failure.invalidSelection }
+      let selection = try Selection(
+        activationID: UUID(), activatedAt: activatedAt, sourceID: grant.sourceID, account: account,
+        destination: destination)
+      binding = Self.binding(account.id)
+      record = Record(
+        activationID: selection.activationID, activatedAt: activatedAt, sourceID: grant.sourceID,
+        profileRevision: nil,
+        destinationDigest: EncryptedOfflineFileIdentity.directoryFingerprint(
+          destination, proof: proof),
+        version: picked == nil ? 2 : 3, grantDigest: grant.digest, folderDigest: folderDigest,
+        picked: picked)
+    }
+
+    public func pickedFolder(account: CloudAccount) throws -> PickedFolder? {
+      guard let picked = record.picked else { return nil }
+      let grant = try picked.folder.cameraGrant(sourceID: sourceID, account: account)
+      try requireSource(profileRevision: nil, grant: grant, account: account)
+      return picked
+    }
+
+    public func requireSource(
+      profileRevision: UUID?, grant: SourceGrant?, account: CloudAccount
+    ) throws {
+      guard !usesPhotos, record.picked != nil || profileRevision != nil,
+        binding == Self.binding(account.id)
+      else {
+        throw Failure.changedSource
+      }
+      if let grant {
+        guard grant.sourceID == sourceID, grant.matches(account) else {
+          throw Failure.changedSource
+        }
+      }
+      if let expected = record.grantDigest {
+        guard grant?.digest == expected else { throw Failure.changedSource }
+      } else {
+        // A legacy record never observed a specific grant. Never silently
+        // promote it or reset its cutoff on a profile list change.
+        guard profileRevision == record.profileRevision else { throw Failure.changedSource }
+      }
+    }
+
+    func requireFolder(_ digest: Data) throws {
+      if let expected = record.folderDigest, digest != expected { throw Failure.changedSource }
     }
 
     public func selection(
-      profileRevision: UUID?, account: CloudAccount, destination: EncryptedDirectory,
+      profileRevision: UUID?, grant: SourceGrant? = nil, account: CloudAccount,
+      destination: EncryptedDirectory,
       proof: Data
     ) throws -> Selection {
-      guard profileRevision == record.profileRevision, binding == Self.binding(account.id),
-        !proof.isEmpty,
+      try requireSource(profileRevision: profileRevision, grant: grant, account: account)
+      guard !proof.isEmpty,
         record.destinationDigest
           == EncryptedOfflineFileIdentity.directoryFingerprint(
             destination, proof: proof)
@@ -100,8 +298,11 @@ public enum EncryptedCameraBackupPlan {
       guard key.bitCount == 256, binding == Self.binding(accountID) else {
         throw Failure.invalidSelection
       }
+      let encoder = JSONEncoder()
+      // Avoid doubling a Base64 bookmark containing repeated slashes.
+      encoder.outputFormatting = [.withoutEscapingSlashes]
       let box = try AES.GCM.seal(
-        JSONEncoder().encode(record), using: key, authenticating: binding)
+        encoder.encode(record), using: key, authenticating: binding)
       guard let bytes = box.combined, bytes.count <= Self.maximumStoredBytes else {
         throw Failure.invalidSelection
       }
@@ -116,7 +317,8 @@ public enum EncryptedCameraBackupPlan {
       let contents = try AES.GCM.open(
         AES.GCM.SealedBox(combined: bytes), using: key, authenticating: binding)
       record = try JSONDecoder().decode(Record.self, from: contents)
-      guard record.destinationDigest.count == 32,
+      guard record.validSource, record.picked != nil || bytes.count <= 1_024,
+        record.destinationDigest.count == 32,
         activatedAt.timeIntervalSinceReferenceDate.isFinite
       else { throw Failure.invalidSelection }
     }
@@ -135,10 +337,12 @@ public enum EncryptedCameraBackupPlan {
     public let locallyAvailable: Bool
     public let pending: Bool
     public let trashed: Bool
+    let changeIdentifier: String?
 
     public init(
       id: String, path: [String], media: Media, size: Int64, modified: Date,
-      locallyAvailable: Bool, pending: Bool = false, trashed: Bool = false
+      locallyAvailable: Bool, pending: Bool = false, trashed: Bool = false,
+      changeIdentifier: String? = nil
     ) {
       self.id = id
       self.path = path
@@ -148,6 +352,7 @@ public enum EncryptedCameraBackupPlan {
       self.locallyAvailable = locallyAvailable
       self.pending = pending
       self.trashed = trashed
+      self.changeIdentifier = changeIdentifier
     }
 
     func eligible(activatedAt: Date, now: Date) -> Bool {
@@ -179,10 +384,12 @@ public enum EncryptedCameraBackupPlan {
       else { throw Failure.invalidScan }
       var eligible: [File] = []
       var ids = Set<Data>()
-      var names = Set<Data>()
+      // Distinct provider spellings can address the same destination name.
+      // Refuse the inventory before any page can offer either spelling.
+      var names = Set<String>()
       for file in files where file.eligible(activatedAt: selection.activatedAt, now: observedAt) {
         guard ids.insert(Data(file.id.utf8)).inserted,
-          names.insert(Data(file.path[0].utf8)).inserted
+          names.insert(FolderSyncReview.foldedName(file.path[0])).inserted
         else { throw Failure.duplicateIdentity }
         guard eligible.count < observationLimit else { throw Failure.observationLimit }
         eligible.append(file)
@@ -236,6 +443,19 @@ public enum EncryptedCameraBackupPlan {
         }
       }
       return Array(files)
+    }
+
+    /// Admission to stage one exact row. Server capability and a current vault
+    /// session are independently required before reading its content.
+    public func confirm(
+      _ id: String, on page: Int, checking scan: Scan
+    ) throws -> EncryptedCameraSelection {
+      guard
+        let file = try files(on: page, checking: scan).first(where: {
+          $0.id.utf8.elementsEqual(id.utf8)
+        }), (1...EncryptedCameraSelection.maximumBytes).contains(file.size)
+      else { throw Failure.changedSelection }
+      return EncryptedCameraSelection(file: file, plan: selection)
     }
   }
 

@@ -237,6 +237,31 @@ final class CompactNavigationUITests: XCTestCase {
   }
 
   @MainActor
+  func testGalleryDrawerOpensScopedSettingsAndRetainsVideoChoice() throws {
+    continueAfterFailure = false
+    let app = launch()
+    defer { app.terminate() }
+    try NavigationJourney.open("gallery", in: app)
+    let settings = app.buttons["gallery.settings"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 8))
+    settings.tap()
+    let videos = app.switches["settings.photo-gallery.include-videos"]
+    XCTAssertTrue(videos.waitForExistence(timeout: 8))
+    if !videos.isHittable { app.collectionViews["settings.photo-gallery"].swipeUp() }
+    let original = try XCTUnwrap(videos.value as? String)
+    let updated = original == "0" ? "1" : "0"
+    setSwitch(videos, to: updated)
+    app.buttons["gallery.done"].tap()
+    XCTAssertTrue(videos.waitForNonExistence(timeout: 8))
+    XCTAssertTrue(settings.waitForExistence(timeout: 8))
+    settings.tap()
+    XCTAssertTrue(videos.waitForExistence(timeout: 8))
+    if !videos.isHittable { app.collectionViews["settings.photo-gallery"].swipeUp() }
+    XCTAssertEqual(videos.value as? String, updated)
+    setSwitch(videos, to: original)
+  }
+
+  @MainActor
   func testTimelineUsesCurrentFolderAndRestoresList() throws {
     continueAfterFailure = false
     let app = launch()
@@ -288,6 +313,11 @@ final class CompactNavigationUITests: XCTestCase {
     duplicates.tap()
     XCTAssertTrue(empty.waitForExistence(timeout: 5))
     capture(app, name: "local-checks-no-downloads")
+    let tabs = app.segmentedControls["files.local-checks.tabs"]
+    let searchTab = tabs.buttons["Search text"]
+    XCTAssertTrue(searchTab.isHittable)
+    searchTab.tap()
+    XCTAssertTrue(empty.waitForNonExistence(timeout: 5))
     let images = app.switches["files.local-checks.images"]
     XCTAssertEqual(images.value as? String, "0")
     setSwitch(images, to: "1")
@@ -304,6 +334,16 @@ final class CompactNavigationUITests: XCTestCase {
     XCTAssertTrue(done.waitForNonExistence(timeout: 15))
     assertPersonalReady(in: app)
     XCTAssertTrue(app.buttons["files.item.project-plan"].exists)
+    app.buttons["navigation.menu"].tap()
+    let drawerChecks = app.buttons["navigation.menu.file-checks"]
+    XCTAssertTrue(drawerChecks.waitForExistence(timeout: 5))
+    if !drawerChecks.isHittable { app.scrollViews["navigation.drawer.items"].swipeUp() }
+    XCTAssertTrue(drawerChecks.isHittable)
+    drawerChecks.tap()
+    XCTAssertTrue(duplicates.waitForExistence(timeout: 5))
+    XCTAssertFalse(empty.exists)
+    done.tap()
+    assertPersonalReady(in: app)
   }
 
   @MainActor

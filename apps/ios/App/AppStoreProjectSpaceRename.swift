@@ -34,6 +34,7 @@ final class ProjectSpaceEditAccess: Identifiable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace
+  let encryptedContext: SpaceMembersContext?
   let field: ProjectSpaceEditField
   let scene: AppLockSceneState.ID
   let sceneRevision: UUID
@@ -44,8 +45,10 @@ final class ProjectSpaceEditAccess: Identifiable {
   init(
     session: AccountSearchContext, space: CloudSpace, field: ProjectSpaceEditField,
     scene: AppLockSceneState.ID,
-    sceneRevision: UUID, admission: AppLockController.Admission
+    sceneRevision: UUID, admission: AppLockController.Admission,
+    encryptedContext: SpaceMembersContext? = nil
   ) {
+    self.encryptedContext = encryptedContext
     self.session = session
     self.space = space
     self.field = field
@@ -81,13 +84,37 @@ extension AppStore {
     return projectSpaceEditIsCurrent(access) ? access : nil
   }
 
+  func encryptedProjectEditAccess(
+    for context: SpaceMembersContext, field: ProjectSpaceEditField, in scene: AppLockSceneState.ID?
+  ) -> ProjectSpaceEditAccess? {
+    guard !isUITest, context.vault != nil, let scene,
+      field != .quota || context.space.presentation?.totalBytes != nil,
+      spaceMembersContextIsCurrent(context),
+      let revision = appLock.ownerSceneRevision(scene),
+      let admission = try? appLock.captureAdmission()
+    else { return nil }
+    let access = ProjectSpaceEditAccess(
+      session: context.session, space: context.space, field: field, scene: scene,
+      sceneRevision: revision, admission: admission, encryptedContext: context)
+    return projectSpaceEditIsCurrent(access) ? access : nil
+  }
+
   func projectSpaceEditIsCurrent(_ access: ProjectSpaceEditAccess) -> Bool {
     let account = access.session.account
-    return access.isOpen && !loading && searchContextIsCurrent(access.session)
+    let matches: Bool
+    if let context = access.encryptedContext {
+      matches =
+        context.vault != nil && spaceMembersContextIsCurrent(context)
+        && Self.sameEditableSpace(context.space, access.space, field: access.field)
+    } else {
+      matches = spaces.contains(where: {
+        Self.sameEditableSpace($0, access.space, field: access.field)
+      })
+    }
+    return access.isOpen && matches && !loading && searchContextIsCurrent(access.session)
       && selectedAccount.map({ Self.sameAccountIdentity($0, account) }) == true
       && accounts.contains(where: { Self.sameAccountIdentity($0, account) })
       && access.space.isProject == true
-      && spaces.contains(where: { Self.sameEditableSpace($0, access.space, field: access.field) })
       && appLock.accepts(access.admission)
       && appLock.ownerSceneRevision(access.scene) == access.sceneRevision
       && UIApplication.shared.applicationState == .active
@@ -116,6 +143,23 @@ extension AppStore {
     let client = ProjectSpaceRenameClient(
       account: CloudAccount(
         id: account.id, server: account.server, displayName: account.displayName))
+    if let vault = access.encryptedContext?.vault {
+      let change: ProjectSpaceRenameClient.VaultField
+      switch field {
+      case .name: change = .name(expectedValue)
+      case .description: change = .description(expectedValue)
+      case .quota:
+        guard let total = Int64(expectedValue) else { throw ProjectSpaceRenameError.invalidQuota }
+        change = .quota(total)
+      }
+      try await networkMutation(
+        {
+          try await client.editVault(
+            vault, field: change, credential: credential,
+            requireCurrent: { try await requireCurrent() })
+        }, onRetired: { _ in ProjectSpaceRenameError.outcomeUncertain })
+      return
+    }
     let updated = try await networkMutation(
       {
         switch field {

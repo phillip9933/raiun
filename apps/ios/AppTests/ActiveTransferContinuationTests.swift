@@ -32,7 +32,7 @@
   private actor HeldManualUpload: FileUploadTransport, HTTPTransport {
     private let holdHead: Bool
     private(set) var methods: [String] = []
-    private var held: CheckedContinuation<Void, Never>?
+    private var held: [CheckedContinuation<Void, Never>] = []
     private var released = false
 
     init(holdHead: Bool) {
@@ -65,13 +65,13 @@
 
     private func hold() async {
       guard !released else { return }
-      await withCheckedContinuation { held = $0 }
+      await withCheckedContinuation { held.append($0) }
     }
 
     func release() {
       released = true
-      held?.resume()
-      held = nil
+      for continuation in held { continuation.resume() }
+      held.removeAll()
     }
   }
 
@@ -134,6 +134,60 @@
       continuation.end("third")
       XCTAssertEqual(driver.ended.count, 2)
     }
+
+    #if RAIUN_VAULT_LINKED
+      func testVaultCameraAssertionExpiresOnceAndDoesNotLeakToNextFile() async throws {
+        let driver = AssertionDriver()
+        let lease = VaultCameraContinuation(runtime: driver.makeContinuation())
+        var stopped: [Int] = []
+        try lease.begin(eligible: { true }, cancel: { stopped.append(1) })
+        XCTAssertTrue(lease.leaveForeground())
+        XCTAssertTrue(stopped.isEmpty)
+        let first = try XCTUnwrap(driver.expirations.first)
+        first()
+        XCTAssertEqual(stopped, [1])
+        XCTAssertEqual(driver.ended.count, 1)
+        lease.finish()
+        try lease.begin(eligible: { true }, cancel: { stopped.append(2) })
+        first()
+        XCTAssertEqual(stopped, [1])
+        lease.finish()
+        XCTAssertEqual(driver.ended.count, 2)
+        XCTAssertFalse(lease.leaveForeground())
+      }
+
+      func testVaultCameraAssertionRequiresPermissionAtDeparture() async throws {
+        let driver = AssertionDriver()
+        let lease = VaultCameraContinuation(runtime: driver.makeContinuation())
+        var stopped = 0
+        try lease.begin(eligible: { false }, cancel: { stopped += 1 })
+        XCTAssertFalse(lease.leaveForeground())
+        XCTAssertTrue(driver.expirations.isEmpty)
+        try lease.begin(
+          eligible: { driver.ended.isEmpty && driver.expirations.isEmpty },
+          cancel: { stopped += 1 })
+        XCTAssertFalse(lease.leaveForeground())
+        XCTAssertEqual(stopped, 1)
+        XCTAssertEqual(driver.ended.count, 1)
+        let denied = AssertionDriver(refusesAssertion: true)
+        let refused = VaultCameraContinuation(runtime: denied.makeContinuation())
+        try refused.begin(eligible: { true }, cancel: { stopped += 1 })
+        XCTAssertFalse(refused.leaveForeground())
+        XCTAssertEqual(stopped, 1)
+      }
+
+      func testExplicitLockCancelsRetiringVaultCameraTransferImmediately() async throws {
+        let driver = AssertionDriver()
+        let lease = VaultCameraContinuation(runtime: driver.makeContinuation())
+        var stopped = 0
+        try lease.begin(eligible: { true }, cancel: { stopped += 1 })
+        XCTAssertTrue(lease.leaveForeground())
+        lease.cancel()
+        lease.cancel()
+        XCTAssertEqual(stopped, 1)
+        XCTAssertEqual(driver.ended.count, 1)
+      }
+    #endif
 
     func testExpirationCancelsSubmittedTransferAndPreservesUncertainResult() async throws {
       let driver = AssertionDriver()
@@ -308,6 +362,77 @@
       XCTAssertEqual(driver.ended.count, 1)
     }
 
+    func testUploadAccountRevocationEndsAssertionBeforeAsynchronousDrain() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, source) = try enqueue(driver, holdHead: false)
+      try await waitUntil { await backend.methods == ["HEAD", "PUT"] }
+      let accountID = "11111111-1111-4111-8111-111111111111"
+      let removal = Task { await library.cancelAll(accountID: accountID) }
+      try await waitUntil { !library.isAccountAdmitted(accountID) }
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+      await backend.release()
+      await removal.value
+      let revoked = try XCTUnwrap(library.transfers.first { $0.id == id })
+      XCTAssertEqual(revoked.status, .cancelled)
+      XCTAssertFalse(revoked.canClearHistory)
+      XCTAssertTrue(library.message?.contains("server may have saved") == true)
+      XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+      XCTAssertEqual(driver.ended.count, 1)
+    }
+
+    func testAccountRefreshRevokesSubmittedUploadBeforeHistoryDisappears() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, source) = try enqueue(driver, holdHead: false, restoreFirst: true)
+      try await waitUntil { await backend.methods == ["HEAD", "PUT"] }
+      XCTAssertNotNil(library.uploadProgress[id])
+      try library.restore(accounts: [])
+      XCTAssertTrue(library.transfers.isEmpty)
+      XCTAssertNil(library.uploadProgress[id])
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+      await backend.release()
+      await library.waitForAccountTask(id)
+      XCTAssertTrue(library.transfers.isEmpty)
+      XCTAssertEqual(driver.ended.count, 1)
+      XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+    }
+
+    func testUploadAccountRevocationReleasesOnlyItsMembershipBeforeDrain() async throws {
+      let driver = AssertionDriver()
+      let (library, backend, id, source) = try enqueue(driver, holdHead: false)
+      try await waitUntil { await backend.methods == ["HEAD", "PUT"] }
+      let server = URL(string: "https://cloud.example.invalid")!
+      let otherAccount = SavedAccount(
+        id: "33333333-3333-4333-8333-333333333333", server: server,
+        username: "other", displayName: "Other synthetic")
+      let space = CloudSpace(
+        id: "personal", name: "Personal",
+        davRoot: server.appendingPathComponent("dav/spaces/personal", isDirectory: true),
+        rootItemID: "root")
+      let access = library.accessController
+      let scene = try XCTUnwrap(driver.ownerScene)
+      library.admit(otherAccount.id)
+      let otherID = try XCTUnwrap(
+        library.upload(
+          source: source, name: "other.txt",
+          destination: space.davRoot.appendingPathComponent("other.txt"), space: space,
+          account: otherAccount, manualUploadIsCurrent: { access.sceneIsActive(scene) },
+          credential: { .bearer("synthetic-only") }))
+      try await waitUntil { await backend.methods == ["HEAD", "PUT", "HEAD", "PUT"] }
+      let accountID = "11111111-1111-4111-8111-111111111111"
+      let removal = Task { await library.cancelAll(accountID: accountID) }
+      try await waitUntil { !library.isAccountAdmitted(accountID) }
+      XCTAssertTrue(driver.ended.isEmpty, "The other account still owns the assertion.")
+      await backend.release()
+      await removal.value
+      await library.waitForAccountTask(otherID)
+      let revoked = try XCTUnwrap(library.transfers.first { $0.id == id })
+      XCTAssertEqual(revoked.status, .cancelled)
+      XCTAssertFalse(revoked.canClearHistory)
+      XCTAssertEqual(library.transfers.first { $0.id == otherID }?.status, .completed)
+      XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
+      XCTAssertEqual(driver.ended, [.init(rawValue: 1)])
+    }
+
     func testDownloadLockSealEndsAssertionBeforeDrainAndCannotPublishLateBody() async throws {
       let driver = AssertionDriver()
       let (library, backend, _, access, _) = try enqueueDownload(driver)
@@ -371,7 +496,7 @@
     }
 
     private func enqueue(
-      _ driver: AssertionDriver, holdHead: Bool
+      _ driver: AssertionDriver, holdHead: Bool, restoreFirst: Bool = false
     ) throws -> (FileLibrary, HeldManualUpload, String, URL) {
       let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         .resolvingSymlinksInPath().standardizedFileURL
@@ -399,7 +524,11 @@
         await library.cancelAll(accountID: account.id)
         try FileManager.default.removeItem(at: root)
       }
-      library.admit(account.id)
+      if restoreFirst {
+        try library.restore(accounts: [account])
+      } else {
+        library.admit(account.id)
+      }
       let id = try XCTUnwrap(
         library.upload(
           source: source, name: "uploaded.txt",

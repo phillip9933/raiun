@@ -558,7 +558,7 @@ struct DocumentScanView: View {
   }
 }
 
-private struct DocumentScanCamera: UIViewControllerRepresentable {
+struct DocumentScanCamera: UIViewControllerRepresentable {
   let didScan: @MainActor (VNDocumentCameraScan) -> Void
   let didCancel: @MainActor () -> Void
   let didFail: @MainActor () -> Void

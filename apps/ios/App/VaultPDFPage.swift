@@ -5,7 +5,7 @@
 
   /// A rasterized vault PDF page with no reference to its decrypted source.
   struct VaultPDFPage: @unchecked Sendable {
-    private static let maximumInputBytes = 131_072
+    private static let maximumInputBytes = VaultCodecOwner.maximumMediaBytes
     private static let maximumPageCount = 100
     private static let maximumPageEdgePoints: CGFloat = 14_400
     private static let maximumRasterEdge = 2_048

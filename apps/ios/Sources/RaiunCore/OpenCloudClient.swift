@@ -210,10 +210,54 @@ public struct OpenCloudClient: Sendable {
       else { throw CloudError.invalidResponse }
       if root.deleted?.state == "trashed" { return nil }
       try policy.davRoot(root.webDavUrl)
+      let project = drive.driveType?.isProject == true
       return EncryptedSpaceLocator(
         accountID: account.id, server: account.server, id: drive.id, name: drive.name,
-        rootItemID: root.id, advertisedRoot: root.webDavUrl)
+        rootItemID: root.id, advertisedRoot: root.webDavUrl,
+        projectPresentation: project ? drive.presentation : nil, isProject: project)
     }
+  }
+
+  /// Complete, bounded discovery for an unlocked vault. Only the selected
+  /// project may supply the reviewed fields. Reject duplicate IDs and aliased
+  /// DAV roots, including an alias on a later page.
+  func verifyEncryptedProject(
+    _ vault: EncryptedSpaceMembership, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void,
+    checkFields: @escaping ([String: Any]) throws -> Void = { _ in }
+  ) async throws {
+    let policy = try EndpointPolicy(server: account.server)
+    let captured = vault.space
+    guard vault.locator.accountID.utf8.elementsEqual(account.id.utf8),
+      vault.locator.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+    else { throw EncryptedSpaceProofError.staleLocator }
+    try policy.davRoot(captured.davRoot)
+    let matches: [Bool] = try await listGraphSpaces(
+      credential: credential, requireCompleteResponse: true, requireCurrent: requireCurrent,
+      inspectPage: { response in
+        if let row = try SpaceMembersParser.projectRowIfPresent(
+          response, captured: captured, policy: policy, vault: vault)
+        {
+          try checkFields(row)
+        }
+      },
+      project: { drive, _ in
+        let selected = drive.id.utf8.elementsEqual(captured.id.utf8)
+        let sameRoot =
+          drive.root.map { EncryptedRootMetadata.sameCollection($0.webDavUrl, captured.davRoot) }
+          == true
+        guard selected || sameRoot else { return nil }
+        guard selected, sameRoot, drive.driveType?.isProject == true, drive.isVault,
+          drive.root?.deleted == nil,
+          drive.root?.id.utf8.elementsEqual(captured.rootItemID.utf8) == true,
+          drive.name.utf8.elementsEqual(captured.name.utf8)
+        else { throw EncryptedSpaceProofError.staleLocator }
+        return true
+      })
+    guard matches.count == 1 else { throw EncryptedSpaceProofError.staleLocator }
+    try await vault.recheck(
+      captured, account: account, credential: credential, transport: transport,
+      requireCurrent: requireCurrent)
   }
 
   func verifiedCreatedProjectSpace(
@@ -650,7 +694,7 @@ public struct OpenCloudClient: Sendable {
   /// an atomic server subtree; the response must still pass FileDownloader checks.
   public func checkedDownloadRequest(
     for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
-    requireCurrent: (@Sendable () async throws -> Void)? = nil
+    expectedParentID: String? = nil, requireCurrent: (@Sendable () async throws -> Void)? = nil
   ) async throws -> URLRequest {
     try await requireCurrent?()
     try Task.checkCancellation()
@@ -676,7 +720,10 @@ public struct OpenCloudClient: Sendable {
     try Task.checkCancellation()
     let current = try Self.strongETag(location.item.etag)
     guard let captured = capturedRequest.value(forHTTPHeaderField: "If-Match"),
-      current.utf8.elementsEqual(captured.utf8), location.item.size == item.size
+      current.utf8.elementsEqual(captured.utf8), location.item.size == item.size,
+      expectedParentID.map({ expected in
+        location.breadcrumbs.last?.itemID.utf8.elementsEqual(expected.utf8) == true
+      }) ?? true
     else { throw CloudError.preconditionRequired }
     return capturedRequest
   }
@@ -887,6 +934,7 @@ public struct OpenCloudClient: Sendable {
     credential: AccessCredential, requireOrdinaryMetadata: Bool = false,
     requireExactSelf: Bool = false, encryptedFoldersOnly: Bool = false,
     includeCreationDate: Bool = false, completeInventory: Bool = false,
+    allowGraphRootAlias: Bool = true,
     inspectChecksums: ((CloudItem, [String: String]) throws -> Void)? = nil
   ) async throws -> [CloudItem] {
     let policy = try EndpointPolicy(server: account.server)
@@ -903,7 +951,8 @@ public struct OpenCloudClient: Sendable {
     }
     if completeInventory, response.link != nil { throw CloudError.invalidResponse }
     let graphRootID: String? = expectedID.flatMap { id in
-      id.utf8.elementsEqual(space.rootItemID.utf8) && id.utf8.elementsEqual(space.id.utf8)
+      allowGraphRootAlias && id.utf8.elementsEqual(space.rootItemID.utf8)
+        && id.utf8.elementsEqual(space.id.utf8)
         ? id : nil
     }
     return try DavMultistatus.parse(
@@ -937,6 +986,8 @@ public struct OpenCloudClient: Sendable {
     let response: HTTPResponse
     do {
       response = try await transport.send(request, maximumResponseBytes: maximumResponseBytes)
+    } catch OrdinaryFileChangeTransport.WriteError.outcomeUncertain {
+      throw OrdinaryFileChangeTransport.WriteError.outcomeUncertain
     } catch is CancellationError { throw CancellationError() } catch let error as CloudError {
       throw error
     } catch { throw CloudError.network }

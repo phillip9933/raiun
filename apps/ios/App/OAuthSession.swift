@@ -218,8 +218,8 @@ final class OAuthSession {
       await withCheckedContinuation { continuation in
         addWaiter(continuation, id: waiterID)
       }
-    } onCancel: { [weak self] in
-      Task { @MainActor in self?.cancelWaiter(id: waiterID) }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.cancelWaiter(id: waiterID) }
     }
     try Task.checkCancellation()
     let token = try result.get()

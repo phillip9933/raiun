@@ -176,17 +176,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def reply(self):
         certificate = self.connection.getpeercert(binary_form=True)
+        browsing = self.command == "GET" and self.path == "/graph/v1.0/me/drives"
+        download = self.command == "GET" and self.path == "/dav/spaces/root$space/fixture.txt"
+        body = b'{"value":[]}' if browsing else (b"fixture-content" if download else b"")
         self.server.record(
             self.server.name, "request", method=self.command, path=self.path,
             fingerprint=hashlib.sha256(certificate).hexdigest() if certificate else None,
             reused=self.connection.session_reused, version=self.connection.version(),
+            has_authorization=self.headers.get("Authorization") is not None,
+            has_expected_version=self.headers.get("If-Match") == '"fixture-v1"',
         )
         self.send_response(302 if self.server.redirect_to else 200)
         if self.server.redirect_to:
             self.send_header("Location", self.server.redirect_to)
-        self.send_header("Content-Length", "0")
+        if download:
+            self.send_header("ETag", '"fixture-v1"')
+        self.send_header("Content-Length", str(len(body)))
         self.send_header("Connection", "close")
         self.end_headers()
+        if body:
+            self.wfile.write(body)
 
     def log_message(self, *_args):
         pass
@@ -249,16 +258,27 @@ def verify(keys, tls_version):
         return [(e["method"], e["path"], e["fingerprint"], e["reused"])
                 for e in select(listener, "request")]
 
-    require(requests("origin") == [("HEAD", "/", expected, False), ("GET", "/", None, False)],
-            "Expected the selected identity only on HEAD and a fresh ordinary GET")
-    require([e["nonempty"] for e in select("origin", "certificate_message")] == [True, False],
-            "Expected the TLS observer to see both nonempty and empty Certificate messages")
+    require(requests("origin") == [
+        ("HEAD", "/", expected, False), ("GET", "/", None, False),
+        ("GET", "/graph/v1.0/me/drives", expected, False),
+        ("GET", "/dav/spaces/root$space/fixture.txt", expected, False),
+    ], "Expected the selected identity only on the probe and authorized file reads")
+    require([e["has_authorization"] for e in select("origin", "request")]
+            == [False, False, True, True],
+            "Expected HTTP authentication only on the authorized file reads")
+    require([e["has_expected_version"] for e in select("origin", "request")]
+            == [False, False, False, True],
+            "Expected a version condition only on the selected file download")
+    require([e["nonempty"] for e in select("origin", "certificate_message")]
+            == [True, False, True, True],
+            "Expected a nonempty client Certificate on the probe and authorized file reads")
     require(requests("plain") == [("HEAD", "/", None, False)]
             and not select("plain", "certificate_request")
             and not select("plain", "certificate_message"),
             "The plain HTTPS control must neither request nor receive a client certificate")
-    require(requests("redirect") == [("HEAD", "/", expected, False)],
-            "Expected exactly one authenticated HEAD to the redirecting origin")
+    require(requests("redirect") == [
+        ("HEAD", "/", expected, False), ("GET", "/graph/v1.0/me/drives", expected, False),
+    ], "Expected both requests to stop at the redirecting origin")
     require(not any(e["listener"] == "alternate" for e in events),
             "The alternate-port listener received a connection")
     untrusted_count = len(select("untrusted", "connection"))

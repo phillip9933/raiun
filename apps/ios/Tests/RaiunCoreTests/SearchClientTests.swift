@@ -9,7 +9,9 @@ final class SearchClientTests: XCTestCase {
       SearchFixtures.capability(), SearchFixtures.spaces(),
       SearchFixtures.report([SearchFixtures.row()]),
     ])
-    let page = try await SearchClient(account: SearchFixtures.account, transport: transport).search(
+    let scoped = try CheckingBrowsingFixture(
+      server: SearchFixtures.server, purpose: .search, base: transport)
+    let page = try await SearchClient(account: SearchFixtures.account, transport: scoped).search(
       pattern: "  plan & <notes> \"draft\" 'one'  ", credential: SearchFixtures.credential)
     XCTAssertEqual(page.accountID, SearchFixtures.account.id)
     XCTAssertEqual(page.pattern, "plan & <notes> \"draft\" 'one'")
@@ -27,6 +29,7 @@ final class SearchClientTests: XCTestCase {
       XCTAssertEqual(
         request.value(forHTTPHeaderField: "Authorization"), "Bearer synthetic-search-token")
       XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-store")
+      XCTAssertFalse(request.allowsCellularAccess)
     }
     let report = try XCTUnwrap(
       String(data: try XCTUnwrap(requests.last?.httpBody), encoding: .utf8))

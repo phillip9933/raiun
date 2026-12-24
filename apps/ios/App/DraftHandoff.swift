@@ -157,6 +157,17 @@ extension AppStore {
     try lease.require()
     try check()
     guard receipt.result == .uploaded else { throw CloudError.network }
+    let authorization = try await credential(account)
+    try lease.require()
+    try check()
+    try await client.verifyDraftHandoffCopy(
+      named: name, expected: sealed.bytes, in: personal, credential: authorization
+    ) {
+      try lease.require()
+      try await check()
+    }
+    try lease.require()
+    try check()
     return DraftHandoffCode(filename: name, code: sealed.code)
   }
 

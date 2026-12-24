@@ -124,6 +124,8 @@ final class FileVersionContentTests: XCTestCase {
   }
 
   func testHEADStatusAloneCannotOverrideVersionLengthOriginRangeOrEncoding() async throws {
+    let alias = URL(string: revisionURL().absoluteString.dropLast(10) + "%31700000000")!
+    XCTAssertEqual(alias.path, revisionURL().path)
     let failures: [(FileDownloadMetadata, Error)] = [
       (response(headers: [:]), FileDownloadError.versionMismatch),
       (
@@ -155,6 +157,11 @@ final class FileVersionContentTests: XCTestCase {
         response(url: revisionURL().appendingPathComponent("other")),
         FileDownloadError.invalidResponse
       ),
+      (
+        response(url: URL(string: revisionURL().absoluteString + "?different=1")!),
+        CloudError.invalidEndpoint
+      ),
+      (response(url: alias), FileDownloadError.invalidResponse),
     ]
     for (response, expected) in failures {
       let inventory = lookup([row()])

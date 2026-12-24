@@ -10,6 +10,27 @@ final class NewTextDraftStoreTests: XCTestCase {
   private let ownerID = "11111111-1111-4111-8111-111111111abc"
   private let secondID = "22222222-2222-4222-8222-222222222222"
 
+  func testHandoffMirrorsDraftNameAndBodyValidationWithoutSaving() async throws {
+    for (kind, suffix) in [
+      (NewTextDraftKind.plainText, ".txt"), (.markdown, ".md"), (.openCloudNote, ".ocnote"),
+    ] {
+      XCTAssertEqual(
+        try NewTextDraftStore.handoffFilename(
+          basename: "未保存", body: Data("{}".utf8), kind: kind), "未保存" + suffix)
+      for name in ["", "../outside", "bad%2fname", "duplicate.md"] {
+        XCTAssertThrowsError(
+          try NewTextDraftStore.handoffFilename(basename: name, body: Data(), kind: kind))
+      }
+      for body in [Data([0]), Data([0xff]), Data(repeating: 32, count: 256 * 1_024 + 1)] {
+        XCTAssertThrowsError(
+          try NewTextDraftStore.handoffFilename(basename: "draft", body: body, kind: kind))
+      }
+    }
+    XCTAssertThrowsError(
+      try NewTextDraftStore.handoffFilename(
+        basename: "draft", body: Data([0xef, 0xbb, 0xbf, 123, 125]), kind: .openCloudNote))
+  }
+
   func testMarkdownTypedStoragePublicationAndReplayProtection() async throws {
     let library = try temporaryLibrary()
     let owner = account()

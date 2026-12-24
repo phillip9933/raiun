@@ -7,6 +7,7 @@ struct PhotoBackupReviewView: View {
   @Environment(\.raiunTheme) private var theme
   let destination: OrdinaryFolderDestination
   var choice: ChosenScanDestination? = nil
+  @StateObject private var conflicts = BackupConflictDecision()
   @ObservedObject var runs: FolderBackupRunCoordinator
 
   @EnvironmentObject private var store: AppStore
@@ -30,9 +31,13 @@ struct PhotoBackupReviewView: View {
   @State private var failure: LocalizedStringKey?
   @State private var loadedSetup = false
   @State private var savedSetup: PhotoBackupSetup?
+  @State private var scheduledBackup: ScheduledPhotoBackupCheck?
   @State private var unmeteredOnly = true
   @State private var mediaType: FolderBackupMediaType = .photos
   @State private var dateOrganization = "NONE"
+  @State private var initialBackup: InitialBackup = .allFiles
+  @State private var baseline: PhotoBackupBaseline?
+  @State private var confirmingBaseline = false
   @State private var reviewedOptions: ReviewOptions?
   @State private var setupFailure = false
 
@@ -40,11 +45,14 @@ struct PhotoBackupReviewView: View {
     let mediaType: FolderBackupMediaType
     let dateOrganization: String
     let unmeteredOnly: Bool
+    let initialBackup: InitialBackup
+    let baseline: PhotoBackupBaseline?
   }
 
   private var options: ReviewOptions {
     ReviewOptions(
-      mediaType: mediaType, dateOrganization: dateOrganization, unmeteredOnly: unmeteredOnly)
+      mediaType: mediaType, dateOrganization: dateOrganization, unmeteredOnly: unmeteredOnly,
+      initialBackup: initialBackup, baseline: baseline)
   }
 
   private var destinationIsCurrent: Bool {
@@ -56,6 +64,9 @@ struct PhotoBackupReviewView: View {
     current && operation == nil && uploading == nil && !runs.running && !openingPhotosSettings
   }
   private var accessible: Bool { access == .full || access == .limited }
+  private var scheduledCheckID: UUID? { scheduledBackup?.checkOnlyID }
+  private var automaticUploadID: UUID? { scheduledBackup?.automaticUploadID }
+  private var allowsFolderCreation: Bool { scheduledBackup?.allowsAutomaticFolderCreation == true }
   private var window: PhotoBackupDateWindow? {
     PhotoBackupDateWindow(from: from, through: through, calendar: calendar)
   }
@@ -78,12 +89,23 @@ struct PhotoBackupReviewView: View {
           }
           permissionSection
           mediaSection
+          InitialBackupPicker(selection: $initialBackup)
+            .disabled(!idle)
           Section("Organization") {
             FolderBackupDateOrganizationPicker(selection: $dateOrganization)
           }
           .disabled(!idle)
           networkSection
-          dateSection
+          if initialBackup == .newFilesOnly {
+            baselineSection
+            Button("Review", action: review)
+              .disabled(!idle || access != .full || !baselineCurrent || !dateOrganizationValid)
+          } else {
+            dateSection
+          }
+          if initialBackup == .newFilesOnly && operation != nil && !requestingPermission {
+            ProgressView("Reviewing photo metadata…")
+          }
           savedSetupSection
           if let reviewed { results(Summary(reviewed), canBackUp: !reviewed.candidates.isEmpty) }
           if runs.running {
@@ -93,16 +115,29 @@ struct PhotoBackupReviewView: View {
           if let report {
             Text("\(report.uploaded) files backed up")
             Text("\(report.alreadyPresent) destinations already occupied")
+            if report.identical > 0 { Text("\(report.identical) identical files skipped") }
           }
           if let failure { Text(failure).fixedSize(horizontal: false, vertical: true) }
         }
       }
       .environment(\.calendar, calendar)
       .environment(\.timeZone, calendar.timeZone)
+      .modifier(BackupConflictPrompt(conflicts: conflicts))
       .navigationTitle("Camera backup")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) }
+      }
+      .confirmationDialog(
+        "Start with future additions?", isPresented: $confirmingBaseline,
+        titleVisibility: .visible
+      ) {
+        Button("Save starting point") { captureBaseline() }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text(
+          "Raiun will skip photos and videos already here. This replaces the saved starting point for this folder."
+        )
       }
       .confirmationDialog(
         "Back up the reviewed files?", isPresented: $confirming,
@@ -188,16 +223,59 @@ struct PhotoBackupReviewView: View {
   private var savedSetupSection: some View {
     Section {
       Button("Save camera backup settings") {
-        guard idle, window != nil, dateOrganizationValid else { return }
+        guard idle, initialBackup == .newFilesOnly || window != nil, dateOrganizationValid else {
+          return
+        }
         updateSetup(
-          PhotoBackupSetup(
-            from: calendar.startOfDay(for: from), through: calendar.startOfDay(for: through),
-            timeZoneIdentifier: calendar.timeZone.identifier, dateOrganization: dateOrganization,
-            mediaType: mediaType,
-            unmeteredOnly: unmeteredOnly))
+          makeSetup(baseline: baseline))
       }
-      .disabled(!idle || window == nil || !dateOrganizationValid)
-      if savedSetup != nil {
+      .disabled(
+        !idle || (initialBackup != .newFilesOnly && window == nil) || !dateOrganizationValid
+          || (initialBackup == .newFilesOnly && !baselineCurrent))
+      if let savedSetup {
+        Toggle(
+          "Check for backup files automatically",
+          isOn: Binding(
+            get: { scheduledCheckID != nil },
+            set: { setScheduledCheck($0, setup: savedSetup) })
+        )
+        .disabled(!idle || (access != .full && scheduledCheckID == nil))
+        .accessibilityIdentifier("camera-backup.scheduled-check")
+        if automaticUploadID == nil {
+          Text(
+            "Raiun checks the saved source about every 15 minutes while open and unlocked. With App Lock off, iOS can also allow a background check. Uploads require your review."
+          )
+          .font(.caption)
+          .foregroundStyle(theme.mutedText)
+        }
+        AutomaticBackupUploadToggle(
+          enabled: Binding(
+            get: { automaticUploadID != nil },
+            set: { setAutomaticUpload($0, setup: savedSetup) }),
+          folderCreationEnabled: Binding(
+            get: { allowsFolderCreation },
+            set: { setAutomaticFolderCreation($0, setup: savedSetup) }),
+          canToggle: (idle && (access == .full || automaticUploadID != nil))
+            || canDisableAutomaticUpload,
+          canToggleFolderCreation: (idle && (access == .full || allowsFolderCreation))
+            || (allowsFolderCreation && canDisableAutomaticUpload),
+          identifier: "camera-backup.automatic-upload")
+        if let id = automaticUploadID ?? scheduledCheckID {
+          if savedSetup.initialBackup != .newFilesOnly {
+            Text(
+              "Scheduled camera backups use the saved date range. Choose New files only to include later imports."
+            )
+            .font(.caption)
+            .foregroundStyle(theme.mutedText)
+          }
+          Text("Raiun checks larger photo selections over multiple scheduled passes.")
+            .font(.caption)
+            .foregroundStyle(theme.mutedText)
+          BackupCheckScheduleStatus(schedule: store.backupCheckSchedule, id: id)
+        }
+        if access != .full {
+          Text("Automatic camera checks require full Photos access.")
+        }
         Button("Remove saved camera backup settings", role: .destructive) { updateSetup(nil) }
           .disabled(!idle)
       }
@@ -207,16 +285,80 @@ struct PhotoBackupReviewView: View {
     }
   }
 
+  private var baselineCurrent: Bool { baseline?.mediaType == mediaType }
+
+  private var baselineSection: some View {
+    Section {
+      if let baseline, baselineCurrent {
+        LabeledContent("Items excluded at setup", value: baseline.count.formatted())
+      }
+      Button("Set starting point") { confirmingBaseline = true }
+        .disabled(!idle || access != .full || !dateOrganizationValid)
+      if access != .full {
+        Text("Allow full Photos access to identify new items.")
+      }
+    } header: {
+      Text("New files only")
+    } footer: {
+      Text("New imports count even if they were taken years ago.")
+    }
+  }
+
+  private func makeSetup(baseline: PhotoBackupBaseline?) -> PhotoBackupSetup {
+    PhotoBackupSetup(
+      from: calendar.startOfDay(for: initialBackup == .newFilesOnly ? .now : from),
+      through: calendar.startOfDay(for: initialBackup == .newFilesOnly ? .now : through),
+      timeZoneIdentifier: calendar.timeZone.identifier, dateOrganization: dateOrganization,
+      mediaType: mediaType, unmeteredOnly: unmeteredOnly, initialBackup: initialBackup,
+      baseline: initialBackup == .newFilesOnly && baselineCurrent ? baseline : nil)
+  }
+
+  private func captureBaseline() {
+    guard idle, access == .full, initialBackup == .newFilesOnly else { return }
+    let token = generation
+    let selected = mediaType
+    clearResult()
+    operation = Task {
+      defer {
+        operation = nil
+        refreshAccess()
+      }
+      do {
+        let captured = try await reader.captureBaselineFromUserAction(mediaType: selected) {
+          current && generation == token && mediaType == selected && initialBackup == .newFilesOnly
+        }
+        guard current, generation == token, mediaType == selected, initialBackup == .newFilesOnly
+        else { return }
+        let setup = makeSetup(baseline: captured)
+        try store.setPhotoBackupSetup(setup, for: destination, choice: choice)
+        baseline = captured
+        savedSetup = setup
+        scheduledBackup = nil
+        setupFailure = false
+      } catch {
+        if current && generation == token && !Task.isCancelled {
+          failure =
+            (error as? PhotoBackupReviewError) == .limit
+            ? "A starting point can include up to 10,000 items. Choose a narrower media type or use a date range."
+            : "Couldn’t save the starting point. Check Photos access and try again."
+        }
+      }
+    }
+  }
+
   private func loadSetup() {
     guard current, !loadedSetup else { return }
     loadedSetup = true
     do {
       savedSetup = try store.photoBackupSetup(for: destination, choice: choice)
+      scheduledBackup = try store.photoBackupSchedule(for: destination, choice: choice)
       setupFailure = false
       if let savedSetup {
         unmeteredOnly = savedSetup.unmeteredOnly
         mediaType = savedSetup.mediaType
         dateOrganization = savedSetup.dateOrganization
+        initialBackup = savedSetup.initialBackup
+        baseline = savedSetup.baseline
       }
       guard let savedSetup, let timeZone = TimeZone(identifier: savedSetup.timeZoneIdentifier),
         savedSetup.through <= .now
@@ -252,6 +394,49 @@ struct PhotoBackupReviewView: View {
     do {
       try store.setPhotoBackupSetup(setup, for: destination, choice: choice)
       savedSetup = setup
+      scheduledBackup = nil
+      baseline = setup?.baseline
+      clearResult()
+      setupFailure = false
+    } catch {
+      setupFailure = true
+    }
+  }
+
+  private func setScheduledCheck(_ enabled: Bool, setup: PhotoBackupSetup) {
+    guard idle else { return }
+    do {
+      scheduledBackup = try store.setPhotoBackupScheduledCheck(
+        enabled, setup: setup, for: destination, choice: choice)
+      setupFailure = false
+    } catch {
+      setupFailure = true
+    }
+  }
+
+  private var canDisableAutomaticUpload: Bool {
+    guard let automaticUploadID else { return false }
+    return current && store.backupCheckSchedule.runningUpload == automaticUploadID
+  }
+
+  private func setAutomaticUpload(_ enabled: Bool, setup: PhotoBackupSetup) {
+    guard idle || (!enabled && canDisableAutomaticUpload) else { return }
+    do {
+      scheduledBackup = try store.setPhotoBackupAutomaticUpload(
+        enabled, setup: setup, for: destination, choice: choice)
+      setupFailure = false
+    } catch {
+      setupFailure = true
+    }
+  }
+
+  private func setAutomaticFolderCreation(_ enabled: Bool, setup: PhotoBackupSetup) {
+    guard idle || (!enabled && canDisableAutomaticUpload), let consent = automaticUploadID
+    else { return }
+    do {
+      scheduledBackup = try store.setPhotoBackupAutomaticFolderCreation(
+        enabled, setup: setup, for: destination, choice: choice,
+        expectedAutomaticUploadID: consent)
       setupFailure = false
     } catch {
       setupFailure = true
@@ -347,7 +532,11 @@ struct PhotoBackupReviewView: View {
   }
 
   private func review() {
-    guard idle, accessible, dateOrganizationValid, let window else { return }
+    let reviewWindow =
+      initialBackup == .newFilesOnly
+      ? PhotoBackupDateWindow(from: .now, through: .now, calendar: calendar) : window
+    guard idle, accessible, dateOrganizationValid, let window = reviewWindow else { return }
+    if initialBackup == .newFilesOnly && (!baselineCurrent || access != .full) { return }
     let reviewOptions = options
     clearResult()
     let token = generation
@@ -361,7 +550,8 @@ struct PhotoBackupReviewView: View {
         let review = try await reader.reviewFromUserAction(
           account: account, space: destination.space,
           destination: destination.folder, window: window, timeZone: calendar.timeZone,
-          mediaType: reviewOptions.mediaType, dateOrganization: reviewOptions.dateOrganization
+          mediaType: reviewOptions.mediaType, dateOrganization: reviewOptions.dateOrganization,
+          initialBackup: reviewOptions.initialBackup, baseline: reviewOptions.baseline
         ) {
           current && generation == token && options == reviewOptions
         }
@@ -372,9 +562,15 @@ struct PhotoBackupReviewView: View {
         guard current, generation == token, !Task.isCancelled else { return }
         switch error as? PhotoBackupReviewError {
         case .limit:
-          failure = "This range has too many photos, videos, or file components. Try fewer days."
+          failure =
+            reviewOptions.initialBackup == .newFilesOnly
+            ? "Too many new items or file components. Switch to a date range to review smaller groups."
+            : "This range has too many photos, videos, or file components. Try fewer days."
         case .destinationConflict:
-          failure = "Several files would use the same destination. Try fewer days."
+          failure =
+            reviewOptions.initialBackup == .newFilesOnly
+            ? "Several files would use the same destination. Check names and date folders."
+            : "Several files would use the same destination. Try fewer days."
         default:
           failure = "Photos or the destination could not be reviewed. Check access and try again."
         }
@@ -390,7 +586,8 @@ struct PhotoBackupReviewView: View {
     clearResult()
     do {
       let work = try store.startPhotoBackup(
-        review, unmeteredOnly: policy, destination: destination, choice: choice)
+        review, unmeteredOnly: policy, destination: destination, choice: choice,
+        conflicts: conflicts)
       uploading = work
       Task {
         defer { uploading = nil }
@@ -399,8 +596,12 @@ struct PhotoBackupReviewView: View {
           if current { report = result }
         } catch {
           if current {
-            failure =
-              "Backup stopped. Check Transfers and review the photos again before restarting."
+            if error is CloudError || error is FileDownloadError {
+              failure = "Check the destination and compare files again before retrying this backup."
+            } else {
+              failure =
+                "Backup stopped. Check Transfers and review the photos again before restarting."
+            }
           }
         }
       }

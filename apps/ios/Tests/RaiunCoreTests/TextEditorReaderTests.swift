@@ -44,6 +44,75 @@ private actor TextBodyTransport: FileDownloadTransport {
 }
 
 final class TextEditorReaderTests: XCTestCase {
+  func testPreparedHistoricalTextUsesAdmittedRevisionURLAndPreservesBytes() async throws {
+    let bytes = Data([0xef, 0xbb, 0xbf]) + Data("Past\r\n日本語".utf8)
+    let historical = item(name: "Plan.Markdown", size: Int64(bytes.count))
+    let url = FileVersionsFixtures.collection.appendingPathComponent("1700000000")
+    let metadata = SearchFixtureTransport([])
+    let body = TextBodyTransport([
+      .metadata(response(historical, url: url)), .chunk(bytes),
+    ])
+    let copy = try await reader(metadata, body).readPreparedVersion(
+      conditionalVersionRequest(url), for: historical)
+    XCTAssertEqual(copy.encodedBytes, bytes)
+    XCTAssertEqual(copy.baseETag, "\"v1\"")
+    XCTAssertTrue(copy.hasUTF8BOM)
+    let metadataRequests = await metadata.recorded()
+    XCTAssertTrue(metadataRequests.isEmpty)
+    let (requests, chunks) = await body.effects()
+    XCTAssertEqual(requests.map(\.httpMethod), ["GET"])
+    XCTAssertEqual(requests.first?.url?.absoluteString, url.absoluteString)
+    XCTAssertEqual(chunks, 1)
+  }
+
+  func testPreparedHistoricalTextRejectsAlteredURLOrVersionAndUnverifiedBody() async throws {
+    let historical = item(size: 3)
+    let url = FileVersionsFixtures.collection.appendingPathComponent("1700000000")
+    let sibling = FileVersionsFixtures.collection.appendingPathComponent("1700000001")
+    let altered = URL(string: url.absoluteString + "?different=1")!
+    let alias = URL(string: url.absoluteString.dropLast(10) + "%31700000000")!
+    XCTAssertEqual(alias.path, url.path)
+    let cases: [([TextBodyTransport.Step], any Error)] = [
+      ([.metadata(response(historical, url: sibling))], FileDownloadError.invalidResponse),
+      ([.metadata(response(historical, url: altered))], FileDownloadError.invalidResponse),
+      ([.metadata(response(historical, url: alias))], FileDownloadError.invalidResponse),
+      (
+        [.metadata(response(historical, url: url, extra: ["ETag": "\"wrong\""]))],
+        FileDownloadError.versionMismatch
+      ),
+      (
+        [.metadata(response(historical, url: url)), .chunk(Data("ab".utf8))],
+        FileDownloadError.sizeMismatch
+      ),
+      (
+        [.metadata(response(historical, url: url)), .chunk(Data([0x61, 0x62, 0x00]))],
+        TextEditorError.binaryContent
+      ),
+    ]
+    for (steps, expected) in cases {
+      let body = TextBodyTransport(steps)
+      do {
+        _ = try await reader(SearchFixtureTransport([]), body).readPreparedVersion(
+          conditionalVersionRequest(url), for: historical)
+        XCTFail("Unverified historical content became a draft document")
+      } catch {
+        if let expected = expected as? TextEditorError {
+          XCTAssertEqual(error as? TextEditorError, expected)
+        } else {
+          XCTAssertEqual(error as? FileDownloadError, expected as? FileDownloadError)
+        }
+      }
+    }
+  }
+
+  private func conditionalVersionRequest(_ url: URL) -> URLRequest {
+    var request = URLRequest(url: url)
+    request.httpMethod = "GET"
+    request.setValue("\"v1\"", forHTTPHeaderField: "If-Match")
+    request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+    return request
+  }
+
   func testFreshIdentityPrecedesConditionalGETAndExactTypedDocument() async throws {
     let bytes = Data([0xef, 0xbb, 0xbf]) + Data("Line\r\n日本語\n".utf8)
     let item = item(size: Int64(bytes.count))

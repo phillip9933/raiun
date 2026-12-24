@@ -54,6 +54,27 @@ final class FolderSyncTransportTests: XCTestCase {
     XCTAssertFalse(FileManager.default.fileExists(atPath: upload.stageURL.path))
   }
 
+  func testExpiredReviewRejectsEmptyAndNonemptyUploadsBeforeSubmission() async throws {
+    for length in [0, 12] {
+      let transport = SyncStreamingFixture(
+        download: metadata(size: length), downloadBytes: length,
+        acknowledgement: .init(url: source, status: 204, receivedBytes: 0))
+      let client = client(transport)
+      let stage = try await receive(using: client, size: length, transport: transport)
+      defer { try? stage.discard() }
+      for condition in [UploadCondition.createOnly, .replace(expectedETag: etag)] {
+        do {
+          _ = try await send(
+            using: client, stage: stage, condition: condition, expected: [201, 204],
+            transport: transport, deadline: .now)
+          XCTFail("An expired review sent a request")
+        } catch FolderSyncPreview.Failure.stale {}
+      }
+      let uploads = await transport.uploads
+      XCTAssertTrue(uploads.isEmpty)
+    }
+  }
+
   func testZeroByteReplacementPreservesIfMatchAndAcceptsEmptyResponse() async throws {
     let transport = SyncStreamingFixture(
       download: metadata(size: 0),
@@ -232,7 +253,7 @@ final class FolderSyncTransportTests: XCTestCase {
 
   private func send(
     using client: OpenCloudClient, stage: FolderSyncStage, condition: UploadCondition,
-    expected: Set<Int>, transport: SyncStreamingFixture
+    expected: Set<Int>, transport: SyncStreamingFixture, deadline: ContinuousClock.Instant? = nil
   ) async throws -> HTTPResponse {
     let space = CloudSpace(
       id: "personal", name: "Personal", davRoot: root, rootItemID: "root", isPersonal: true)
@@ -240,7 +261,7 @@ final class FolderSyncTransportTests: XCTestCase {
       to: source, in: space, length: stage.size, contentType: "application/octet-stream",
       condition: condition, credential: credential)
     return try await client.sendSyncStage(
-      put, stage: stage, expected: expected,
+      put, stage: stage, expected: expected, deadline: deadline,
       requireCurrent: { try await transport.requireCurrent() })
   }
 }

@@ -12,12 +12,20 @@ struct FolderOfflineDownloadAccess: Identifiable, Sendable {
   fileprivate let session: AccountSearchContext
   let scene: AppLockSceneState.ID
   private let revision: UUID
+  private let connectionRevision: UUID
   fileprivate let admission: AppLockController.Admission
 
   var name: String {
     switch source {
     case .browser(let target): target.item.name
     case .pin(let pin): pin.displayName
+    }
+  }
+
+  fileprivate var folderURL: URL {
+    switch source {
+    case .browser(let target): target.item.url
+    case .pin(let pin): pin.folderURL
     }
   }
 
@@ -50,6 +58,7 @@ struct FolderOfflineDownloadAccess: Identifiable, Sendable {
     self.session = session
     self.scene = scene
     self.revision = revision
+    connectionRevision = store.browsingConnectionRevision
     admission = try store.appLock.captureAdmission()
     try requireCurrent(in: store)
   }
@@ -59,6 +68,7 @@ struct FolderOfflineDownloadAccess: Identifiable, Sendable {
     try Task.checkCancellation()
     try store.appLock.require(admission)
     guard !store.isUITest, store.appLock.ownerSceneRevision(scene) == revision,
+      store.browsingConnectionRevision == connectionRevision,
       store.searchContextIsCurrent(session), store.library.isAccountAdmitted(session.account.id)
     else { throw CancellationError() }
     switch source {
@@ -98,7 +108,10 @@ extension AppStore {
   {
     try access.requireCurrent(in: self)
     let account = access.session.account
-    let client = makeClient(account)
+    let transport = browsingTransport(account, admission: access.admission) {
+      try access.requireCurrent(in: self)
+    }.forFolderReads(at: access.folderURL)
+    let client = OpenCloudClient(account: makeClient(account).account, transport: transport)
     let credential = try await self.credential(account)
     try access.requireCurrent(in: self)
     let result: OrdinaryFolderOfflineReview = try await network {

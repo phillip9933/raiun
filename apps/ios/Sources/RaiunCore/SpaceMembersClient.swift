@@ -49,14 +49,16 @@ public struct SpaceMembersListing: Sendable {
 /// Read project Space membership and apply confirmed single-member changes.
 public struct SpaceMembersClient: Sendable {
   private let account: CloudAccount
+  private let vault: EncryptedSpaceMembership?
   private let metadataTransport: any HTTPTransport
   private let permissionsTransport: any HTTPTransport
 
   public init(
     account: CloudAccount, metadataTransport: any HTTPTransport = URLSessionTransport(),
-    permissionsTransport: (any HTTPTransport)? = nil
+    permissionsTransport: (any HTTPTransport)? = nil, vault: EncryptedSpaceMembership? = nil
   ) {
     self.account = account
+    self.vault = vault
     self.metadataTransport = metadataTransport
     self.permissionsTransport =
       permissionsTransport ?? SpaceMembersTransport(server: account.server)
@@ -64,7 +66,7 @@ public struct SpaceMembersClient: Sendable {
 
   public func list(
     in space: CloudSpace, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void = {}
+    requireCurrent: @escaping @Sendable () async throws -> Void = {}
   ) async throws -> SpaceMembersListing {
     try await list(
       in: space, credential: credential, requireExactResponseURL: false,
@@ -73,7 +75,7 @@ public struct SpaceMembersClient: Sendable {
 
   private func list(
     in space: CloudSpace, credential: AccessCredential, requireExactResponseURL: Bool,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> SpaceMembersListing {
     try Task.checkCancellation()
     let policy = try EndpointPolicy(server: account.server)
@@ -82,10 +84,22 @@ public struct SpaceMembersClient: Sendable {
       SpaceMembersParser.validText(space.rootItemID, maximum: 4_096)
     else { throw CloudError.invalidEndpoint }
     let endpoint = try SpaceMembersEndpoint(server: account.server, driveID: space.id)
-    let discovery = try await send(
-      request(policy.graphEndpoint(), credential: credential), using: metadataTransport,
-      requireExactResponseURL: requireExactResponseURL, requireCurrent: requireCurrent)
-    let fresh = try SpaceMembersParser.project(discovery, captured: space, policy: policy)
+    let requireExactResponseURL = requireExactResponseURL || vault != nil
+    let fresh: CloudSpace
+    if let vault {
+      guard
+        vault.accepts(id: space.id, root: space.rootItemID, name: space.name, url: space.davRoot)
+      else { throw EncryptedSpaceProofError.staleLocator }
+      try await OpenCloudClient(account: account, transport: metadataTransport)
+        .verifyEncryptedProject(
+          vault, credential: credential, requireCurrent: requireCurrent)
+      fresh = vault.space
+    } else {
+      let discovery = try await send(
+        request(policy.graphEndpoint(), credential: credential), using: metadataTransport,
+        requireExactResponseURL: requireExactResponseURL, requireCurrent: requireCurrent)
+      fresh = try SpaceMembersParser.project(discovery, captured: space, policy: policy)
+    }
     try Task.checkCancellation()
     let request = try request(endpoint.url, credential: credential)
     try SpaceMembersEndpoint.admit(request, server: account.server)
@@ -114,7 +128,7 @@ public struct SpaceMembersClient: Sendable {
 
   private func send(
     _ request: URLRequest, using transport: any HTTPTransport, requireExactResponseURL: Bool,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> HTTPResponse {
     try await requireCurrent()
     try Task.checkCancellation()
@@ -149,7 +163,7 @@ extension SpaceMembersClient {
   /// After an uncertain result, reload the Space before asking for another confirmation.
   public func updateRole(
     _ change: SpaceMemberRoleChange, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> SpaceMembersListing {
     try Task.checkCancellation()
     guard change.accountID.utf8.elementsEqual(account.id.utf8),
@@ -173,6 +187,9 @@ extension SpaceMembersClient {
     mutation.setValue("application/json", forHTTPHeaderField: "Content-Type")
     mutation.httpBody = try SpaceMembersEndpoint.roleBody(refreshed.role.id)
     try SpaceMembersEndpoint.admit(mutation, server: account.server)
+    try await vault?.recheck(
+      current.space, account: account, credential: credential,
+      transport: metadataTransport, requireCurrent: requireCurrent)
     try await requireCurrent()
     try Task.checkCancellation()
 
@@ -203,7 +220,7 @@ extension SpaceMembersClient {
   public func inviteMember(
     _ invitation: SpaceMemberInvitation, credential: AccessCredential,
     directory: SpaceMemberInviteDirectoryClient? = nil,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> SpaceMembersListing {
     try Task.checkCancellation()
     let recipient = invitation.recipient
@@ -228,6 +245,9 @@ extension SpaceMembersClient {
     mutation.httpBody = try SpaceMembersEndpoint.inviteBody(
       role: fresh.role.id, id: recipient.id, kind: recipient.kind)
     try SpaceMembersEndpoint.admit(mutation, server: account.server)
+    try await vault?.recheck(
+      current.space, account: account, credential: credential,
+      transport: metadataTransport, requireCurrent: requireCurrent)
     try await requireCurrent()
     try Task.checkCancellation()
 
@@ -259,7 +279,7 @@ extension SpaceMembersClient {
   /// Removes one confirmed grant. Refresh before offering another attempt after uncertainty.
   public func removeMember(
     _ removal: SpaceMemberRemoval, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void
+    requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> SpaceMembersListing {
     try Task.checkCancellation()
     guard SpaceMemberRoleChange.same(removal.accountID, account.id),
@@ -278,6 +298,9 @@ extension SpaceMembersClient {
     var mutation = try request(endpoint.url, credential: credential)
     mutation.httpMethod = "DELETE"
     try SpaceMembersEndpoint.admit(mutation, server: account.server)
+    try await vault?.recheck(
+      current.space, account: account, credential: credential,
+      transport: metadataTransport, requireCurrent: requireCurrent)
     try await requireCurrent()
     try Task.checkCancellation()
 

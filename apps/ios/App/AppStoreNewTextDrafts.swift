@@ -160,19 +160,42 @@ extension AppStore {
 
   func localTextDrafts(_ access: NewTextDraftAccess) throws -> NewTextDraftInventory {
     try requireLocalTextDraftAccess(access)
-    return try localTextDraftDisk().list(account: access.cloudAccount)
+    return try library.localTextDraftDisk().list(account: access.cloudAccount)
   }
 
   func openLocalTextDraft(
     _ summary: NewTextDraftSummary, access: NewTextDraftAccess
   ) throws -> NewTextDraftSession {
     try requireLocalTextDraftAccess(access)
-    let disk = try localTextDraftDisk()
+    let disk = try library.localTextDraftDisk()
     let saved = try disk.load(summary.id, account: access.cloudAccount, kind: summary.kind)
     guard let saved, saved.summary.revision == summary.revision, saved.summary.kind == summary.kind
     else { throw TextDraftError.changed }
     return NewTextDraftSession(
       access: access, origin: saved.summary.origin, saved: saved, kind: summary.kind)
+  }
+
+  func importSavedDraft(
+    _ opened: OpenedDraftHandoff, origin: NewTextDraftOrigin, access: NewTextDraftAccess
+  ) throws -> NewTextDraftSession {
+    try requireLocalTextDraftAccess(access)
+    let name = try ReceivedDraftName(opened.name)
+    let session = NewTextDraftSession(access: access, origin: origin, kind: name.kind)
+    let saved: SavedNewTextDraft
+    if name.kind == .openCloudNote {
+      saved = try saveLocalNoteDraft(
+        baseName: name.base, body: Data(opened.text.utf8), in: session, revision: nil)
+    } else {
+      saved = try saveLocalTextDraft(
+        baseName: name.base, text: opened.text, in: session, revision: nil)
+    }
+    return try openLocalTextDraft(saved.summary, access: access)
+  }
+
+  func savedDraftInspectionRoot(_ access: NewTextDraftAccess) throws -> URL {
+    try requireLocalTextDraftAccess(access)
+    return try library.offlineInspectionRoot(
+      accountID: access.account.id, admission: access.admission)
   }
 
   func saveLocalTextDraft(
@@ -201,11 +224,22 @@ extension AppStore {
     guard isLocalTextDraftSessionCurrent(session), session.draftID == nil,
       session.kind == NewTextDraftKind(copyingTextNamed: document.item.name)
     else { throw CancellationError() }
-    let saved = try localTextDraftDisk().createTextCopy(
+    let saved = try library.localTextDraftDisk().createTextCopy(
       account: session.access.cloudAccount, origin: session.origin, basename: basename,
       document: document)
     session.draftID = saved.summary.id
     return saved
+  }
+
+  func saveRecoveredLocalDraft(
+    _ document: TextEditorDocument, basename: String, in session: NewTextDraftSession
+  ) throws {
+    guard session.draftID == nil, session.kind == FileVersionDraftRecovery.kind(for: document.item)
+    else { throw TextDraftError.changed }
+    _ = try NewTextDraftStore.copyFilename(
+      basename, kind: session.kind, differentFrom: document.item.name)
+    _ = try saveLocalDraft(
+      baseName: basename, body: document.encodedBytes, in: session, revision: nil)
   }
 
   private func saveLocalDraft(
@@ -213,7 +247,7 @@ extension AppStore {
   ) throws -> SavedNewTextDraft {
     try Task.checkCancellation()
     guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
-    let disk = try localTextDraftDisk()
+    let disk = try library.localTextDraftDisk()
     let account = session.access.cloudAccount
     if let draftID = session.draftID, let revision {
       guard activeDraftUploads[draftID] == nil else { throw TextDraftError.changed }
@@ -231,17 +265,13 @@ extension AppStore {
   func deleteLocalTextDraft(_ saved: NewTextDraftSummary, access: NewTextDraftAccess) throws {
     try requireLocalTextDraftAccess(access)
     guard activeDraftUploads[saved.id] == nil else { throw TextDraftError.changed }
-    try localTextDraftDisk().discard(
+    try library.localTextDraftDisk().discard(
       saved.id, account: access.cloudAccount, expectedRevision: saved.revision)
   }
 
   private func requireLocalTextDraftAccess(_ access: NewTextDraftAccess) throws {
     try Task.checkCancellation()
     guard isLocalTextDraftAccessCurrent(access) else { throw CancellationError() }
-  }
-
-  private func localTextDraftDisk() throws -> NewTextDraftStore {
-    try NewTextDraftStore(library: FileLibraryDisk.root())
   }
 }
 
@@ -357,34 +387,27 @@ extension AppStore {
     return receipt.result
   }
 
-  func sendSavedDraft(
-    _ session: NewTextDraftSession, revision: UUID, to personal: CloudSpace
-  ) async throws -> DraftHandoffCode {
-    let review = try reviewDraftUpload(session, revision: revision)
-    let saved = try checkedDraftUpload(review, session: session)
-    guard let text = String(data: saved.body, encoding: .utf8),
-      Data(text.utf8) == saved.body, handoffPersonalIsCurrent(personal)
+  func reviewLocalHandoff(
+    _ session: NewTextDraftSession, revision: UUID?, name: String, body: Data,
+    personal: CloudSpace
+  ) throws -> EditorDraftHandoff {
+    guard let source = draftUploadDestination(session), handoffPersonalIsCurrent(personal),
+      let text = String(validating: body, as: UTF8.self)
     else { throw TextDraftError.changed }
-    let account = session.access.account
-    let sealed = try DraftHandoffCodec.seal(
-      serverURL: DraftHandoffBinding.server(account.server), driveID: personal.id,
-      name: review.filename, text: text)
-    // Block replacement, removal or publication of the source while sending.
-    // This copy does not set or clear the source's normal publication marker.
-    let lease = ScanBatchAdmission()
-    activeDraftUploads[review.draftID] = lease
-    defer {
-      lease.revoke()
-      activeDraftUploads[review.draftID] = nil
-    }
-    return try await publishDraftHandoff(
-      sealed, account: account, source: review.destination, personal: personal, lease: lease
-    ) { [weak self] in
-      guard let self, self.activeDraftUploads[review.draftID] === lease,
-        self.handoffPersonalIsCurrent(personal),
-        try self.checkedDraftUpload(review, session: session).body == saved.body
-      else { throw TextDraftError.changed }
-    }
+    if session.kind == .openCloudNote { try OCNoteImport.validateBytes(body) }
+    let filename = try NewTextDraftStore.handoffFilename(
+      basename: name, body: body, kind: session.kind)
+    let saved = try revision.map { try reviewDraftUpload(session, revision: $0) }
+    guard session.draftID == saved?.draftID else { throw TextDraftError.changed }
+    return try EditorDraftHandoff(
+      personal: personal, source: source, reservation: saved?.draftID ?? session.id,
+      name: filename, text: text,
+      current: { store in
+        store.draftUploadDestination(session) != nil && session.draftID == saved?.draftID
+      },
+      requireRevision: { store in
+        if let saved { _ = try store.checkedDraftUpload(saved, session: session) }
+      })
   }
 
   private func checkedDraftUpload(
@@ -406,7 +429,7 @@ extension AppStore {
 
   private func loadDraft(_ draftID: UUID, session: NewTextDraftSession) throws -> SavedNewTextDraft?
   {
-    let disk = try localTextDraftDisk()
+    let disk = try library.localTextDraftDisk()
     let account = session.access.cloudAccount
     return try disk.load(draftID, account: account, kind: session.kind)
   }
@@ -414,7 +437,7 @@ extension AppStore {
   private func beginDraftPublication(_ review: DraftUploadReview, session: NewTextDraftSession)
     throws -> NewNotePublicationMarker
   {
-    let disk = try localTextDraftDisk()
+    let disk = try library.localTextDraftDisk()
     let account = session.access.cloudAccount
     return try disk.beginPublication(
       review.draftID, account: account, expectedRevision: review.revision,
@@ -424,7 +447,7 @@ extension AppStore {
   private func clearDraftPublication(
     _ marker: NewNotePublicationMarker, draftID: UUID, session: NewTextDraftSession
   ) throws {
-    let disk = try localTextDraftDisk()
+    let disk = try library.localTextDraftDisk()
     let account = session.access.cloudAccount
     try disk.clearPublication(
       draftID, account: account, attemptID: marker.attemptID, kind: session.kind)

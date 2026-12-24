@@ -10,6 +10,9 @@ struct ExistingCloudNoteEditor: View {
   @EnvironmentObject private var store: AppStore
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.isSceneCaptured) private var captured
+  @State private var handoff: EditorDraftHandoff?
   @State private var owner: OCNoteReadOnlyController?
   @State private var ownerID: UUID?
   @State private var baseline: Data?
@@ -48,7 +51,7 @@ struct ExistingCloudNoteEditor: View {
   }
   private var inputAdmitted: Bool {
     current && !latestOnly && !replaced && !reloadRequired && baseline != nil && !busy
-      && copySnapshot == nil
+      && copySnapshot == nil && handoff == nil
   }
   private var closeTitle: LocalizedStringKey { replaced ? "Done" : "Close" }
   private var item: CloudItem { session.selection.target.item }
@@ -93,6 +96,7 @@ struct ExistingCloudNoteEditor: View {
           .accessibilityIdentifier("cloud-note-editor.close")
       }
     }
+    .sheet(item: $handoff) { SendDraftView(review: $0) }
     .sheet(item: $copySnapshot) { copy in
       ExistingCloudNoteCopySheet(session: session, snapshot: copy)
     }
@@ -167,6 +171,22 @@ struct ExistingCloudNoteEditor: View {
     Button("Save as", action: openCopy)
       .disabled(!inputAdmitted || store.folderDestination() == nil)
       .accessibilityIdentifier("cloud-note-editor.save-as")
+    if let personal = store.draftHandoffPersonal, store.folderDestination() != nil {
+      Button("Send draft") {
+        snapshot { bytes in
+          guard !captured else { return }
+          do {
+            handoff = try store.reviewNoteHandoff(
+              CloudNoteCopySnapshot(bytes: bytes, originalDraftRevision: savedDraft?.revision),
+              session: session, scene: sceneID, personal: personal)
+          } catch {
+            message = "The encrypted copy could not be confirmed."
+          }
+        }
+      }
+      .disabled(!inputAdmitted || captured)
+      .accessibilityIdentifier("cloud-note-editor.send")
+    }
     if savedDraft != nil {
       Button("Discard draft", role: .destructive) { confirmation = .discard }
         .disabled(busy)
@@ -448,6 +468,7 @@ struct ExistingCloudNoteEditor: View {
     mountedBytes = nil
     savedDraft = nil
     review = nil
+    handoff = nil
     copySnapshot = nil
     confirmation = nil
   }

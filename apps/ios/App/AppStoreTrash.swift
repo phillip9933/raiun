@@ -2,7 +2,7 @@ import Combine
 import Foundation
 import RaiunCore
 
-struct TrashContext: Identifiable {
+struct TrashContext: Identifiable, Sendable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace
@@ -42,7 +42,141 @@ struct TrashServices {
   let inventory: @MainActor () async throws -> TrashListing
 }
 
+struct TrashRestoreOwner: Sendable {
+  let scene: AppLockSceneState.ID
+  private let revision: UUID
+  private let admission: AppLockController.Admission
+
+  @MainActor
+  init(scene: AppLockSceneState.ID, appLock: AppLockController) throws {
+    guard let revision = appLock.ownerSceneRevision(scene) else { throw CancellationError() }
+    self.scene = scene
+    self.revision = revision
+    admission = try appLock.captureAdmission()
+  }
+
+  @MainActor
+  func isCurrent(in appLock: AppLockController) -> Bool {
+    appLock.ownerSceneRevision(scene) == revision && appLock.accepts(admission)
+  }
+}
+
+struct TrashRestoreReview: Sendable {
+  let contextID: UUID
+  let revision: UUID
+  let owner: TrashRestoreOwner
+  let entry: TrashEntry
+  let offer: TrashUniqueRestoreOffer
+}
+
 extension AppStore {
+  func prepareRestore(
+    _ entry: TrashEntry, listing: TrashListing, context: TrashContext, scene: AppLockSceneState.ID
+  ) async throws -> TrashRestoreReview {
+    try requireTrash(context)
+    guard !isUITest, context.accepts(listing),
+      TrashPurgeClient.containsExactEntry(entry, in: listing),
+      trashPurges.state(for: context) == .ready
+    else { throw AccountTrashError.unavailable }
+    let owner = try TrashRestoreOwner(scene: scene, appLock: appLock)
+    let revision = trashPurges.revision
+    let saved = context.session.account
+    let client = TrashRestoreClient(
+      account: CloudAccount(id: saved.id, server: saved.server, displayName: saved.displayName))
+    let credential = try await credential(saved)
+    try requireRestoreReview(context, revision: revision, owner: owner)
+    let offer = try await network {
+      try await client.prepareUniqueName(entry, from: listing, credential: credential) {
+        try await self.requireRestoreReview(context, revision: revision, owner: owner)
+      }
+    }
+    try requireRestoreReview(context, revision: revision, owner: owner)
+    guard offer.entryID.utf8.elementsEqual(entry.id.utf8) else {
+      throw TrashRestoreError.staleTarget
+    }
+    return TrashRestoreReview(
+      contextID: context.id, revision: revision, owner: owner, entry: entry, offer: offer)
+  }
+
+  private func requireRestoreOwner(_ context: TrashContext, owner: TrashRestoreOwner) throws {
+    try requireTrash(context)
+    guard owner.isCurrent(in: appLock) else { throw CancellationError() }
+  }
+
+  private func requireRestoreReview(
+    _ context: TrashContext, revision: UUID, owner: TrashRestoreOwner
+  ) throws {
+    try requireRestoreOwner(context, owner: owner)
+    guard trashPurges.revision == revision, trashPurges.state(for: context) == .ready else {
+      throw AccountTrashPurgeError.refreshRequired
+    }
+  }
+
+  @discardableResult
+  func restoreTrash(
+    _ review: TrashRestoreReview, listing: TrashListing, context: TrashContext,
+    scene: AppLockSceneState.ID
+  ) throws -> Task<Void, Never> {
+    try requireRestoreReview(context, revision: review.revision, owner: review.owner)
+    guard !isUITest, review.owner.scene == scene, review.contextID == context.id,
+      context.accepts(listing),
+      TrashPurgeClient.containsExactEntry(review.entry, in: listing)
+    else { throw AccountTrashError.unavailable }
+    let saved = context.session.account
+    let client = TrashRestoreClient(
+      account: CloudAccount(id: saved.id, server: saved.server, displayName: saved.displayName))
+    return try checkedTrashRestore(
+      context: context, owner: review.owner, authorization: { try await self.credential(saved) },
+      restore: { credential, beforeMove, requireCurrent in
+        let restored = try await client.restore(
+          review.offer, credential: credential, beforeMove: beforeMove,
+          requireCurrent: requireCurrent)
+        guard restored.accountID.utf8.elementsEqual(saved.id.utf8),
+          restored.spaceID.utf8.elementsEqual(context.space.id.utf8),
+          restored.entryID.utf8.elementsEqual(review.entry.id.utf8),
+          restored.item.name.utf8.elementsEqual(review.offer.filename.utf8)
+        else { throw TrashRestoreError.outcomeUncertain }
+      })
+  }
+
+  func checkedTrashRestore(
+    context: TrashContext, owner: TrashRestoreOwner,
+    authorization: @escaping @MainActor () async throws -> AccessCredential,
+    restore: @escaping @Sendable (
+      AccessCredential, @escaping @Sendable () async throws -> Void,
+      @escaping @Sendable () async throws -> Void
+    ) async throws -> Void
+  ) throws -> Task<Void, Never> {
+    let requireCurrent: @MainActor @Sendable () throws -> Void = {
+      try self.requireRestoreOwner(context, owner: owner)
+    }
+    try requireCurrent()
+    guard !isUITest else { throw AccountTrashError.sampleAccount }
+    let ownerInvalidation = appLock.objectWillChange
+      .filter { _ in !owner.isCurrent(in: self.appLock) }.map { _ in () }
+    return try trashPurges.start(
+      context: context, selected: 1, restoring: true,
+      current: { self.trashContextIsCurrent(context) && owner.isCurrent(in: self.appLock) },
+      invalidations: objectWillChange.map { _ in () }.merge(with: ownerInvalidation)
+        .eraseToAnyPublisher(),
+      operation: { dispatch, acknowledge in
+        try requireCurrent()
+        let credential = try await authorization()
+        try requireCurrent()
+        try await self.network {
+          try await restore(
+            credential,
+            {
+              try await requireCurrent()
+              await dispatch()
+            },
+            { try await requireCurrent() })
+        }
+        try requireCurrent()
+        acknowledge()
+      })
+  }
+
   func trashContext() -> TrashContext? {
     guard let session = searchContext(), let space = selectedSpace,
       spaces.contains(where: { TrashContext.sameSpace($0, space) })

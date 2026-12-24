@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import RaiunCore
@@ -13,6 +14,24 @@ final class EncryptedFolderSnapshotTests: XCTestCase {
   private let ciphertext = Data(
     base64Encoded: "UkNMT05FAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgAlU4bLsueJe1FZKue3sKTlQ==")!
   private let key = SymmetricKey(data: Data(repeating: 0x23, count: 32))
+  private final class Members: Sendable {
+    let storage = Mutex<[UUID: [String: Data]]>([:])
+  }
+
+  private let members = Members()
+
+  private func reader() -> Snapshot.ReadMember {
+    { [members] generation, revision, _ in
+      guard let value = members.storage.withLock({ $0[generation]?[revision] }) else {
+        throw Snapshot.Failure.changed
+      }
+      return value
+    }
+  }
+
+  private func reopen(_ bytes: Data, in scope: Snapshot.Scope) throws -> Snapshot {
+    try Snapshot.open(bytes, in: scope, using: key, readMember: reader())
+  }
 
   private func root() async throws -> EncryptedDirectory {
     let proof = try await EncryptedSpaceRootProofClient(
@@ -62,19 +81,254 @@ final class EncryptedFolderSnapshotTests: XCTestCase {
 
   private func capture(
     _ root: EncryptedDirectory, start: EncryptedDirectory? = nil,
-    requireAccess: @MainActor () throws -> Void = {},
+    only file: EncryptedFile? = nil, requireAccess: @MainActor () throws -> Void = {},
     list: @MainActor (EncryptedDirectory) async throws -> [EncryptedDirectoryEntry],
+    decodeName: @MainActor (EncryptedDirectoryEntry) async throws -> String = { _ in "Test.txt" },
+    body: EncryptedFileCiphertext? = nil,
     read: @MainActor () throws -> Void = {},
     progress: @MainActor (Int, Int) -> Void = { _, _ in }
   ) async throws -> Snapshot {
-    try await Snapshot.capture(
+    let generation = UUID()
+    return try await Snapshot.capture(
       root: root, proof: proofBytes, account: account, epoch: epoch,
+      only: file, generation: generation,
       requireAccess: requireAccess, resolve: { start ?? root }, list: list,
-      validateName: { _ in },
+      decodeName: decodeName,
       readAuthenticated: { _, _ in
         try read()
-        return EncryptedFileCiphertext(bytes: self.ciphertext, expectedPlaintextBytes: 1)
-      }, progress: progress)
+        return body ?? EncryptedFileCiphertext(bytes: self.ciphertext, expectedPlaintextBytes: 1)
+      },
+      writeMember: { revision, bytes in
+        members.storage.withLock { $0[generation, default: [:]][revision] = bytes }
+      }, readMember: reader(), progress: progress)
+  }
+
+  func testSnapshotReopensMediaAtTheCiphertextBudgetWithoutGrantingDraftAccess() async throws {
+    let root = try await root()
+    let size = Snapshot.maximumMediaCiphertextBytes
+    let length = try RcloneCryptFileFraming.plaintextSize(forCiphertextSize: Int64(size))
+    var framed = Data(ciphertext.prefix(RcloneCryptFileFraming.headerSize))
+    framed.append(Data(repeating: 0x41, count: size - framed.count))
+    let body = EncryptedFileCiphertext(bytes: framed, expectedPlaintextBytes: Int(length))
+    let listing = try await listing(root, ids: ["media"], length: size)
+    let file = try XCTUnwrap(listing[0].onlineMediaFile(named: "Archive.PDF"))
+    XCTAssertNil(listing[0].file)
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileIdentity(file: file, in: root, account: account, sessionEpoch: epoch))
+    XCTAssertThrowsError(
+      try EncryptedVaultDraftEnvelope.ciphertext(framed, expectedPlaintextBytes: Int(length)))
+    let individual = try EncryptedOfflineFileIdentity(
+      media: file, named: "Archive.PDF", in: root, account: account, sessionEpoch: epoch)
+    let individualEnvelope = try EncryptedOfflineFileEnvelope.seal(
+      body, for: individual, using: key)
+    XCTAssertEqual(
+      try EncryptedOfflineFileEnvelope.open(individualEnvelope, for: individual, using: key).bytes,
+      framed)
+
+    let snapshot = try await capture(
+      root, only: file, list: { _ in listing }, decodeName: { _ in "Archive.PDF" }, body: body)
+    let approval = try Snapshot.OfflineApproval(
+      snapshot: snapshot, root: root, proof: proofBytes, account: account)
+    let envelope = try snapshot.seal(using: key)
+    XCTAssertLessThan(envelope.count, 1_024)
+    let reopened = try reopen(envelope, in: approval.scope)
+    try approval.requireSnapshot(reopened)
+    let entry = try XCTUnwrap(reopened.entries.first)
+    XCTAssertFalse(entry.supportsDraft)
+    XCTAssertThrowsError(try reopened.draftTarget(for: entry))
+    XCTAssertEqual(try reopened.content(for: entry).bytes, framed)
+    XCTAssertEqual(
+      try reopened.content(file, in: root, account: account, sessionEpoch: epoch)?.bytes, framed)
+    XCTAssertThrowsError(
+      try reopened.content(file, in: root, account: account, sessionEpoch: UUID()))
+  }
+
+  func testMediaAndMixedSnapshotsEnforceBudgetBeforeDownloading() async throws {
+    let root = try await root()
+    let cap = Snapshot.maximumMediaCiphertextBytes
+    let oversize = try await listing(root, ids: ["one"], length: cap + 1)
+    let tooManyBytes = try await listing(
+      root, ids: (1...16).map(String.init), length: Snapshot.maximumBytes / 16 + 1)
+    let largeText = try await listing(
+      root, ids: ["text"], length: EncryptedOfflineFileEnvelope.maximumCiphertextBytes + 17)
+    for (entries, name, expected) in [
+      (oversize, "Image.PNG", Snapshot.Failure.tooLarge),
+      (tooManyBytes, "Image.jpeg", Snapshot.Failure.tooLarge),
+      (largeText, "Note.txt", Snapshot.Failure.unsupported),
+    ] {
+      do {
+        _ = try await capture(
+          root, list: { _ in entries }, decodeName: { _ in name },
+          read: { XCTFail("An out-of-budget snapshot began reading files") })
+        XCTFail("Accepted a snapshot beyond its budget")
+      } catch {
+        XCTAssertEqual(error as? Snapshot.Failure, expected)
+      }
+    }
+    let exact = try await listing(
+      root, ids: (1...16).map(String.init), length: Snapshot.maximumBytes / 16)
+    var readReached = false
+    do {
+      _ = try await capture(
+        root, list: { _ in exact }, decodeName: { _ in "Image.jpg" },
+        read: {
+          readReached = true
+          throw CancellationError()
+        })
+      XCTFail("A cancelled capture returned a manifest")
+    } catch is CancellationError {
+      XCTAssertTrue(readReached)
+    }
+  }
+
+  func testManifestRemainsSmallBeyondOldAggregateAndRejectsMemberReplacement() async throws {
+    let root = try await root()
+    let length = 5 * 1_024 * 1_024
+    let size = try Int(RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: Int64(length)))
+    var media = Data(repeating: 7, count: size)
+    media.replaceSubrange(0..<RcloneCryptFileFraming.headerSize, with: ciphertext.prefix(32))
+    let files = try await listing(root, ids: ["one", "two"], length: size)
+    let snapshot = try await capture(
+      root, list: { _ in files }, decodeName: { _ in "Image.jpg" },
+      body: EncryptedFileCiphertext(bytes: media, expectedPlaintextBytes: length))
+    let manifest = try snapshot.seal(using: key)
+    let reopened = try reopen(manifest, in: snapshot.scope)
+    XCTAssertLessThan(manifest.count, 1_024)
+    XCTAssertEqual(reopened.count, 2)
+    let first = try XCTUnwrap(reopened.entries.first)
+    XCTAssertEqual(try reopened.content(for: first).bytes, media)
+
+    media[media.count - 1] ^= 1
+    let altered = media
+    let tampered = try Snapshot.open(manifest, in: snapshot.scope, using: key) { _, _, _ in altered
+    }
+    XCTAssertThrowsError(try tampered.content(for: first)) {
+      XCTAssertEqual($0 as? Snapshot.Failure, .changed)
+    }
+    members.storage.withLock { $0[snapshot.generation] = nil }
+    XCTAssertThrowsError(try reopened.content(for: first))
+  }
+
+  func testReadsLegacyInlineSnapshotAndReopensItsDraftBinding() async throws {
+    struct LegacyMember: Codable {
+      let path: String
+      let bytes: Data
+      let draftAddress: Data?
+      let draftVersion: Data?
+    }
+    struct LegacySnapshot: Codable {
+      let generation: UUID
+      let files: [String: LegacyMember]
+    }
+    let root = try await root()
+    let entry = try await listing(root, ids: ["one"])[0]
+    let file = try XCTUnwrap(entry.file)
+    let identity = try EncryptedOfflineFileIdentity(
+      file: file, in: root, account: account, sessionEpoch: epoch)
+    let binding =
+      Data("raiun-vault-snapshot-v1\u{0}".utf8)
+      + EncryptedOfflineFileIdentity.directoryFingerprint(root, proof: proofBytes)
+    let scope = try Snapshot.Scope(root: root, proof: proofBytes, account: account)
+    for supportsDraft in [false, true] {
+      let legacy = LegacySnapshot(
+        generation: UUID(),
+        files: [
+          identity.snapshotRevision: LegacyMember(
+            path: entry.encodedName, bytes: ciphertext,
+            draftAddress: supportsDraft ? identity.draftTarget.address : nil,
+            draftVersion: supportsDraft ? identity.draftTarget.version : nil)
+        ])
+      let box = try AES.GCM.seal(
+        PropertyListEncoder().encode(legacy), using: key, authenticating: binding)
+      let restored = try Snapshot.open(XCTUnwrap(box.combined), in: scope, using: key)
+      let row = try XCTUnwrap(restored.entries.first)
+      XCTAssertEqual(restored.generation, legacy.generation)
+      XCTAssertEqual(try restored.content(for: row).bytes, ciphertext)
+      XCTAssertEqual(row.supportsDraft, supportsDraft)
+      if supportsDraft {
+        XCTAssertTrue(try restored.draftTarget(for: row).sameRevision(as: identity.draftTarget))
+      }
+    }
+  }
+
+  func testIndividualLargeMediaKeepsExistingVersionBindingAndDraftCap() async throws {
+    let root = try await root()
+    let length = 1_048_577
+    let size = try Int(RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: Int64(length)))
+    let files = try await listing(root, ids: ["one"], length: size)
+    let file = try XCTUnwrap(files[0].onlineMediaFile(named: "Image.png"))
+    var media = Data(repeating: 7, count: size)
+    media.replaceSubrange(0..<RcloneCryptFileFraming.headerSize, with: ciphertext.prefix(32))
+    let content = EncryptedFileCiphertext(bytes: media, expectedPlaintextBytes: length)
+    let identity = try EncryptedOfflineFileIdentity(
+      media: file, named: "Image.png", in: root, account: account, sessionEpoch: epoch)
+    let envelope = try EncryptedOfflineFileEnvelope.seal(content, for: identity, using: key)
+    XCTAssertEqual(
+      try EncryptedOfflineFileEnvelope.open(envelope, for: identity, using: key).bytes, media)
+    let revised = try await listing(root, ids: ["one"], tag: #""new""#, length: size)
+    let next = try EncryptedOfflineFileIdentity(
+      media: XCTUnwrap(revised[0].onlineMediaFile(named: "Image.png")),
+      named: "Image.png", in: root, account: account, sessionEpoch: epoch)
+    XCTAssertEqual(next.cacheName, identity.cacheName)
+    XCTAssertThrowsError(try EncryptedOfflineFileEnvelope.open(envelope, for: next, using: key))
+    XCTAssertThrowsError(
+      try EncryptedOfflineFileIdentity(
+        media: file, named: "Note.txt", in: root, account: account, sessionEpoch: epoch))
+    XCTAssertThrowsError(
+      try EncryptedVaultDraftEnvelope.ciphertext(media, expectedPlaintextBytes: length))
+  }
+
+  func testSingleFileSnapshotRequiresReviewedVersionAndSkipsOtherChildren() async throws {
+    let root = try await root()
+    let siblings = try await listing(root, ids: ["one", "two"])
+    let selected = try XCTUnwrap(siblings[1].file)
+    var reads = 0
+    let snapshot = try await capture(
+      root, only: selected, list: { _ in siblings }, read: { reads += 1 })
+    XCTAssertEqual(snapshot.entries.map(\.encodedPath), [[siblings[1].encodedName]])
+    XCTAssertEqual(reads, 1)
+    let changed = try await listing(root, ids: ["one", "two"], tag: #""later""#)
+    for entries in [changed, Array(siblings.prefix(1)), siblings + [siblings[1]]] {
+      do {
+        _ = try await capture(
+          root, only: selected, list: { _ in entries }, read: { XCTFail("Unexpected download") })
+        XCTFail("Accepted an unverified selection")
+      } catch Snapshot.Failure.changed {}
+    }
+  }
+
+  func testOfflineEditResumesOnlineWithoutRebasingAfterRepin() async throws {
+    let root = try await root()
+    let files = try await listing(root, ids: ["one", "two"])
+    let first = try await capture(root, list: { _ in files })
+    let saved = try reopen(first.seal(using: key), in: first.scope)
+    let row = try XCTUnwrap(saved.entries.first { $0.encodedPath.last == files[0].encodedName })
+    let other = try XCTUnwrap(saved.entries.first { $0.encodedPath.last == files[1].encodedName })
+    let offline = try saved.draftTarget(for: row)
+    let live = try EncryptedOfflineFileIdentity(
+      file: XCTUnwrap(files.first?.file), in: root, account: account, sessionEpoch: epoch)
+    XCTAssertTrue(offline.sameRevision(as: live.draftTarget))
+    let digest = Data(SHA256.hash(data: ciphertext))
+    let edit = try EncryptedVaultDraftEnvelope.draft(
+      saved.content(for: row), for: offline, originalDigest: digest, previous: nil)
+    let bytes = try EncryptedVaultDraftEnvelope.seal(edit, for: offline, using: key)
+    XCTAssertThrowsError(
+      try EncryptedVaultDraftEnvelope.open(bytes, for: saved.draftTarget(for: other), using: key))
+    let resumed = try EncryptedVaultDraftEnvelope.open(bytes, for: live.draftTarget, using: key)
+    XCTAssertTrue(resumed.matches(live.draftTarget))
+
+    let revised = try await listing(root, ids: ["one"], tag: #""later""#)
+    let next = try await capture(root, list: { _ in revised })
+    XCTAssertThrowsError(try next.draftTarget(for: row))
+    let updated = try next.draftTarget(for: XCTUnwrap(next.entries.first))
+    let retained = try EncryptedVaultDraftEnvelope.open(bytes, for: updated, using: key)
+    XCTAssertFalse(retained.matches(updated))
+    let second = try EncryptedVaultDraftEnvelope.draft(
+      retained.ciphertext, for: updated, originalDigest: Data(repeating: 0, count: 32),
+      previous: retained)
+    XCTAssertFalse(second.matches(updated))
+    XCTAssertTrue(second.matches(live.draftTarget))
+    XCTAssertEqual(second.originalDigest, digest)
   }
 
   func testNestedSnapshotReopensOnlyWithExactProofAndListedRevision() async throws {
@@ -98,7 +352,7 @@ final class EncryptedFolderSnapshotTests: XCTestCase {
     XCTAssertEqual(visits, 4)
     XCTAssertEqual(progress, [0, 1, 2])
     let envelope = try snapshot.seal(using: key)
-    let restored = try Snapshot.open(envelope, in: snapshot.scope, using: key)
+    let restored = try reopen(envelope, in: snapshot.scope)
     XCTAssertEqual(restored.count, 2)
     XCTAssertEqual(restored.entries.count, 2)
     for entry in restored.entries {
@@ -152,12 +406,12 @@ final class EncryptedFolderSnapshotTests: XCTestCase {
     XCTAssertEqual(reopened.scope.cacheName, snapshot.scope.cacheName)
     XCTAssertEqual(reopened.generation, snapshot.generation)
     try reopened.requireAccount(account)
-    let local = try Snapshot.open(saved, in: reopened.scope, using: key)
+    let local = try reopen(saved, in: reopened.scope)
     try reopened.requireSnapshot(local)
     XCTAssertEqual(try local.content(for: XCTUnwrap(local.entries.first)).bytes, ciphertext)
 
     // A genuine old file in the exact same vault must still fail the Keychain generation.
-    let old = try Snapshot.open(previous.seal(using: key), in: reopened.scope, using: key)
+    let old = try reopen(previous.seal(using: key), in: reopened.scope)
     XCTAssertThrowsError(try reopened.requireSnapshot(old))
     XCTAssertNotEqual(try approve(), approval)
   }
@@ -264,9 +518,9 @@ final class EncryptedFolderSnapshotTests: XCTestCase {
       XCTFail("Accepted one ID at multiple paths")
     } catch { XCTAssertEqual(error as? Snapshot.Failure, .changed) }
 
-    for (count, folder, length) in [(129, false, 49), (64, true, 49), (32, false, 262_240)] {
+    for (count, folder) in [(129, false), (64, true)] {
       let entries = try await listing(
-        root, ids: (0..<count).map(String.init), folders: folder, length: length)
+        root, ids: (0..<count).map(String.init), folders: folder)
       do {
         _ = try await capture(
           root, list: { _ in entries }, read: { XCTFail("Exceeded the budget") })

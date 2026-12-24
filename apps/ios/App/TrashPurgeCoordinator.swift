@@ -10,11 +10,22 @@ final class TrashPurgeCoordinator: ObservableObject {
 
   enum State: Equatable {
     case ready, running, confirmed, uncertain, stopped
+    case restoring, restored, restoreUnconfirmed, restoreStopped
     case partial(confirmed: Int, selected: Int)
+
+    var isRunning: Bool { self == .running || self == .restoring }
 
     var message: String? {
       switch self {
       case .ready: nil
+      case .restoring: String(localized: "Restoring the file with a unique name…")
+      case .restored: String(localized: "File restored. Refresh Deleted files to continue.")
+      case .restoreUnconfirmed:
+        String(
+          localized:
+            "Couldn’t verify the restore. Check the original folder and refresh Deleted files.")
+      case .restoreStopped:
+        String(localized: "Restore stopped. Refresh Deleted files before trying again.")
       case .running: "Permanent deletion is in progress. Closing this screen does not undo it."
       case .confirmed:
         "The server confirmed permanent deletion. Refresh Deleted files to check this Space."
@@ -61,12 +72,14 @@ final class TrashPurgeCoordinator: ObservableObject {
     let id = UUID()
     let contextID: UUID
     let scope: Scope
+    let restoring: Bool
     var cancelled = false
     var actionStarted = false
     var confirmed = 0
     var task: Task<Void, Never>?
     var observation: AnyCancellable?
-    init(_ context: TrashContext) {
+    init(_ context: TrashContext, restoring: Bool) {
+      self.restoring = restoring
       contextID = context.id
       scope = Scope(context)
     }
@@ -77,7 +90,7 @@ final class TrashPurgeCoordinator: ObservableObject {
   private var debts: [Scope: Debt] = [:]
 
   func state(for context: TrashContext) -> State {
-    if active != nil { return .running }
+    if let active { return active.restoring ? .restoring : .running }
     return debts[Scope(context)]?.state ?? .ready
   }
 
@@ -96,9 +109,12 @@ final class TrashPurgeCoordinator: ObservableObject {
 
   @discardableResult
   func start(
-    context: TrashContext, selected: Int, current: @escaping @MainActor () -> Bool,
+    context: TrashContext, selected: Int, restoring: Bool = false,
+    current: @escaping @MainActor () -> Bool,
     invalidations: AnyPublisher<Void, Never>,
-    operation: @escaping @MainActor (@MainActor () -> Void, @MainActor () -> Void) async throws ->
+    operation: @escaping @MainActor (
+      @escaping @MainActor @Sendable () -> Void, @MainActor () -> Void
+    ) async throws ->
       Void
   ) throws -> Task<Void, Never> {
     try Task.checkCancellation()
@@ -108,7 +124,7 @@ final class TrashPurgeCoordinator: ObservableObject {
       throw AccountTrashPurgeError.refreshRequired
     }
     guard debts.count < 32 else { throw AccountTrashPurgeError.reconciliationLimit }
-    let attempt = Attempt(context)
+    let attempt = Attempt(context, restoring: restoring)
     active = attempt
     debts[attempt.scope] = Debt(id: attempt.id, state: .stopped)
     attempt.observation = invalidations.sink { [weak self] _ in self?.cancel(attempt.id) }
@@ -121,9 +137,11 @@ final class TrashPurgeCoordinator: ObservableObject {
         try await operation({ attempt.actionStarted = true }, { attempt.confirmed += 1 })
         try Task.checkCancellation()
         guard !attempt.cancelled, current() else { throw AccountTrashError.unavailable }
-        outcome = .confirmed
+        outcome = restoring ? .restored : .confirmed
       } catch {
-        if attempt.confirmed > 0 && attempt.confirmed < selected {
+        if restoring {
+          outcome = attempt.actionStarted ? .restoreUnconfirmed : .restoreStopped
+        } else if attempt.confirmed > 0 && attempt.confirmed < selected {
           outcome = .partial(confirmed: attempt.confirmed, selected: selected)
         } else {
           outcome = attempt.actionStarted ? .uncertain : .stopped

@@ -7,7 +7,9 @@ enum RecipientSearchParser {
   // This is a parser bound, not a promise about the server's directory size.
   static let maximumRows = 200
 
-  static func parse(_ response: HTTPResponse, context: RecipientSearchContext) throws
+  static func parse(
+    _ response: HTTPResponse, context: RecipientSearchContext, membersOnly: Bool = false
+  ) throws
     -> RecipientSearchPage
   {
     try Task.checkCancellation()
@@ -35,6 +37,7 @@ enum RecipientSearchParser {
     var rows = 0
     var hasSupportedBucket = false
     var keys = Set<Data>()
+    var identityTypes = [Data: Bool]()
     var recipients: [ShareRecipient] = []
     for (container, exact) in containers {
       for (bucket, kind) in [("users", RecipientKind.user), ("groups", .group)] {
@@ -46,6 +49,15 @@ enum RecipientSearchParser {
         for value in values {
           try Task.checkCancellation()
           let recipient = try recipient(value, kind: kind, exact: exact, context: context)
+          if membersOnly {
+            guard kind == .user else { continue }
+            let isMember = try ordinaryUser(value)
+            if let previous = identityTypes[recipient.key], previous != isMember {
+              throw CloudError.invalidResponse
+            }
+            identityTypes[recipient.key] = isMember
+            guard isMember else { continue }
+          }
           if keys.insert(recipient.key).inserted { recipients.append(recipient) }
         }
       }
@@ -56,6 +68,14 @@ enum RecipientSearchParser {
     // Coverage remains explicitly first-page even when every bucket is empty.
     return RecipientSearchPage(
       context: context, recipients: recipients, status: .firstPageRefineSearch)
+  }
+
+  private static func ordinaryUser(_ value: Any) throws -> Bool {
+    guard let row = value as? [String: Any], let fields = row["value"] as? [String: Any],
+      let type = fields["shareType"], let userType = fields["userType"],
+      try integer(type) == 0, try integer(userType) == 0
+    else { return false }
+    return try text(fields["shareWithProvider"]) == nil
   }
 
   private static func recipient(

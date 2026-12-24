@@ -54,7 +54,11 @@ final class SearchXML: NSObject, XMLParserDelegate {
     let parsed = parser.parse()
     if delegate.cancelled { throw CancellationError() }
     try Task.checkCancellation()
-    guard parsed, !delegate.failed, delegate.stack.isEmpty, let root = delegate.root else {
+    // Foundation can deliver a complete first element and return true despite
+    // a trailing parse error. Never act on that partial inventory.
+    guard parsed, parser.parserError == nil, !delegate.failed, delegate.stack.isEmpty,
+      let root = delegate.root
+    else {
       throw CloudError.invalidResponse
     }
     return root

@@ -65,6 +65,14 @@ public struct URLSessionFileDownloadTransport: FileDownloadTransport {
     try Task.checkCancellation()
     let session = Self.makeSession()
     defer { session.invalidateAndCancel() }
+    try await Self.receive(request, over: session, validate: validate, consume: consume)
+  }
+
+  static func receive(
+    _ request: URLRequest, over session: URLSession,
+    validate: @Sendable (FileDownloadMetadata) async throws -> Void,
+    consume: @Sendable (Data) async throws -> Void
+  ) async throws {
     let (bytes, response) = try await session.bytes(for: request)
     guard let http = response as? HTTPURLResponse, let finalURL = http.url else {
       throw FileDownloadError.invalidResponse

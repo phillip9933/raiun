@@ -13,6 +13,9 @@ struct ServerConnectionSettingsView: View {
   @State private var completed: Completed?
   @State private var showsCertificateTest = false
   @State private var network: NetworkKind?
+  @State private var localAddress = ""
+  @State private var routeRequest: RouteRequest?
+  @State private var routeFailure: LocalizedStringKey?
 
   private enum NetworkKind: Sendable {
     case wifi, cellular, other, unavailable
@@ -55,6 +58,12 @@ struct ServerConnectionSettingsView: View {
     let result: ServerConnectionResult
   }
 
+  private struct RouteRequest: Equatable {
+    let scope: Scope
+    let address: String
+    let id = UUID()
+  }
+
   private var scope: Scope? {
     guard visible, scenePhase == .active, let sceneID,
       store.serverConnectionIsCurrent(context, in: sceneID),
@@ -82,6 +91,30 @@ struct ServerConnectionSettingsView: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .raiunSettingsRowSurface()
+        wiFiRouteSection(current)
+        Section {
+          Toggle(
+            "Use cellular for cloud file reads",
+            isOn: Binding(
+              get: { !store.browsingDisallowsCellular },
+              set: { allowsCellular in
+                guard let current = scope else { return }
+                store.setBrowsingDisallowsCellular(
+                  !allowsCellular, context: context, in: current.scene)
+              })
+          )
+          .disabled(current == nil)
+          .accessibilityIdentifier("server-connection.cellular-browsing")
+        } footer: {
+          Text(
+            """
+            Applies to listings, search, file previews, server thumbnails and offline downloads \
+            for all accounts. Other requests use their usual connection settings.
+            """
+          )
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        .raiunSettingsRowSurface()
         Section {
           Button("Test HTTPS connection") {
             guard let current = scope else { return }
@@ -108,13 +141,21 @@ struct ServerConnectionSettingsView: View {
             guard scope != nil else { return }
             showsCertificateTest = true
           } label: {
-            Label("Test client certificate", systemImage: "checkmark.shield")
+            Label("Client certificate", systemImage: "checkmark.shield")
               .fixedSize(horizontal: false, vertical: true)
           }
-          .disabled(current == nil)
+          .disabled(current == nil || store.browsingWiFiRoute != nil)
           .accessibilityIdentifier("server-connection.client-certificate")
-          .raiunSettingsRowSurface()
+          if let current, store.browsingCertificate != nil {
+            Text("A client certificate is enabled for cloud file reads.")
+              .fixedSize(horizontal: false, vertical: true)
+            Button("Remove client certificate", role: .destructive) {
+              store.removeBrowsingCertificate(context, in: current.scene)
+            }
+            .accessibilityIdentifier("server-connection.remove-client-certificate")
+          }
         }
+        .raiunSettingsRowSurface()
       } else {
         Text("Server connection is unavailable.")
           .raiunSettingsRowSurface()
@@ -134,6 +175,9 @@ struct ServerConnectionSettingsView: View {
     .onAppear { visible = true }
     .onDisappear {
       visible = false
+      routeRequest = nil
+      routeFailure = nil
+      localAddress = ""
       reset()
     }
     .onChange(of: current) { _, next in
@@ -168,6 +212,106 @@ struct ServerConnectionSettingsView: View {
         reset()
       }
     }
+    .task(id: routeRequest) {
+      guard let routeRequest else { return }
+      defer {
+        if self.routeRequest == routeRequest { self.routeRequest = nil }
+      }
+      guard routeRequest.scope == scope else { return }
+      do {
+        try await store.enableBrowsingWiFiRoute(
+          localAddress: routeRequest.address, context: context, in: routeRequest.scope.scene,
+          revision: routeRequest.scope.revision)
+        localAddress = ""
+      } catch {
+        guard !Task.isCancelled, self.routeRequest == routeRequest else { return }
+        switch error {
+        case WiFiRouteNetwork.SetupError.permissionRequested:
+          routeFailure = "Allow Precise Location, then select Test and enable again."
+        case WiFiRouteNetwork.SetupError.permission:
+          routeFailure = "Allow Precise Location in iOS Settings, then try again."
+        case WiFiRouteNetwork.SetupError.unavailable, WiFiRouteNetwork.SetupError.differentNetwork:
+          routeFailure = "Join the Wi-Fi network you want to use, then try again."
+        case CloudError.invalidEndpoint:
+          routeFailure = "Enter a private IPv4 address for the same HTTPS server."
+        case is CancellationError:
+          break
+        default:
+          routeFailure =
+            "Could not verify the local HTTPS connection. Check the address and Local Network access."
+        }
+      }
+    }
+  }
+
+  private func wiFiRouteSection(_ current: Scope?) -> some View {
+    Section {
+      if let route = store.browsingWiFiRoute {
+        LabeledContent("Selected Wi-Fi", value: route.networkName)
+        LabeledContent("Local IPv4 address", value: route.localAddress)
+        Text(
+          "If the Wi-Fi name changes or is unavailable, new requests use the usual server address."
+        )
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        Toggle(
+          "Use local address for file changes",
+          isOn: Binding(
+            get: { store.routesForegroundFileChanges },
+            set: { enabled in
+              guard let current = scope else { return }
+              store.setRoutesForegroundFileChanges(enabled, context: context, in: current.scene)
+            })
+        )
+        .disabled(current == nil || routeRequest != nil)
+        .accessibilityIdentifier("server-connection.wifi-file-changes")
+        Text(
+          "Includes uploads from the Files picker, folder creation, rename, copy, move and deletion of individual files."
+        )
+        .font(.footnote)
+        .fixedSize(horizontal: false, vertical: true)
+        Button("Remove Wi-Fi route", role: .destructive) {
+          guard let current = scope else { return }
+          store.removeBrowsingWiFiRoute(context, in: current.scene)
+        }
+        .disabled(current == nil)
+        .accessibilityIdentifier("server-connection.wifi-remove")
+      } else if store.browsingCertificate != nil {
+        Text("Remove the client certificate for cloud file reads before setting up a Wi-Fi route.")
+      } else {
+        TextField("Local IPv4 address", text: $localAddress)
+          .textContentType(.URL)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .disabled(current == nil || routeRequest != nil)
+          .accessibilityIdentifier("server-connection.wifi-address")
+        Button("Test and enable on current Wi-Fi") {
+          guard let current = scope else { return }
+          routeFailure = nil
+          routeRequest = RouteRequest(
+            scope: current, address: localAddress.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        .disabled(current == nil || localAddress.isEmpty || routeRequest != nil)
+        .accessibilityIdentifier("server-connection.wifi-enable")
+        if routeRequest != nil { ProgressView("Testing Wi-Fi route…") }
+        if let routeFailure {
+          Text(routeFailure)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("server-connection.wifi-result")
+        }
+      }
+    } header: {
+      Text("Local address on Wi-Fi")
+    } footer: {
+      Text(
+        """
+        Uses the local address for cloud file reads on this Wi-Fi during this sign-in. Use the same \
+        HTTPS name, port and server path on both networks.
+        """
+      )
+      .fixedSize(horizontal: false, vertical: true)
+    }
+    .raiunSettingsRowSurface()
   }
 
   @ViewBuilder

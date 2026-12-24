@@ -226,3 +226,64 @@ final class SpaceMemberRemovalTests: XCTestCase {
     HTTPResponse(status: status, body: body, url: url)
   }
 }
+
+extension SpaceMemberRemovalTests {
+  private static func vaultFixture() throws -> (
+    EncryptedSpaceMembership, HTTPResponse, HTTPResponse
+  ) {
+    var drive = Fixture.drive()
+    drive["@libre.graph.contentType"] = "application/vnd.opencloud.vault"
+    let locator = EncryptedSpaceLocator(
+      accountID: Fixture.account.id, server: Fixture.server, id: Fixture.space.id,
+      name: try XCTUnwrap(drive["name"] as? String), rootItemID: Fixture.space.rootItemID,
+      advertisedRoot: Fixture.space.davRoot)
+    let binding = EncryptedSpaceMembership(
+      locator: locator, verifiedProof: Data(EncryptedSpaceFixtures.token.utf8), session: UUID())
+    let discovery = try Fixture.response(["value": [drive]])
+    let xml = EncryptedSpaceFixtures.xml(href: Fixture.space.davRoot.absoluteString)
+    return (
+      binding, HTTPResponse(status: 200, body: discovery.body, url: driveURL),
+      HTTPResponse(status: 207, body: Data(xml.utf8), url: Fixture.space.davRoot)
+    )
+  }
+
+  func testEncryptedMembersRequireBoundProjectMarkerAndExactProofBeforeChangingGrant() async throws
+  {
+    let (vault, drive, root) = try Self.vaultFixture()
+    for scenario in ["allowed", "differentProof", "ordinary", "changedAfterReview"] {
+      let badRoot = HTTPResponse(
+        status: 207,
+        body: Data(
+          EncryptedSpaceFixtures.xml(
+            href: Fixture.space.davRoot.absoluteString,
+            id: scenario == "differentProof" ? "root" : "replacement",
+            proof: String(EncryptedSpaceFixtures.token.dropLast()) + "A"
+          ).utf8), url: Fixture.space.davRoot)
+      let grant = try Self.permissions([Self.member()])
+      let transport = try RemovalTransport([
+        scenario == "ordinary" ? Self.discovery() : drive,
+        scenario == "differentProof" ? badRoot : root, grant,
+        drive, root, grant, scenario == "changedAfterReview" ? badRoot : root,
+        Self.acknowledgement(), drive, root, Self.permissions([]),
+      ])
+      let client = SpaceMembersClient(
+        account: Fixture.account, metadataTransport: transport, permissionsTransport: transport,
+        vault: vault)
+      do {
+        let listing = try await client.list(in: vault.space, credential: Self.credential)
+        let removal = try listing.prepareRemoval(permissionID: "grant")
+        let after = try await client.removeMember(
+          removal, credential: Self.credential, requireCurrent: {})
+        XCTAssertTrue(after.members.isEmpty)
+        XCTAssertEqual(scenario, "allowed")
+      } catch {
+        XCTAssertNotEqual(scenario, "allowed", String(describing: error))
+      }
+      let sent = await transport.requests.map(\.httpMethod)
+      XCTAssertEqual(sent.filter { $0 == "DELETE" }.count, scenario == "allowed" ? 1 : 0)
+      if scenario == "ordinary" { XCTAssertEqual(sent, ["GET"]) }
+      if scenario == "differentProof" { XCTAssertEqual(sent, ["GET", "PROPFIND"]) }
+      if scenario == "changedAfterReview" { XCTAssertEqual(sent.last, "PROPFIND") }
+    }
+  }
+}

@@ -142,6 +142,154 @@ final class EncryptedCameraBackupPlanTests: XCTestCase {
         profileRevision: revision, account: account, destination: child, proof: Data([4])))
   }
 
+  private func grant(_ account: CloudAccount, id: UUID? = nil, bookmark: Data = Data([1])) throws
+    -> Plan.SourceGrant
+  {
+    let encoded = try JSONSerialization.data(withJSONObject: [
+      "version": 1, "accountID": account.id, "server": account.server.absoluteString,
+      "bookmark": bookmark.base64EncodedString(),
+    ])
+    let folder = try JSONDecoder().decode(FolderBackupSource.self, from: encoded)
+    return try folder.cameraGrant(sourceID: id ?? source, account: account)
+  }
+
+  func testDirectFolderReopensWithoutAnOrdinaryBackupAndRejectsAnotherGrant() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let (_, child) = try await directory()
+    let key = SymmetricKey(data: Data(repeating: 9, count: 32))
+    // Repeated slash characters in Base64 must fit even at the maximum grant size.
+    let bookmark = Data(repeating: 0xff, count: FolderBackupSource.maximumBookmarkBytes)
+    let encoded = try JSONSerialization.data(withJSONObject: [
+      "version": 1, "accountID": account.id, "server": account.server.absoluteString,
+      "bookmark": bookmark.base64EncodedString(),
+    ])
+    let folder = try JSONDecoder().decode(FolderBackupSource.self, from: encoded)
+    let picked = try Plan.PickedFolder(folder: folder, name: "Synthetic camera source")
+    let grant = try folder.cameraGrant(sourceID: source, account: account)
+    let setup = try Plan.Setup(
+      grant: grant, folderDigest: Data(repeating: 5, count: 32), activatedAt: activated,
+      account: account, destination: child, proof: Data([7]), picked: picked)
+    let sealed = try setup.seal(accountID: account.id, using: key)
+    XCTAssertNil(sealed.range(of: Data(picked.name.utf8)))
+    XCTAssertNil(sealed.range(of: bookmark.prefix(128)))
+    let restored = try Plan.Setup(opening: sealed, accountID: account.id, using: key)
+    XCTAssertEqual(try restored.pickedFolder(account: account), picked)
+    XCTAssertEqual(restored, setup)
+    let bound = try restored.selection(
+      profileRevision: nil, grant: grant, account: account, destination: child, proof: Data([7]))
+    XCTAssertEqual(bound.activatedAt, activated)
+    let other = CloudAccount(id: "other", server: account.server, displayName: "Other")
+    XCTAssertThrowsError(try restored.pickedFolder(account: other))
+    let different = try self.grant(account)
+    XCTAssertThrowsError(
+      try restored.requireSource(profileRevision: nil, grant: different, account: account))
+    XCTAssertThrowsError(
+      try Plan.Setup(
+        grant: different, folderDigest: Data(repeating: 5, count: 32), activatedAt: activated,
+        account: account, destination: child, proof: Data([7]), picked: picked))
+    XCTAssertThrowsError(try Plan.PickedFolder(folder: folder, name: "../camera"))
+    XCTAssertThrowsError(try Plan.PickedFolder(folder: folder, name: ""))
+  }
+
+  func testGrantSurvivesUnrelatedProfileEditsWithoutChangingActivation() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let key = SymmetricKey(data: Data(repeating: 7, count: 32))
+    let proof = Data([8])
+    let (_, child) = try await directory()
+    let setup = try Plan.Setup(
+      grant: grant(account), folderDigest: Data(repeating: 9, count: 32),
+      activatedAt: activated, account: account, destination: child, proof: proof)
+    let original = try setup.selection(
+      profileRevision: UUID(), grant: grant(account), account: account, destination: child,
+      proof: proof)
+    let bytes = try setup.seal(accountID: account.id, using: key)
+    let restored = try Plan.Setup(opening: bytes, accountID: account.id, using: key)
+    let current = try restored.selection(
+      profileRevision: UUID(), grant: grant(account), account: account, destination: child,
+      proof: proof)
+    XCTAssertEqual(current.activationID, original.activationID)
+    XCTAssertEqual(current.activatedAt, activated)
+    XCTAssertEqual(current.sourceID, source)
+    let first = try scan(original, [file()])
+    let second = try scan(current, [file()], elapsed: 10_000)
+    XCTAssertEqual(
+      try Plan.candidates(previous: first, current: second, selection: current).count, 1)
+  }
+
+  func testGrantRejectsReplacedSourceAccountServerAndMissingEvidence() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let other = CloudAccount(id: "other", server: account.server, displayName: "Other")
+    let server = CloudAccount(
+      id: account.id, server: URL(string: "https://other.invalid")!, displayName: "Other")
+    let proof = Data([8])
+    let (_, child) = try await directory()
+    let setup = try Plan.Setup(
+      grant: grant(account), folderDigest: Data(repeating: 9, count: 32),
+      activatedAt: activated, account: account, destination: child, proof: proof)
+    let changed: [Plan.SourceGrant?] = [
+      try grant(other), try grant(server), try grant(account, id: UUID()),
+      try grant(account, bookmark: Data([1, 0])), nil,
+    ]
+    for evidence in changed {
+      XCTAssertThrowsError(
+        try setup.selection(
+          profileRevision: UUID(), grant: evidence, account: account, destination: child,
+          proof: proof))
+    }
+    XCTAssertThrowsError(
+      try setup.selection(
+        profileRevision: nil, grant: grant(account), account: account, destination: child,
+        proof: proof))
+    XCTAssertThrowsError(
+      try setup.selection(
+        profileRevision: UUID(), grant: grant(account), account: account, destination: child,
+        proof: Data([9])))
+    XCTAssertThrowsError(try grant(account, bookmark: Data()))
+  }
+
+  func testFolderEvidenceRejectsMovesAndReplacementButAllowsNewChildren() async throws {
+    let manager = FileManager.default
+    let parent = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let original = parent.appendingPathComponent("original", isDirectory: true)
+    let moved = parent.appendingPathComponent("moved", isDirectory: true)
+    try manager.createDirectory(at: original, withIntermediateDirectories: true)
+    defer { try? manager.removeItem(at: parent) }
+    let account = EncryptedSpaceFixtures.account
+    let (_, child) = try await directory()
+    func evidence(_ url: URL) throws -> Data {
+      try FolderBackupSource.cameraFolderDigest(url, expected: url)
+    }
+    let setup = try Plan.Setup(
+      grant: grant(account), folderDigest: evidence(original),
+      activatedAt: activated, account: account, destination: child, proof: Data([7]))
+    try Data([5]).write(to: original.appendingPathComponent("image.jpg"))
+    XCTAssertNoThrow(try setup.requireFolder(evidence(original)))
+    try manager.moveItem(at: original, to: moved)
+    XCTAssertThrowsError(try setup.requireFolder(evidence(moved))) {
+      XCTAssertEqual($0 as? Plan.Failure, .changedSource)
+    }
+    XCTAssertThrowsError(try FolderBackupSource.cameraFolderDigest(moved, expected: original))
+    try manager.createDirectory(at: original, withIntermediateDirectories: false)
+    XCTAssertThrowsError(try setup.requireFolder(evidence(original)))
+  }
+
+  func testLegacySetupCannotUpgradeBySupplyingNewGrant() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let key = SymmetricKey(data: Data(repeating: 3, count: 32))
+    let (_, child) = try await directory()
+    let revision = UUID()
+    let setup = try Plan.Setup(
+      sourceID: source, profileRevision: revision, activatedAt: activated, account: account,
+      destination: child, proof: Data([7]))
+    let restored = try Plan.Setup(
+      opening: setup.seal(accountID: account.id, using: key), accountID: account.id, using: key)
+    let current = try grant(account)
+    XCTAssertNoThrow(
+      try restored.requireSource(profileRevision: revision, grant: current, account: account))
+    XCTAssertThrowsError(
+      try restored.requireSource(profileRevision: UUID(), grant: current, account: account))
+  }
+
   func testSavedSetupRejectsOtherSignInKeyAndCorruption() async throws {
     let account = EncryptedSpaceFixtures.account
     let key = SymmetricKey(data: Data(repeating: 0x42, count: 32))
@@ -233,6 +381,24 @@ final class EncryptedCameraBackupPlanTests: XCTestCase {
       try Plan.candidates(previous: first, current: second, selection: chosen).count, 16)
   }
 
+  func testCameraInventoryRejectsEquivalentDestinationNamesBeforeReview() async throws {
+    let (_, child) = try await directory()
+    let chosen = try selection(child)
+    let first = file("one", path: ["café.jpg"])
+    let equivalents = ["cafe\u{301}.jpg", "CAFÉ.JPG", "ｃａｆé.jpg"]
+    let prior = try scan(chosen, [first])
+    for name in equivalents {
+      let second = file("two", path: [name])
+      XCTAssertThrowsError(try scan(chosen, [first, second], elapsed: 10_000)) {
+        XCTAssertEqual($0 as? Plan.Failure, .duplicateIdentity)
+      }
+    }
+    let distinct = file("two", path: ["cafe-2.jpg"])
+    let current = try scan(chosen, [first, distinct], elapsed: 10_000)
+    let pages = try Plan.ReviewPages(previous: prior, current: current, selection: chosen)
+    XCTAssertEqual(try pages.files(on: 0, checking: current), [first])
+  }
+
   func testCameraPagesAdvancePastOccupiedBatchAndRecheckExactSource() async throws {
     let (_, child) = try await directory()
     let chosen = try selection(child)
@@ -270,5 +436,131 @@ final class EncryptedCameraBackupPlanTests: XCTestCase {
     XCTAssertEqual(try pages.files(on: 0, checking: current), files)
     let renamed = try scan(chosen, [file(path: ["cafe\u{301}.jpg"])], elapsed: 12_000)
     XCTAssertThrowsError(try pages.files(on: 0, checking: renamed))
+  }
+
+  private func photoRow(
+    _ id: String, live: Bool = false, created: TimeInterval = 1_010,
+    filename: String = "shot.jpg", paired: Bool = true
+  ) throws -> PhotoBackupSchedulePage.Asset {
+    var resources = [
+      PhotoBackupResource(kind: .photo, filename: filename, typeIdentifier: "public.jpeg")
+    ]
+    if live && paired {
+      resources.append(
+        PhotoBackupResource(
+          kind: .pairedVideo, filename: "shot.mov", typeIdentifier: "public.movie"))
+    }
+    return .init(
+      cursor: try PhotoBackupPageCursor(identifier: id),
+      metadata: PhotoBackupAsset(
+        identifier: id, media: .photo, livePhoto: live,
+        created: Date(timeIntervalSince1970: created), resources: resources))
+  }
+
+  private func photoPage(
+    _ rows: [PhotoBackupSchedulePage.Asset], setup: Plan.Setup,
+    in folder: EncryptedDirectory, access: PhotoBackupAccess = .full, more: Bool = false
+  ) throws -> EncryptedPhotoPage {
+    try EncryptedPhotoPage(
+      rows: rows.sorted { $0.cursor < $1.cursor }, access: access, setup: setup,
+      account: EncryptedSpaceFixtures.account, destination: folder, proof: Data([3]),
+      observedAt: Date(timeIntervalSince1970: 1_200), moreAssets: more)
+  }
+
+  func testPhotosApprovalReopensOnlyAtBoundVaultWithoutFilesGrant() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let (root, folder) = try await directory()
+    let setup = try Plan.Setup(
+      photosAfter: activated, account: account, destination: folder, proof: Data([3]))
+    let key = SymmetricKey(data: Data(repeating: 2, count: 32))
+    let sealed = try setup.seal(accountID: account.id, using: key)
+    let restored = try Plan.Setup(opening: sealed, accountID: account.id, using: key)
+    XCTAssertTrue(restored.usesPhotos)
+    XCTAssertEqual(restored, setup)
+    XCTAssertThrowsError(
+      try setup.requireSource(profileRevision: UUID(), grant: grant(account), account: account))
+    XCTAssertThrowsError(
+      try setup.photoSelection(account: account, destination: root, proof: Data([3])))
+    XCTAssertThrowsError(
+      try setup.photoSelection(account: account, destination: folder, proof: Data([4])))
+    let other = try await directory(childID: "replaced")
+    XCTAssertThrowsError(try photoPage([], setup: setup, in: other.1))
+    let files = try Plan.Setup(
+      grant: grant(account), folderDigest: Data(repeating: 1, count: 32),
+      activatedAt: activated, account: account, destination: folder, proof: Data([3]))
+    XCTAssertFalse(files.usesPhotos)
+    XCTAssertThrowsError(try photoPage([], setup: files, in: folder))
+  }
+
+  func testPhotoReceiptsSeparateResourcesAndSurviveCursorAndRestart() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let (_, folder) = try await directory()
+    let setup = try Plan.Setup(
+      photosAfter: activated, account: account, destination: folder, proof: Data([3]))
+    let rows = try [photoRow("live", live: true), photoRow("same-name")]
+    let page = try photoPage(rows, setup: setup, in: folder, more: true)
+    XCTAssertEqual(page.items.count, 3)
+    let receipts = page.items.map { $0.receipt.storageName }
+    XCTAssertEqual(Set(receipts).count, 3)
+    let next = try setup.advancing(after: page)
+    XCTAssertNotNil(next.photoCursor)
+    XCTAssertThrowsError(try next.advancing(after: page))
+    let key = SymmetricKey(data: Data(repeating: 5, count: 32))
+    let restored = try Plan.Setup(
+      opening: next.seal(accountID: account.id, using: key), accountID: account.id, using: key)
+    XCTAssertEqual(restored, next)
+    let reread = try photoPage(rows, setup: restored, in: folder)
+    XCTAssertFalse(reread.hasMore)
+    XCTAssertNil(try restored.advancing(after: reread).photoCursor)
+    XCTAssertEqual(reread.items.map { $0.receipt.storageName }, receipts)
+    for item in page.items {
+      XCTAssertThrowsError(try item.admit(byteCount: 0))
+      XCTAssertThrowsError(try item.admit(byteCount: EncryptedCameraSelection.maximumBytes + 1))
+      let larger = try item.admit(byteCount: 512 * 1_024 * 1_024 + 1)
+      XCTAssertEqual(larger.file.size, 536_870_913)
+      let checked = try item.admit(byteCount: EncryptedCameraSelection.maximumBytes)
+      XCTAssertTrue(checked.matchesDestination(folder))
+      XCTAssertEqual(setup.uploadID(for: checked.file).storageName, item.receipt.storageName)
+      XCTAssertNoThrow(try EncryptedCameraUniqueName(file: checked.file))
+    }
+  }
+
+  func testPhotosRejectLimitedAccessStaleDatesAndAmbiguousInventory() async throws {
+    let (_, folder) = try await directory()
+    let setup = try Plan.Setup(
+      photosAfter: activated, account: EncryptedSpaceFixtures.account, destination: folder,
+      proof: Data([3]))
+    let row = try photoRow("a")
+    for access in [PhotoBackupAccess.denied, .limited, .notDetermined, .restricted] {
+      XCTAssertThrowsError(try photoPage([row], setup: setup, in: folder, access: access))
+    }
+    for created in [999.0, 1_000, 1_201] {
+      XCTAssertThrowsError(
+        try photoPage([photoRow("a", created: created)], setup: setup, in: folder))
+    }
+    XCTAssertThrowsError(try photoPage([row, row], setup: setup, in: folder))
+    let mismatch = PhotoBackupSchedulePage.Asset(
+      cursor: try PhotoBackupPageCursor(identifier: "b"), metadata: row.metadata)
+    XCTAssertThrowsError(try photoPage([mismatch], setup: setup, in: folder))
+    let page = try photoPage(
+      [
+        photoRow("x", live: true, paired: false), photoRow("y", filename: "../other.jpg"),
+        photoRow("z", filename: String(repeating: "a", count: 126) + ".jpg"), row,
+      ], setup: setup, in: folder)
+    XCTAssertEqual(page.skipped, 3)
+    XCTAssertEqual(page.items.map(\.label), ["shot.jpg"])
+  }
+
+  func testEncryptedPhotoPageBudgetDoesNotSplitLivePhoto() async throws {
+    let (_, folder) = try await directory()
+    let setup = try Plan.Setup(
+      photosAfter: activated, account: EncryptedSpaceFixtures.account, destination: folder,
+      proof: Data([3]))
+    let rows = try (0..<8).map { try photoRow(String($0)) }.sorted { $0.cursor < $1.cursor }
+    let pair = try photoRow(XCTUnwrap(rows.last?.metadata?.identifier), live: true)
+    let page = try photoPage(Array(rows.prefix(7)) + [pair], setup: setup, in: folder)
+    XCTAssertEqual(page.items.count, 7)
+    XCTAssertEqual(try setup.advancing(after: page).photoCursor, rows[6].cursor)
+    XCTAssertThrowsError(try photoPage(rows + [photoRow("overflow")], setup: setup, in: folder))
   }
 }

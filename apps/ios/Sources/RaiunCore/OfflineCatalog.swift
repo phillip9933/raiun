@@ -7,16 +7,18 @@ public struct OfflineRecord: Codable, Identifiable, Hashable, Sendable {
   public let item: CloudItem
   public let spaceID: String
   public let savedAt: Date
+  public let draftHandoffOrigin: NewTextDraftOrigin?
 
   public init(
     id: String = UUID().uuidString, accountID: String, item: CloudItem,
-    spaceID: String, savedAt: Date = Date()
+    spaceID: String, savedAt: Date = Date(), draftHandoffOrigin: NewTextDraftOrigin? = nil
   ) {
     self.id = id
     self.accountID = accountID
     self.item = item
     self.spaceID = spaceID
     self.savedAt = savedAt
+    self.draftHandoffOrigin = draftHandoffOrigin
   }
 }
 
@@ -182,9 +184,29 @@ public struct OfflineCatalog {
         current.item.etag.map({ Data($0.utf8) }) == record.item.etag.map({ Data($0.utf8) }),
         current.item.url.absoluteString.utf8.elementsEqual(record.item.url.absoluteString.utf8)
       else { continue }
+      if let expected = record.draftHandoffOrigin,
+        current.draftHandoffOrigin?.matchesLocation(expected) != true
+      {
+        continue
+      }
       urls[record.id] = storedURL(record, account: account)
     }
     return urls
+  }
+
+  /// Reads a small account-scoped copy without recovering the catalog or repairing files.
+  public func readSavedCopy(
+    _ record: OfflineRecord, accountID: String, maximumBytes: Int
+  ) throws -> Data {
+    guard maximumBytes > 0, maximumBytes < Int.max,
+      let length = record.item.size, length > 0, length <= maximumBytes,
+      let url = try inspectionURLs(for: [record], accountID: accountID)[record.id]
+    else { throw OfflineCatalogError.invalidFile }
+    let bytes = try Self.readPrivateFile(url, maximumBytes: maximumBytes, expectedSize: length)
+    guard try inspectionURLs(for: [record], accountID: accountID)[record.id] == url else {
+      throw OfflineCatalogError.invalidRecord
+    }
+    return bytes
   }
 
   /// A replacement uses a fresh UUID and leaves the old file and entry intact
@@ -348,25 +370,49 @@ public struct OfflineCatalog {
   }
 
   private static func readInspectionIndex(_ file: URL) throws -> Data {
+    do {
+      return try readPrivateFile(file, maximumBytes: 8 * 1_024 * 1_024)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      throw OfflineCatalogError.invalidCatalog
+    }
+  }
+
+  private static func readPrivateFile(
+    _ file: URL, maximumBytes: Int, expectedSize: Int64? = nil
+  ) throws -> Data {
     try Task.checkCancellation()
-    // Foundation can abbreviate /private/var to /var. Use the system path
-    // directly, without resolving any link inside the app's storage.
+    // Normalize the system prefix without following links inside app storage.
     let canonical =
       file.path.hasPrefix("/var/") ? URL(fileURLWithPath: "/private" + file.path) : file
     let fd = canonical.withUnsafeFileSystemRepresentation { path in
       path.map { Darwin.open($0, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY) } ?? -1
     }
-    guard fd >= 0 else { throw OfflineCatalogError.invalidCatalog }
+    guard fd >= 0 else { throw OfflineCatalogError.invalidFile }
     defer { _ = Darwin.close(fd) }
-    var info = stat()
-    let maximumBytes = 8 * 1_024 * 1_024
-    guard Darwin.fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-      info.st_nlink == 1, info.st_size > 0, info.st_size <= Int64(maximumBytes)
-    else { throw OfflineCatalogError.invalidCatalog }
-    // Catalog writes replace the index atomically. Read a single, bounded snapshot from the fd.
+    var before = stat()
+    guard Darwin.fstat(fd, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
+      before.st_nlink == 1, before.st_size > 0, before.st_size <= maximumBytes,
+      expectedSize.map({ $0 == before.st_size }) ?? true
+    else { throw OfflineCatalogError.invalidFile }
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-    guard let bytes = try handle.read(upToCount: Int(info.st_size) + 1), bytes.count == info.st_size
-    else { throw OfflineCatalogError.invalidCatalog }
+    guard let bytes = try handle.read(upToCount: Int(before.st_size) + 1),
+      bytes.count == before.st_size
+    else { throw OfflineCatalogError.invalidFile }
+    if expectedSize != nil {
+      // Copies must remain current throughout the read. The index can be
+      // replaced atomically, so an open descriptor already gives a snapshot of it.
+      var current = stat()
+      guard Darwin.lstat(canonical.path, &current) == 0,
+        current.st_dev == before.st_dev, current.st_ino == before.st_ino,
+        current.st_nlink == 1, current.st_size == before.st_size,
+        current.st_ctimespec.tv_sec == before.st_ctimespec.tv_sec,
+        current.st_ctimespec.tv_nsec == before.st_ctimespec.tv_nsec,
+        current.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec,
+        current.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec
+      else { throw OfflineCatalogError.invalidFile }
+    }
     try Task.checkCancellation()
     return bytes
   }

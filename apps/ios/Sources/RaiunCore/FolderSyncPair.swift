@@ -12,6 +12,8 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   public private(set) var lastVerifiedCopy: Date?
   public private(set) var automaticDownloads: Bool?
   private var automaticDownloadsRequireCharging: Bool?
+  // A foreground schedule must never acquire background writes through an upgrade.
+  public private(set) var backgroundConsent: UUID?
   private var automaticMatchingSubfolders: Bool?
   private var automaticCreateDeviceFolders: Bool?
 
@@ -24,6 +26,14 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   }
   private var pendingDeviceFolder: PendingDeviceFolder?
   public var hasPendingDeviceFolder: Bool { pendingDeviceFolder != nil }
+  public var hasUnconfirmedOperation: Bool {
+    func pending(_ receipt: Receipt) -> Bool {
+      receipt.digest == nil || receipt.editInFlight != nil
+    }
+    return hasPendingDeviceFolder || receipts.contains(where: pending)
+      || branches?.contains { $0.receipts.contains(where: pending) } == true
+  }
+
   public var createsDeviceFolders: Bool {
     includesMatchingSubfolders && automaticCreateDeviceFolders == true
   }
@@ -183,11 +193,30 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     }
   }
 
+  /// Interrupted downloads may be retried individually. Never include a
+  /// pending receipt in a new-file group from the same manual comparison.
+  public func pendingFileNames(in path: FolderSyncPath) throws -> Set<Data> {
+    let index = try branchIndex(for: path)
+    let records = path.steps.isEmpty ? receipts : (index.flatMap { branches?[$0].receipts } ?? [])
+    return Set(
+      records.compactMap { receipt in
+        receipt.digest == nil || receipt.editInFlight != nil ? Data(receipt.name.utf8) : nil
+      })
+  }
+
   /// A manual server-copy offer can also represent two conflicting edits or a
   /// missing baseline. Only a verified, unchanged device original permits an
   /// automatic sibling. A missing copy of a previously saved version is manual.
   func eligibleCloudEdits(in path: FolderSyncPath) throws -> [Data: FolderSyncDecision.Baseline] {
     guard syncsEdits else { return [:] }
+    return try verifiedOriginals(in: path)
+  }
+
+  /// Manual review can use the most recent verified pair without enabling
+  /// automatic edits. An uncertain receipt must be resolved individually.
+  public func verifiedOriginals(in path: FolderSyncPath) throws -> [Data: FolderSyncDecision
+    .Baseline]
+  {
     let index = try branchIndex(for: path)
     let records = path.steps.isEmpty ? receipts : (index.flatMap { branches?[$0].receipts } ?? [])
     var originals: [Data: FolderSyncDecision.Baseline] = [:]
@@ -202,7 +231,7 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
 
   fileprivate mutating func setAutomaticDownloads(
     _ enabled: Bool, requiresCharging: Bool, syncEdits: Bool, includeMatchingSubfolders: Bool,
-    createDeviceFolders: Bool
+    createDeviceFolders: Bool, allowBackground: Bool
   ) throws {
     guard
       !enabled || !createDeviceFolders || (includeMatchingSubfolders && automaticDownloads != true)
@@ -211,12 +240,19 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     automaticCreateDeviceFolders = enabled && createDeviceFolders ? true : nil
     editConsent = enabled && syncEdits ? UUID() : nil
     automaticMatchingSubfolders = enabled && includeMatchingSubfolders ? true : nil
+    backgroundConsent = enabled && allowBackground ? UUID() : nil
     automaticDownloads = enabled
     automaticDownloadsRequireCharging = enabled && requiresCharging
   }
 
   private func canRecordHistory(in path: FolderSyncPath, branchIndex: Int?) -> Bool {
     path.steps.isEmpty || branchIndex != nil || (branches?.count ?? 0) < Self.maximumBranches
+  }
+
+  public func requireFolderCapacity(_ count: Int) throws {
+    guard count > 0, count <= Self.maximumBranches - (branches?.count ?? 0) else {
+      throw FolderSyncReview.Failure.tooLarge
+    }
   }
 
   /// Refuse even a one-sided proposal when the source could be a renamed
@@ -422,10 +458,10 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     lastVerifiedCopy = Date()
   }
 
-  fileprivate mutating func beginAutomaticServerCopy(
+  fileprivate mutating func markServerCopy(
     name: String, copy: FolderSyncDecision.ServerCopy
   ) throws {
-    guard syncsEdits, copy.previousDownload == nil,
+    guard copy.previousDownload == nil,
       let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
       receipts[index].editInFlight == nil,
       let baseline = try receipts[index].history().value.baseline,
@@ -439,12 +475,12 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     receipts[index].editInFlight = .serverCopy
   }
 
-  fileprivate mutating func beginAutomaticEdit(
-    name: String, previous: FolderSyncDecision.Baseline
+  fileprivate mutating func markUploadEdit(
+    name: String, previous: FolderSyncDecision.Baseline, individualRetry: Bool = false
   ) throws {
-    guard syncsEdits,
-      let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
-      receipts[index].editInFlight == nil,
+    guard let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
+      receipts[index].editInFlight == nil
+        || (individualRetry && receipts[index].editInFlight == .upload),
       try receipts[index].history().value.baseline == previous,
       serverCopies?.contains(where: { $0.name.utf8.elementsEqual(name.utf8) }) != true
     else { throw FolderSyncPreview.Failure.stale }
@@ -487,7 +523,8 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   }
 
   func validate(account: CloudAccount) throws {
-    guard editConsent == nil || automaticDownloads == true,
+    guard backgroundConsent == nil || automaticDownloads == true,
+      editConsent == nil || automaticDownloads == true,
       automaticMatchingSubfolders != true || automaticDownloads == true,
       automaticCreateDeviceFolders != true || includesMatchingSubfolders,
       !hasPendingDeviceFolder || createsDeviceFolders,
@@ -556,6 +593,7 @@ extension FolderBackupProfileStore {
 
   // Older readers must refuse schedules whose restrictions or pending writes they cannot enforce.
   private static func syncVersion(_ pairs: [FolderSyncPair]) -> Int {
+    if pairs.contains(where: { $0.backgroundConsent != nil }) { return 7 }
     if pairs.contains(where: { $0.createsDeviceFolders || $0.hasPendingDeviceFolder }) { return 6 }
     if pairs.contains(where: \.needsSubfolderAutomationSupport) { return 5 }
     if pairs.contains(where: \.needsEditSupport) { return 4 }
@@ -682,7 +720,7 @@ extension FolderBackupProfileStore {
     _ enabled: Bool, pairID: UUID, for account: CloudAccount, revision: UUID,
     requiresCharging: Bool = false, syncEdits: Bool = false,
     includeMatchingSubfolders: Bool = false,
-    createDeviceFolders: Bool = false
+    createDeviceFolders: Bool = false, allowBackground: Bool = false
   ) throws -> UUID {
     try updatePair(
       pairID, account: account, revision: revision, path: .init(), resolvingPending: !enabled
@@ -690,7 +728,7 @@ extension FolderBackupProfileStore {
       try $0.setAutomaticDownloads(
         enabled, requiresCharging: requiresCharging, syncEdits: syncEdits,
         includeMatchingSubfolders: includeMatchingSubfolders,
-        createDeviceFolders: createDeviceFolders)
+        createDeviceFolders: createDeviceFolders, allowBackground: allowBackground)
     }
   }
 
@@ -754,10 +792,10 @@ extension FolderBackupProfileStore {
     for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
   ) throws -> UUID {
     try updatePair(id, account: account, revision: revision, path: path) {
-      guard path.steps.isEmpty || $0.includesMatchingSubfolders else {
+      guard $0.syncsEdits, path.steps.isEmpty || $0.includesMatchingSubfolders else {
         throw FolderSyncPreview.Failure.stale
       }
-      try $0.beginAutomaticServerCopy(name: name, copy: copy)
+      try $0.markServerCopy(name: name, copy: copy)
     }
   }
 
@@ -768,10 +806,29 @@ extension FolderBackupProfileStore {
     for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
   ) throws -> UUID {
     try updatePair(id, account: account, revision: revision, path: path) {
-      guard path.steps.isEmpty || $0.includesMatchingSubfolders else {
+      guard $0.syncsEdits, path.steps.isEmpty || $0.includesMatchingSubfolders else {
         throw FolderSyncPreview.Failure.stale
       }
-      try $0.beginAutomaticEdit(name: name, previous: previous)
+      try $0.markUploadEdit(name: name, previous: previous)
+    }
+  }
+
+  /// Reserve the prior receipt before a manual replacement or a reviewed
+  /// server edit. Only a fresh, individual confirmation can retry a lost PUT.
+  public func beginReviewedEdit(
+    _ id: UUID, name: String, copy: FolderSyncPreview.Copy, grouped: Bool,
+    for account: CloudAccount, revision: UUID, path: FolderSyncPath = .init()
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: revision, path: path) {
+      switch copy {
+      case .uploadEdit(let local, let previous):
+        guard local != previous.local else { throw FolderSyncPreview.Failure.stale }
+        try $0.markUploadEdit(name: name, previous: previous, individualRetry: !grouped)
+      case .saveServerCopy(let sibling) where grouped:
+        try $0.markServerCopy(name: name, copy: sibling)
+      default:
+        throw FolderSyncPreview.Failure.manual
+      }
     }
   }
 

@@ -108,7 +108,7 @@ public struct FileVersionContentClient: Sendable {
   }
 }
 
-private actor VersionHeadAdmission {
+actor VersionHeadAdmission {
   private enum State { case awaitingResponse, accepted, closed }
   private var state = State.awaitingResponse
   private let url: URL
@@ -125,6 +125,9 @@ private actor VersionHeadAdmission {
     do {
       guard state == .awaitingResponse else { throw FileDownloadError.invalidResponse }
       try FileDownloader.validate(metadata, source: url, expectedETag: etag, expectedLength: length)
+      guard metadata.url.absoluteString.utf8.elementsEqual(url.absoluteString.utf8) else {
+        throw FileDownloadError.invalidResponse
+      }
       guard try metadata.header("Content-Length") != nil else {
         throw FileDownloadError.sizeMismatch
       }

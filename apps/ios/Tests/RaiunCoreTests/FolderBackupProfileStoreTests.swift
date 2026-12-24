@@ -5,6 +5,340 @@ import XCTest
 
 @MainActor
 final class FolderBackupProfileStoreTests: XCTestCase {
+  func testPhotoCursorSurvivesReopeningAndCannotCrossConsentOrReplayAStaleCursor() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    let other = account()
+    let space = try profile(for: owner).space
+    let folder = space.davRoot.appendingPathComponent("Camera")
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let setup = PhotoBackupSetup(from: day, through: day, timeZoneIdentifier: "UTC")
+    try store.setPhotoBackupSetup(setup, for: owner, space: space, folder: folder, itemID: "camera")
+    try store.setPhotoBackupAutomaticUpload(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let initial = try store.read(for: owner)
+    let target = try XCTUnwrap(initial.scheduledPhotoBackup)
+    let first = try PhotoBackupPageCursor(identifier: "local-first")
+    let second = try PhotoBackupPageCursor(identifier: "local-second")
+    try store.advancePhotoBackupCursor(first, after: nil, target: target, for: owner)
+
+    let reopened = FolderBackupProfileStore(library: library)
+    let cursor = try XCTUnwrap(reopened.read(for: owner).scheduledPhotoCursor)
+    XCTAssertEqual(cursor.marker, first)
+    XCTAssertEqual(try reopened.read(for: owner).schedule, initial.schedule)
+    XCTAssertNil(try reopened.read(for: other).scheduledPhotoCursor)
+    XCTAssertThrowsError(
+      try reopened.advancePhotoBackupCursor(second, after: nil, target: target, for: owner))
+    try reopened.advancePhotoBackupCursor(second, after: cursor, target: target, for: owner)
+    XCTAssertEqual(try reopened.read(for: owner).scheduledPhotoCursor?.marker, second)
+    XCTAssertThrowsError(
+      try reopened.advancePhotoBackupCursor(first, after: cursor, target: target, for: owner))
+
+    try store.setPhotoBackupScheduledCheck(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    XCTAssertEqual(try store.read(for: owner).scheduledPhotoCursor?.marker, second)
+    try store.setPhotoBackupAutomaticUpload(
+      false, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    XCTAssertNil(try reopened.read(for: owner).scheduledPhotoCursor)
+    XCTAssertThrowsError(
+      try reopened.advancePhotoBackupCursor(first, after: nil, target: target, for: owner))
+  }
+
+  func testPersistentBackupDeadlinesAreBoundToExactConsentAndDoNotChangeProfileRevision() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    let other = account()
+    let selected = try profile(for: owner).confirmingDestination(itemID: "destination")
+    let saved = try store.write([selected], for: owner, expectedRevision: nil)
+    XCTAssertTrue(saved.schedule.isEmpty)
+    let active = try store.setFolderBackupAutomaticUpload(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(saved.revision))
+    let original = try XCTUnwrap(active.schedule.first)
+    XCTAssertEqual(original.consentID, active.profiles.first?.automaticUploadID)
+    let reopening = FolderBackupProfileStore(library: library)
+    let claim = try reopening.moveBackupDeadline(
+      original, to: original.due.addingTimeInterval(120), for: owner)
+    XCTAssertThrowsError(try reopening.moveBackupDeadline(original, to: original.due, for: owner))
+    let persisted = try store.read(for: owner)
+    XCTAssertEqual(persisted.revision, active.revision)
+    XCTAssertEqual(persisted.schedule, [claim])
+    XCTAssertTrue(try store.read(for: other).schedule.isEmpty)
+    let disabled = try store.setFolderBackupAutomaticUpload(
+      false, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(active.revision))
+    XCTAssertTrue(disabled.schedule.isEmpty)
+    XCTAssertThrowsError(try reopening.moveBackupDeadline(claim, to: original.due, for: owner))
+  }
+
+  func testLegacyConsentGetsOneDeadlineAfterRelaunchWithoutChangingSettings() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    let selected = try profile(for: owner).confirmingDestination(itemID: "destination")
+    let saved = try store.write([selected], for: owner, expectedRevision: nil)
+    let active = try store.setFolderBackupScheduledCheck(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(saved.revision))
+    let leaf = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(
+        at: library.appendingPathComponent("FolderBackups"), includingPropertiesForKeys: nil
+      ).first(where: { $0.pathExtension == "json" }))
+    var record = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: leaf)) as? [String: Any])
+    record.removeValue(forKey: "schedule")
+    try JSONSerialization.data(withJSONObject: record).write(to: leaf, options: .atomic)
+    let wall = Date(timeIntervalSince1970: 1_767_225_600)
+    let first = try store.prepareBackupSchedule(for: owner, now: wall)
+    XCTAssertEqual(first.revision, active.revision)
+    XCTAssertEqual(first.schedule.first?.due, wall.addingTimeInterval(900))
+    XCTAssertEqual(first.schedule.first?.consentID, active.profiles.first?.scheduledCheckID)
+    XCTAssertNil(first.profiles.first?.automaticUploadID)
+    let reopened = FolderBackupProfileStore(library: library)
+    XCTAssertEqual(
+      try reopened.prepareBackupSchedule(for: owner, now: wall.addingTimeInterval(2_000)).schedule,
+      first.schedule)
+  }
+
+  func testAutomaticFolderUploadConsentIsSeparateAndRevokedByPlanChanges() throws {
+    let (_, store) = try fixture()
+    let owner = account()
+    let selected = try profile(for: owner).confirmingDestination(itemID: "destination")
+    let saved = try store.write([selected], for: owner, expectedRevision: nil)
+    let checks = try store.setFolderBackupScheduledCheck(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(saved.revision))
+    let checkID = try XCTUnwrap(checks.profiles.first?.scheduledCheckID)
+    XCTAssertNil(checks.profiles.first?.automaticUploadID)
+    let enabled = try store.setFolderBackupAutomaticUpload(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(checks.revision))
+    let active = try XCTUnwrap(store.read(for: owner).profiles.first)
+    let uploadID = try XCTUnwrap(active.automaticUploadID)
+    XCTAssertNotEqual(uploadID, checkID)
+    XCTAssertEqual(active.scheduledCheckID, checkID)
+    XCTAssertEqual(active.scheduledRunID, uploadID)
+    XCTAssertThrowsError(
+      try store.setFolderBackupAutomaticUpload(
+        false, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(checks.revision)))
+    let disabled = try store.setFolderBackupAutomaticUpload(
+      false, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(enabled.revision))
+    XCTAssertEqual(disabled.profiles.first?.scheduledRunID, checkID)
+    let reenabled = try store.setFolderBackupAutomaticUpload(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(disabled.revision))
+    XCTAssertNotEqual(reenabled.profiles.first?.automaticUploadID, uploadID)
+    let edited = try store.updateDateOrganization(
+      "NONE", profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(reenabled.revision))
+    XCTAssertNil(edited.profiles.first?.scheduledRunID)
+  }
+
+  func testFolderCreationConsentIsOffByDefaultAndCannotReturnAfterRevocation() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    let selected = try profile(for: owner).confirmingDestination(itemID: "destination")
+    let saved = try store.write([selected], for: owner, expectedRevision: nil)
+    let enabled = try store.setFolderBackupAutomaticUpload(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(saved.revision))
+    let original = try XCTUnwrap(enabled.profiles.first)
+    let upload = try XCTUnwrap(original.automaticUploadID)
+    XCTAssertFalse(original.allowsAutomaticFolderCreation)
+    let approved = try store.setFolderBackupAutomaticFolderCreation(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(enabled.revision),
+      expectedAutomaticUploadID: upload)
+    let approvedProfile = try XCTUnwrap(approved.profiles.first)
+    let approvedUpload = try XCTUnwrap(approvedProfile.automaticUploadID)
+    XCTAssertNotEqual(approvedUpload, upload)
+    XCTAssertFalse(approved.schedule.contains { $0.consentID == upload })
+    let reopened = FolderBackupProfileStore(library: library)
+    let persisted = try XCTUnwrap(reopened.read(for: owner).profiles.first)
+    XCTAssertTrue(persisted.allowsAutomaticFolderCreation)
+    XCTAssertThrowsError(
+      try store.setFolderBackupAutomaticFolderCreation(
+        false, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(approved.revision),
+        expectedAutomaticUploadID: upload))
+
+    let revoked = try store.setFolderBackupAutomaticFolderCreation(
+      false, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(approved.revision),
+      expectedAutomaticUploadID: approvedUpload)
+    let revokedProfile = try XCTUnwrap(revoked.profiles.first)
+    XCTAssertFalse(revokedProfile.allowsAutomaticFolderCreation)
+    XCTAssertNotEqual(revokedProfile.automaticUploadID, approvedUpload)
+    XCTAssertThrowsError(
+      try store.write([approvedProfile], for: owner, expectedRevision: revoked.revision))
+    let renewed = try store.setFolderBackupAutomaticFolderCreation(
+      true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(revoked.revision),
+      expectedAutomaticUploadID: XCTUnwrap(revokedProfile.automaticUploadID))
+    let renewedProfile = try XCTUnwrap(renewed.profiles.first)
+    let edited = try store.updateDateOrganization(
+      "NONE", profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(renewed.revision))
+    XCTAssertNil(edited.profiles.first?.automaticUploadID)
+    XCTAssertFalse(try XCTUnwrap(edited.profiles.first).allowsAutomaticFolderCreation)
+    let removed = try store.write([], for: owner, expectedRevision: edited.revision)
+    XCTAssertTrue(removed.schedule.isEmpty)
+    XCTAssertThrowsError(
+      try store.write([renewedProfile], for: owner, expectedRevision: removed.revision))
+  }
+
+  func testCameraFolderCreationIsBoundToCurrentUploadAndResetsTheCursor() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    let space = try profile(for: owner).space
+    let folder = space.davRoot.appendingPathComponent("Camera")
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let setup = PhotoBackupSetup(from: day, through: day, timeZoneIdentifier: "UTC")
+    try store.setPhotoBackupSetup(setup, for: owner, space: space, folder: folder, itemID: "camera")
+    try store.setPhotoBackupScheduledCheck(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    try store.setPhotoBackupAutomaticUpload(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let original = try XCTUnwrap(store.read(for: owner).scheduledPhotoBackup)
+    let upload = try XCTUnwrap(original.automaticUploadID)
+    XCTAssertFalse(original.allowsAutomaticFolderCreation)
+    let cursor = try PhotoBackupPageCursor(identifier: "local-first")
+    try store.advancePhotoBackupCursor(cursor, after: nil, target: original, for: owner)
+
+    try store.setPhotoBackupAutomaticFolderCreation(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera",
+      expectedAutomaticUploadID: upload)
+    let reopened = FolderBackupProfileStore(library: library)
+    let current = try reopened.read(for: owner)
+    let approved = try XCTUnwrap(current.scheduledPhotoBackup)
+    XCTAssertTrue(approved.allowsAutomaticFolderCreation)
+    XCTAssertNotEqual(approved.automaticUploadID, upload)
+    XCTAssertEqual(approved.checkOnlyID, original.checkOnlyID)
+    XCTAssertNil(current.scheduledPhotoCursor)
+    XCTAssertThrowsError(
+      try store.advancePhotoBackupCursor(cursor, after: nil, target: original, for: owner))
+    XCTAssertThrowsError(
+      try store.setPhotoBackupAutomaticFolderCreation(
+        false, for: owner, setup: setup, space: space, folder: folder, itemID: "camera",
+        expectedAutomaticUploadID: upload))
+
+    try store.setPhotoBackupAutomaticUpload(
+      false, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    try store.setPhotoBackupAutomaticUpload(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let reenabled = try XCTUnwrap(reopened.read(for: owner).scheduledPhotoBackup)
+    XCTAssertFalse(reenabled.allowsAutomaticFolderCreation)
+    XCTAssertNotEqual(reenabled.automaticUploadID, approved.automaticUploadID)
+  }
+
+  func testAutomaticCameraConsentRequiresExactSetupAndKeepsIndependentCheckOnlySetting() throws {
+    let (_, store) = try fixture()
+    let owner = account()
+    let space = try profile(for: owner).space
+    let folder = space.davRoot.appendingPathComponent("Camera")
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let setup = PhotoBackupSetup(from: day, through: day, timeZoneIdentifier: "UTC")
+    try store.setPhotoBackupSetup(setup, for: owner, space: space, folder: folder, itemID: "camera")
+    XCTAssertThrowsError(
+      try store.setPhotoBackupAutomaticUpload(
+        true, for: owner, setup: setup, space: space, folder: folder, itemID: "changed"))
+    let changed = PhotoBackupSetup(
+      from: day, through: day, timeZoneIdentifier: "UTC", dateOrganization: "NONE")
+    XCTAssertThrowsError(
+      try store.setPhotoBackupAutomaticUpload(
+        true, for: owner, setup: changed, space: space, folder: folder, itemID: "camera"))
+    try store.setPhotoBackupScheduledCheck(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let check = try XCTUnwrap(store.read(for: owner).scheduledPhotoBackup?.checkOnlyID)
+    XCTAssertNil(try store.read(for: owner).scheduledPhotoBackup?.automaticUploadID)
+    try store.setPhotoBackupAutomaticUpload(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let upload = try XCTUnwrap(store.read(for: owner).scheduledPhotoBackup?.automaticUploadID)
+    XCTAssertNotEqual(upload, check)
+    XCTAssertEqual(try store.read(for: owner).scheduledPhotoBackup?.checkOnlyID, check)
+    try store.setPhotoBackupAutomaticUpload(
+      false, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    XCTAssertEqual(try store.read(for: owner).scheduledPhotoBackup?.runID, check)
+    try store.setPhotoBackupScheduledCheck(
+      false, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    XCTAssertNil(try store.read(for: owner).scheduledPhotoBackup)
+    try store.setPhotoBackupAutomaticUpload(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let automaticOnly = try XCTUnwrap(store.read(for: owner).scheduledPhotoBackup)
+    XCTAssertNotEqual(automaticOnly.automaticUploadID, upload)
+    XCTAssertNil(automaticOnly.checkOnlyID)
+    try store.setPhotoBackupSetup(
+      changed, for: owner, space: space, folder: folder, itemID: "camera")
+    XCTAssertNil(try store.read(for: owner).scheduledPhotoBackup)
+  }
+
+  func testLegacyCameraCheckRecordDoesNotGrantAutomaticUpload() throws {
+    let (library, store) = try fixture()
+    let owner = account()
+    let space = try profile(for: owner).space
+    let folder = space.davRoot.appendingPathComponent("Camera")
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let setup = PhotoBackupSetup(from: day, through: day, timeZoneIdentifier: "UTC")
+    try store.setPhotoBackupSetup(setup, for: owner, space: space, folder: folder, itemID: "camera")
+    try store.setPhotoBackupScheduledCheck(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let before = try XCTUnwrap(store.read(for: owner).scheduledPhotoBackup?.checkOnlyID)
+    let leaf = try XCTUnwrap(
+      FileManager.default.contentsOfDirectory(
+        at: library.appendingPathComponent("FolderBackups"), includingPropertiesForKeys: nil
+      ).first(where: { $0.pathExtension == "json" }))
+    var record = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: leaf)) as? [String: Any])
+    var photo = try XCTUnwrap(record["photoBackup"] as? [String: Any])
+    var schedule = try XCTUnwrap(photo["scheduledCheck"] as? [String: Any])
+    schedule.removeValue(forKey: "automaticUploadID")
+    schedule.removeValue(forKey: "sourceChecksEnabled")
+    photo["scheduledCheck"] = schedule
+    record["photoBackup"] = photo
+    try JSONSerialization.data(withJSONObject: record).write(to: leaf, options: .atomic)
+    let reopened = try XCTUnwrap(store.read(for: owner).scheduledPhotoBackup)
+    XCTAssertEqual(reopened.runID, before)
+    XCTAssertNil(reopened.automaticUploadID)
+  }
+
+  func testFolderCheckRequiresExplicitConsentAndDisablesOnChange() throws {
+    let (_, store) = try fixture()
+    let owner = account()
+    let selected = try profile(for: owner).confirmingDestination(itemID: "destination")
+    let saved = try store.write([selected], for: owner, expectedRevision: nil)
+    XCTAssertNil(saved.profiles.first?.scheduledCheckID)
+    let revision = try XCTUnwrap(saved.revision)
+    let enabled = try store.setFolderBackupScheduledCheck(
+      true, profileID: selected.id, for: owner, expectedRevision: revision)
+    let consent = try XCTUnwrap(enabled.profiles.first?.scheduledCheckID)
+    let reopened = try XCTUnwrap(store.read(for: owner).profiles.first)
+    XCTAssertEqual(reopened.scheduledCheckID, consent)
+    XCTAssertThrowsError(
+      try store.setFolderBackupScheduledCheck(
+        false, profileID: selected.id, for: owner, expectedRevision: revision))
+    let changed = try store.write(
+      [reopened.withPaused(true)], for: owner, expectedRevision: enabled.revision)
+    XCTAssertNil(changed.profiles.first?.scheduledCheckID)
+    XCTAssertThrowsError(
+      try store.setFolderBackupScheduledCheck(
+        true, profileID: selected.id, for: owner, expectedRevision: XCTUnwrap(changed.revision)))
+  }
+
+  func testCameraCheckIsBoundToSavedSettingsAndExactDestination() throws {
+    let (_, store) = try fixture()
+    let owner = account()
+    let other = account()
+    let space = try profile(for: owner).space
+    let folder = space.davRoot.appendingPathComponent("Camera")
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let setup = PhotoBackupSetup(from: day, through: day, timeZoneIdentifier: "UTC")
+    try store.setPhotoBackupSetup(setup, for: owner, space: space, folder: folder, itemID: "camera")
+    XCTAssertNil(try store.read(for: owner).scheduledPhotoBackup)
+    XCTAssertThrowsError(
+      try store.setPhotoBackupScheduledCheck(
+        true, for: owner, setup: setup, space: space, folder: folder, itemID: "different"))
+    try store.setPhotoBackupScheduledCheck(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    let first = try XCTUnwrap(store.read(for: owner).scheduledPhotoBackup)
+    XCTAssertEqual(first.itemID, "camera")
+    XCTAssertEqual(first.folder, folder)
+    XCTAssertNil(try store.read(for: other).scheduledPhotoBackup)
+    try store.setPhotoBackupScheduledCheck(
+      false, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    XCTAssertNil(try store.read(for: owner).scheduledPhotoBackup)
+    try store.setPhotoBackupScheduledCheck(
+      true, for: owner, setup: setup, space: space, folder: folder, itemID: "camera")
+    XCTAssertNotEqual(try store.read(for: owner).scheduledPhotoBackup?.id, first.id)
+    try store.setPhotoBackupSetup(setup, for: owner, space: space, folder: folder, itemID: "camera")
+    XCTAssertNil(try store.read(for: owner).scheduledPhotoBackup)
+  }
+
   func testNewFilesBaselineSurvivesEditsAndRejectsReplacement() throws {
     let (_, store) = try fixture()
     let owner = account()

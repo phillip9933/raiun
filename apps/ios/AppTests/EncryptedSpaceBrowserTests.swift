@@ -102,17 +102,25 @@
       XCTAssertFalse(VaultPreview.supports(name: "notes.md.html"))
       XCTAssertFalse(VaultPreview.supports(name: "photo.jpg"))
       let source = "# Preview\n\n[A link](https://example.invalid/test)"
-      guard case .markdown(let blocks) = VaultPreview.render(source, name: "notes.MD") else {
+      guard case .markdown(let pages) = VaultPreview.render(source, name: "notes.MD") else {
         return XCTFail("Eligible in-memory Markdown stayed unformatted.")
       }
+      XCTAssertEqual(pages, [source])
+      let blocks = MarkdownPreviewBlock.render(try XCTUnwrap(pages.first))
       XCTAssertEqual(try XCTUnwrap(blocks.first).kind, .heading(1))
       XCTAssertTrue(
         blocks.allSatisfy { block in
           block.content.runs.allSatisfy { $0.link == nil && $0.imageURL == nil }
         })
       let large = String(repeating: "x", count: 16 * 1_024 + 1)
-      guard case .plain(let value) = VaultPreview.render(large, name: "large.md") else {
-        return XCTFail("Markdown parsing went beyond the presentation limit.")
+      guard case .markdown(let split) = VaultPreview.render(large, name: "large.md") else {
+        return XCTFail("Larger Markdown did not use paged presentation.")
+      }
+      XCTAssertEqual(split.count, 2)
+      XCTAssertTrue(split.allSatisfy { $0.utf8.count <= 16 * 1_024 })
+      XCTAssertEqual(Data(split.joined().utf8), Data(large.utf8))
+      guard case .plain(let value) = VaultPreview.render(large, name: "large.txt") else {
+        return XCTFail("Plain text must never be parsed as Markdown.")
       }
       XCTAssertEqual(value, large)
     }

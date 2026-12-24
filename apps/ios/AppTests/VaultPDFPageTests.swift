@@ -33,6 +33,42 @@
       XCTAssertGreaterThan(pixelBytes[center], pixelBytes[center + 2])
     }
 
+    private func openFixtureVault() async throws -> (VaultCodecOwner, VaultCodecScope) {
+      let scope = VaultCodecScope(
+        accountID: "synthetic", server: URL(string: "https://vault.example.invalid")!,
+        spaceID: "space", rootID: "root", epoch: UUID())
+      let owner = VaultCodecOwner(scope: scope)
+      let proof = Data(
+        "UkNMT05FAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxjJdqt8tZwz4T4aqNHEYH6So6VL7q9CSyqqMsXVy3mVBuGfURA3SHYnF3y6oosH89wfxTYp"
+          .utf8)
+      try await owner.unlock(password: Array("potato".utf8), proof: proof, scope: scope)
+      return (owner, scope)
+    }
+
+    func testLargeScanRemainsPageBounded() async throws {
+      var pdf = try makePDF(pageCount: 2)
+      let marker = try XCTUnwrap(pdf.range(of: Data("startxref".utf8), options: .backwards))
+      let padding = String(repeating: "% Synthetic scan padding\n", count: 14_000)
+      pdf.insert(contentsOf: padding.utf8, at: marker.lowerBound)
+      XCTAssertGreaterThan(pdf.count, 262_144)
+      let (owner, scope) = try await openFixtureVault()
+      let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: target) }
+      let expected = pdf.count
+      let written = try await owner.encryptScan(&pdf, to: target, scope: scope)
+      XCTAssertTrue(pdf.isEmpty)
+      let ciphertext = try Data(contentsOf: target)
+      XCTAssertEqual(Int64(ciphertext.count), written)
+      let page = try await owner.withDecodedContent(
+        ciphertext, expectedPlaintextLength: expected, scope: scope, media: true
+      ) { (content: borrowing VaultContentBytes) in
+        try VaultPDFPage.render(content, pageNumber: 2)
+      }
+      await owner.seal()
+      XCTAssertEqual(page.pageCount, 2)
+      XCTAssertLessThanOrEqual(page.bitmap.width * page.bitmap.height, 4_000_000)
+    }
+
     func testRejectsNonPDFMalformedAndOversizedInputs() throws {
       let nonPDF = Data("nope!".utf8) as CFData
       XCTAssertNil(VaultPDFPage.renderPDFData(nonPDF, pageNumber: 1))
@@ -40,7 +76,8 @@
       let malformed = Data("%PDF-1.7 broken".utf8) as CFData
       XCTAssertNil(VaultPDFPage.renderPDFData(malformed, pageNumber: 1))
 
-      let oversized = Data("%PDF-1.7".utf8) + Data(repeating: 0, count: 131_073)
+      var oversized = Data(count: VaultCodecOwner.maximumMediaBytes + 1)
+      oversized.replaceSubrange(0..<8, with: "%PDF-1.7".utf8)
       XCTAssertNil(VaultPDFPage.renderPDFData(oversized as CFData, pageNumber: 1))
     }
 
@@ -64,14 +101,7 @@
     }
 
     func testAuthenticatesVaultPDFAndHandlesItsRotatedPage() async throws {
-      let scope = VaultCodecScope(
-        accountID: "synthetic", server: URL(string: "https://vault.example.invalid")!,
-        spaceID: "space", rootID: "root", epoch: UUID())
-      let owner = VaultCodecOwner(scope: scope)
-      let proof = Data(
-        "UkNMT05FAAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxjJdqt8tZwz4T4aqNHEYH6So6VL7q9CSyqqMsXVy3mVBuGfURA3SHYnF3y6oosH89wfxTYp"
-          .utf8)
-      try await owner.unlock(password: Array("potato".utf8), proof: proof, scope: scope)
+      let (owner, scope) = try await openFixtureVault()
       // Two synthetic colored pages. The second page has /Rotate 90.
       let bytes = try XCTUnwrap(
         Data(

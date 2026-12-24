@@ -8,6 +8,7 @@ struct TransferDownloadRetryScope: Sendable {
   let generation: UUID
   let scene: AppLockSceneState.ID
   let sceneRevision: UUID
+  let connectionRevision: UUID
   let admission: AppLockController.Admission
 }
 
@@ -34,7 +35,8 @@ extension AppStore {
     else { throw CancellationError() }
     let scope = TransferDownloadRetryScope(
       entry: entry, account: account, generation: contextGeneration,
-      scene: scene, sceneRevision: revision, admission: try appLock.captureAdmission())
+      scene: scene, sceneRevision: revision, connectionRevision: browsingConnectionRevision,
+      admission: try appLock.captureAdmission())
     try requireTransferDownloadRetry(scope)
     return scope
   }
@@ -48,6 +50,7 @@ extension AppStore {
     try appLock.require(scope.admission)
     guard !isUITest, contentIsReady, !loading, !recoveryRequired, !recoveryInProgress,
       contextGeneration == scope.generation,
+      browsingConnectionRevision == scope.connectionRevision,
       appLock.ownerSceneRevision(scope.scene) == scope.sceneRevision,
       let account = selectedAccount, TransferDownloadRetryPolicy.same(account, scope.account),
       accounts.contains(where: { TransferDownloadRetryPolicy.same($0, scope.account) }),
@@ -75,7 +78,11 @@ extension AppStore {
         guard TransferDownloadRetryPolicy.same(item, scope.entry.item) else {
           throw CancellationError()
         }
-        let client = self.makeClient(scope.account)
+        let transport = self.browsingTransport(scope.account, admission: scope.admission) {
+          try self.requireTransferDownloadRetry(scope)
+        }
+        let client = OpenCloudClient(
+          account: self.makeClient(scope.account).account, transport: transport)
         let authorization = try await self.credential(scope.account)
         try self.requireTransferDownloadRetry(scope)
         let request = try await self.network {
@@ -90,6 +97,7 @@ extension AppStore {
           let id = self.library.download(
             item: scope.entry.item, space: scope.entry.space, account: scope.account,
             request: request,
+            using: transport.downloader(for: scope.entry.item.url, in: scope.entry.space.davRoot),
             requireCurrent: { [weak self] in
               guard let self else { throw CancellationError() }
               try self.requireTransferDownloadRetry(scope)

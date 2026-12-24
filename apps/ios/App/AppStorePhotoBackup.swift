@@ -2,7 +2,7 @@ import Foundation
 import RaiunCore
 import Synchronization
 
-private final class PhotoBackupRunLease: Sendable {
+final class PhotoBackupRunLease: Sendable {
   private let open = Mutex(true)
   var isOpen: Bool { open.withLock { $0 } }
   func revoke() { open.withLock { $0 = false } }
@@ -34,12 +34,76 @@ extension AppStore {
     try FolderBackupProfileStore(library: FileLibraryDisk.root()).setPhotoBackupSetup(
       setup, for: account, space: destination.space, folder: destination.folder,
       itemID: destination.folderItemID)
+    backupCheckScheduleRevision = UUID()
+  }
+
+  func photoBackupSchedule(
+    for destination: OrdinaryFolderDestination, choice: ChosenScanDestination?
+  ) throws -> ScheduledPhotoBackupCheck? {
+    guard scanDestinationIsCurrent(destination, choice: choice) else {
+      throw FolderBackupProfileError.changed
+    }
+    let saved = try folderBackupProfiles(session: destination.session).scheduledPhotoBackup
+    guard let saved,
+      FileVersionsContext.sameSpace(saved.space, destination.space),
+      FileVersionsContext.sameURL(saved.folder, destination.folder),
+      saved.itemID.utf8.elementsEqual(destination.folderItemID.utf8)
+    else { return nil }
+    return saved
+  }
+
+  func setPhotoBackupScheduledCheck(
+    _ enabled: Bool, setup: PhotoBackupSetup,
+    for destination: OrdinaryFolderDestination, choice: ChosenScanDestination?
+  ) throws -> ScheduledPhotoBackupCheck? {
+    guard scanDestinationIsCurrent(destination, choice: choice), !folderBackupRuns.running,
+      !enabled || PhotoBackupMetadataReader().statusWithoutPrompt() == .full
+    else { throw FolderBackupProfileError.changed }
+    let account = try folderBackupsAccount(destination.session)
+    try FolderBackupProfileStore(library: FileLibraryDisk.root()).setPhotoBackupScheduledCheck(
+      enabled, for: account, setup: setup, space: destination.space,
+      folder: destination.folder, itemID: destination.folderItemID)
+    backupCheckScheduleRevision = UUID()
+    return try photoBackupSchedule(for: destination, choice: choice)
+  }
+
+  func setPhotoBackupAutomaticUpload(
+    _ enabled: Bool, setup: PhotoBackupSetup,
+    for destination: OrdinaryFolderDestination, choice: ChosenScanDestination?
+  ) throws -> ScheduledPhotoBackupCheck? {
+    guard scanDestinationIsCurrent(destination, choice: choice),
+      !enabled || PhotoBackupMetadataReader().statusWithoutPrompt() == .full
+    else { throw FolderBackupProfileError.changed }
+    let account = try folderBackupsAccount(destination.session)
+    try FolderBackupProfileStore(library: FileLibraryDisk.root()).setPhotoBackupAutomaticUpload(
+      enabled, for: account, setup: setup, space: destination.space,
+      folder: destination.folder, itemID: destination.folderItemID)
+    backupCheckScheduleRevision = UUID()
+    return try photoBackupSchedule(for: destination, choice: choice)
+  }
+
+  func setPhotoBackupAutomaticFolderCreation(
+    _ enabled: Bool, setup: PhotoBackupSetup,
+    for destination: OrdinaryFolderDestination, choice: ChosenScanDestination?,
+    expectedAutomaticUploadID: UUID
+  ) throws -> ScheduledPhotoBackupCheck? {
+    guard scanDestinationIsCurrent(destination, choice: choice),
+      !enabled
+        || (!folderBackupRuns.running && PhotoBackupMetadataReader().statusWithoutPrompt() == .full)
+    else { throw FolderBackupProfileError.changed }
+    let account = try folderBackupsAccount(destination.session)
+    try FolderBackupProfileStore(library: FileLibraryDisk.root())
+      .setPhotoBackupAutomaticFolderCreation(
+        enabled, for: account, setup: setup, space: destination.space, folder: destination.folder,
+        itemID: destination.folderItemID, expectedAutomaticUploadID: expectedAutomaticUploadID)
+    backupCheckScheduleRevision = UUID()
+    return try photoBackupSchedule(for: destination, choice: choice)
   }
 
   func startPhotoBackup(
     _ review: PhotoBackupReview, unmeteredOnly: Bool,
     destination: OrdinaryFolderDestination,
-    choice: ChosenScanDestination? = nil
+    choice: ChosenScanDestination? = nil, conflicts: BackupConflictDecision
   ) throws -> Task<FolderBackupSummary, Error> {
     let lease = PhotoBackupRunLease()
     try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
@@ -48,13 +112,13 @@ extension AppStore {
       {
         try await self.runPhotoBackup(
           review, unmeteredOnly: unmeteredOnly, destination: destination, choice: choice,
-          lease: lease)
+          lease: lease, conflicts: conflicts)
       })
   }
 
   private func runPhotoBackup(
     _ review: PhotoBackupReview, unmeteredOnly: Bool, destination: OrdinaryFolderDestination,
-    choice: ChosenScanDestination?, lease: PhotoBackupRunLease
+    choice: ChosenScanDestination?, lease: PhotoBackupRunLease, conflicts: BackupConflictDecision
   ) async throws -> FolderBackupSummary {
     try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
     let saved = destination.session.account
@@ -74,8 +138,28 @@ extension AppStore {
     guard live.contains(where: { FileVersionsContext.sameSpace($0, space) }) else {
       throw FolderBackupRunError.destinationChanged
     }
+    let check = BackupFileCheck(
+      mode: review.initialBackup, client: client, accountID: saved.id, space: space, base: base,
+      baseID: destination.folderItemID, credential: authorization
+    ) {
+      try await self.requirePhotoBackup(
+        review, destination: destination, choice: choice, lease: lease)
+    }
     var summary = FolderBackupSummary()
     for candidate in review.candidates {
+      try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
+      let outcome = try await network {
+        try await check.inspect(candidate.destination, library: self.library) { staging in
+          try await PhotoBackupOriginalReader().stage(
+            candidate, expectedAccess: review.access, accountID: saved.id, in: staging,
+            maximumBytes: 8 * 1_024 * 1_024 * 1_024, current: { lease.isOpen })
+        }
+      }
+      try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
+      guard
+        try await summary.shouldUpload(
+          outcome, name: candidate.destination.lastPathComponent, conflicts: conflicts)
+      else { continue }
       try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
       let parent = candidate.destination.deletingLastPathComponent()
       guard
@@ -111,7 +195,10 @@ extension AppStore {
       try requirePhotoBackup(review, destination: destination, choice: choice, lease: lease)
       switch status {
       case .completed: summary.uploaded += 1
-      case .alreadyPresent: summary.alreadyPresent += 1
+      case .alreadyPresent:
+        _ = try await summary.shouldUpload(
+          review.initialBackup == .missingOnly ? .occupied : .conflict,
+          name: candidate.destination.lastPathComponent, conflicts: conflicts)
       default: throw FolderBackupRunError.fileStopped
       }
     }

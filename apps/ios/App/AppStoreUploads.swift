@@ -18,6 +18,7 @@ struct PickerUploadReview {
   fileprivate let copyID: UUID
   fileprivate let destination: UploadDestination
   fileprivate let isCurrent: @MainActor @Sendable () -> Bool
+  fileprivate let connection: ForegroundFileChangeConnection?
 
   static func suggestedName(afterConflictWith name: String) -> String? {
     let path = name as NSString
@@ -53,9 +54,11 @@ extension AppStore {
     guard isCurrent() else { throw UploadAdmissionError.destinationChanged }
     try UploadPickerCopies.shared.requireUnchanged(copy, accountID: destination.account.id)
     let client = makeClient(destination.account)
+    let connection = try await foregroundFileChangeConnection(
+      destination.account, admission: admission, isCurrent: isCurrent)
     let occupied = try await checkPickerName(
       name, copy: copy, client: client, destination: destination, folder: folder,
-      folderID: folderID, isCurrent: isCurrent)
+      folderID: folderID, connection: connection, isCurrent: isCurrent)
     try UploadPickerCopies.shared.requireUnchanged(copy, accountID: destination.account.id)
     var alternateName: String?
     if occupied {
@@ -66,7 +69,7 @@ extension AppStore {
     }
     return PickerUploadReview(
       originalName: name, alternateName: alternateName, copyID: copy.id,
-      destination: destination, isCurrent: isCurrent)
+      destination: destination, isCurrent: isCurrent, connection: connection)
   }
 
   func upload(
@@ -82,24 +85,30 @@ extension AppStore {
     let copies = UploadPickerCopies.shared
     try copies.requireUnchanged(copy, accountID: account.id)
     let client = makeClient(account)
+    try await review.connection?.requireCurrent()
     if keepBoth {
       let occupied = try await checkPickerName(
         name, copy: copy, client: client, destination: destination, folder: folder,
-        folderID: folderID, isCurrent: review.isCurrent)
+        folderID: folderID, connection: review.connection, isCurrent: review.isCurrent)
       guard !occupied else { throw FileUploadError.destinationOccupied }
       try copies.requireUnchanged(copy, accountID: account.id)
     }
     let url = try client.childURL(name: name, parent: folder, in: destination.space)
+    let transfer = try review.connection?.transport(.upload, target: url, in: destination.space)
+    let uploadClient =
+      transfer.map { OpenCloudClient(account: client.account, transport: $0) }
+      ?? client
+    let upload = transfer.map { FileUploader(transport: $0, preflight: $0) }
     let identifier = library.upload(
       source: copy.url, name: name, destination: url, space: destination.space, account: account,
-      manualUploadIsCurrent: review.isCurrent,
+      manualUploadIsCurrent: review.isCurrent, using: upload,
       credential: { [weak self, isCurrent = review.isCurrent] in
         guard let self, isCurrent() else { throw CancellationError() }
         let authorization = try await self.credential(account)
         guard isCurrent() else { throw CancellationError() }
         try await self.network {
           guard await isCurrent() else { throw CancellationError() }
-          try await client.checkOrdinaryUploadFolder(
+          try await uploadClient.checkOrdinaryUploadFolder(
             folder, expectedID: folderID, in: destination.space, credential: authorization)
         }
         guard isCurrent() else { throw CancellationError() }
@@ -116,9 +125,14 @@ extension AppStore {
   private func checkPickerName(
     _ name: String, copy: UploadPickerCopy, client: OpenCloudClient,
     destination: UploadDestination, folder: URL, folderID: String,
+    connection: ForegroundFileChangeConnection?,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> Bool {
     let url = try client.childURL(name: name, parent: folder, in: destination.space)
+    let preflight = try connection?.transport(.upload, target: url, in: destination.space)
+    let preflightClient =
+      preflight.map { OpenCloudClient(account: client.account, transport: $0) }
+      ?? client
     let authorization = try await credential(destination.account)
     guard isCurrent() else { throw CancellationError() }
     let request = try client.uploadRequest(
@@ -126,9 +140,13 @@ extension AppStore {
       condition: .createOnly, credential: authorization)
     let occupied = try await network { [library] in
       guard await isCurrent() else { throw CancellationError() }
-      try await client.checkOrdinaryUploadFolder(
+      try await preflightClient.checkOrdinaryUploadFolder(
         folder, expectedID: folderID, in: destination.space, credential: authorization)
       guard await isCurrent() else { throw CancellationError() }
+      if let preflight {
+        return try await FileUploader(transport: preflight, preflight: preflight)
+          .createDestinationIsOccupied(request)
+      }
       return try await library.pickerUploadDestinationIsOccupied(request)
     }
     try Task.checkCancellation()

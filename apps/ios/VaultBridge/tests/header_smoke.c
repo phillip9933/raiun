@@ -24,6 +24,15 @@ int main(void) {
            == RAIUN_VAULT_INVALID_ARGUMENT);
     assert(written == 0);
     assert(output[0] == 0 && output[1] == 0);
+    output[0] = 0xa5;
+    written = 99;
+    assert(raiun_vault_decode_media(NULL, NULL, 0, 1, output, sizeof(output), &written)
+           == RAIUN_VAULT_INVALID_ARGUMENT);
+    assert(written == 0 && output[0] == 0);
+    uint64_t file_written = 99;
+    assert(raiun_vault_decrypt_file(NULL, -1, 1, -1, NULL, &file_written)
+           == RAIUN_VAULT_INVALID_ARGUMENT);
+    assert(file_written == 0);
     assert(raiun_vault_close(&session) == RAIUN_VAULT_OK);
     assert(raiun_vault_close(&session) == RAIUN_VAULT_OK);
     return 0;

@@ -28,6 +28,21 @@ public struct TextEditorReader: Sendable {
       item: item, bytes: bytes, verifiedETag: version, mimeType: responseType)
   }
 
+  /// Read a historical revision whose exact endpoint and metadata were already admitted.
+  public func readPreparedVersion(
+    _ request: URLRequest, for item: CloudItem
+  ) async throws -> TextEditorDocument {
+    try Task.checkCancellation()
+    let version = try TextEditorDocument.validateSource(item)
+    try TextEditorDocument.validateEligibility(for: item)
+    guard let length = item.size else { throw TextEditorError.invalidSize }
+    let (bytes, responseType) = try await receive(
+      request, version: version, length: length, mimeType: nil, requireExactURL: true
+    ) { try TextEditorDocument.validateEligibility(for: item, mimeType: $0) }
+    return try TextEditorDocument(
+      item: item, bytes: bytes, verifiedETag: version, mimeType: responseType)
+  }
+
   /// Checks the captured note before the caller obtains an account credential.
   public static func validateCloudNoteSource(_ item: CloudItem) throws {
     _ = try VersionedCloudNote.sourceVersion(item)
@@ -69,12 +84,21 @@ public struct TextEditorReader: Sendable {
     guard let length = item.size else { throw TextEditorError.invalidSize }
     let request = try await client.checkedDownloadRequest(
       for: item, in: space, credential: credential)
+    return try await receive(
+      request, version: version, length: length, mimeType: mimeType, requireExactURL: false,
+      validateContentType: validateContentType)
+  }
+
+  private func receive(
+    _ request: URLRequest, version: String, length: Int64, mimeType: String?,
+    requireExactURL: Bool, validateContentType: @escaping @Sendable (String?) throws -> Void
+  ) async throws -> (Data, String?) {
     let source = try FileDownloader.validateRequest(
       request, expectedETag: version, expectedLength: length)
     try Task.checkCancellation()
     let buffer = TextDownloadBuffer(
       source: source, version: version, length: length, mimeType: mimeType,
-      validateContentType: validateContentType)
+      requireExactURL: requireExactURL, validateContentType: validateContentType)
     do {
       try await transport.receive(
         request,
@@ -100,25 +124,30 @@ private actor TextDownloadBuffer {
   private let source: URL
   private let version: String
   private let length: Int64
+  private let requireExactURL: Bool
   private let validateContentType: @Sendable (String?) throws -> Void
   private var mimeType: String?
   private var state = State.awaitingResponse
   private var bytes = Data()
 
   init(
-    source: URL, version: String, length: Int64, mimeType: String?,
+    source: URL, version: String, length: Int64, mimeType: String?, requireExactURL: Bool,
     validateContentType: @escaping @Sendable (String?) throws -> Void
   ) {
     self.source = source
     self.version = version
     self.length = length
+    self.requireExactURL = requireExactURL
     self.mimeType = mimeType
     self.validateContentType = validateContentType
   }
 
   func accept(_ metadata: FileDownloadMetadata) throws {
     do {
-      guard state == .awaitingResponse else { throw FileDownloadError.invalidResponse }
+      guard state == .awaitingResponse,
+        !requireExactURL
+          || metadata.url.absoluteString.utf8.elementsEqual(source.absoluteString.utf8)
+      else { throw FileDownloadError.invalidResponse }
       try FileDownloader.validate(
         metadata, source: source, expectedETag: version, expectedLength: length)
       mimeType = try metadata.header("Content-Type") ?? mimeType

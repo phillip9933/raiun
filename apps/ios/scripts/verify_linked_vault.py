@@ -11,8 +11,10 @@ from vault_bridge_notices import tree_hashes
 
 
 VAULT_SYMBOLS = (
-    b"_raiun_vault_unlock", b"_raiun_vault_decode_name",
-    b"_raiun_vault_decode_content", b"_raiun_vault_close",
+    b"_raiun_vault_unlock", b"_raiun_vault_make_integrity_proof", b"_raiun_vault_decode_name",
+    b"_raiun_vault_decode_content", b"_raiun_vault_decode_media", b"_raiun_vault_close",
+    b"_raiun_vault_encode_name", b"_raiun_vault_encrypt_content",
+    b"_raiun_vault_encrypt_scan", b"_raiun_vault_encrypt_file", b"_raiun_vault_decrypt_file",
 )
 
 

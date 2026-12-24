@@ -14,24 +14,39 @@ struct PhotoBackupOriginalReader: Sendable {
     try Self.require(expectedAccess, current: current)
     return try await staging.importStream(accountID: accountID, maximumBytes: maximumBytes) {
       sink in
-      try Self.require(expectedAccess, current: current)
-      let selected = try Self.resolve(candidate)
-      try await PhotoBackupResourceRequest.run(current: current, sink: sink) { receive, finish in
-        try Self.require(expectedAccess, current: current)
-        let options = PHAssetResourceRequestOptions()
-        options.isNetworkAccessAllowed = false
-        let requestID = PHAssetResourceManager.default().requestData(
-          for: selected, options: options, dataReceivedHandler: receive,
-          completionHandler: { error in finish(error == nil) })
-        return { PHAssetResourceManager.default().cancelDataRequest(requestID) }
-      }
-      try Self.require(expectedAccess, current: current)
-      _ = try Self.resolve(candidate)
-      try Self.require(expectedAccess, current: current)
+      try await Self.read(
+        candidate.original, expectedAccess: expectedAccess, current: current, sink: sink)
     }
   }
 
-  private static func resolve(_ candidate: PhotoBackupReview.Candidate) throws -> PHAssetResource {
+  static func read(
+    _ candidate: PhotoBackupOriginal, expectedAccess: PhotoBackupAccess,
+    current: @escaping @Sendable () -> Bool, sink: @escaping @Sendable (Data) throws -> Void
+  ) async throws {
+    try require(expectedAccess, current: current)
+    let selected = try resolve(candidate)
+    try await PhotoBackupResourceRequest.run(current: current, sink: sink) { receive, finish in
+      try Self.require(expectedAccess, current: current)
+      let options = PHAssetResourceRequestOptions()
+      options.isNetworkAccessAllowed = false
+      let requestID = PHAssetResourceManager.default().requestData(
+        for: selected, options: options, dataReceivedHandler: receive,
+        completionHandler: { error in finish(error == nil) })
+      return { PHAssetResourceManager.default().cancelDataRequest(requestID) }
+    }
+    try requireCurrent(candidate, expectedAccess: expectedAccess, current: current)
+  }
+
+  static func requireCurrent(
+    _ candidate: PhotoBackupOriginal, expectedAccess: PhotoBackupAccess,
+    current: @Sendable () -> Bool
+  ) throws {
+    try require(expectedAccess, current: current)
+    _ = try resolve(candidate)
+    try require(expectedAccess, current: current)
+  }
+
+  private static func resolve(_ candidate: PhotoBackupOriginal) throws -> PHAssetResource {
     let options = PHFetchOptions()
     options.includeHiddenAssets = false
     options.includeAssetSourceTypes = .typeUserLibrary

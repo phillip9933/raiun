@@ -21,11 +21,17 @@ public struct PhotoBackupBaseline: Codable, Equatable, Sendable {
 
   public var count: Int { hashes.count }
 
-  private static func digest(_ identifier: String) throws -> String {
+  func containsDigest(_ digest: String) -> Bool { hashes.contains(digest) }
+
+  static func digest(_ identifier: String) throws -> String {
     guard !identifier.isEmpty, identifier.utf8.count <= 4_096,
       !identifier.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
     else { throw PhotoBackupReviewError.invalidMetadata }
-    return SHA256.hash(data: Data(identifier.utf8)).map { String(format: "%02x", $0) }.joined()
+    let hex = Array("0123456789abcdef".utf8)
+    let bytes = SHA256.hash(data: Data(identifier.utf8)).flatMap { byte in
+      [hex[Int(byte >> 4)], hex[Int(byte & 0x0f)]]
+    }
+    return String(decoding: bytes, as: UTF8.self)
   }
 
   private enum CodingKeys: String, CodingKey { case mediaType, hashes }
@@ -82,6 +88,14 @@ public struct PhotoBackupAsset: Sendable {
   }
 }
 
+/// A PhotoKit original has no server destination or upload authority.
+public struct PhotoBackupOriginal: Sendable {
+  public let assetIdentifier: String
+  public let resource: PhotoBackupResource
+  public let created: Date?
+  public let modified: Date?
+}
+
 public enum PhotoBackupReviewError: Error, Equatable, Sendable {
   case permission, limit, invalidMetadata, destinationConflict
 }
@@ -90,7 +104,9 @@ public enum PhotoBackupReviewError: Error, Equatable, Sendable {
 public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public static let maximumAssets = 500
   public static let maximumResourcesPerAsset = 16
-  public enum Issue: String, Sendable { case missingOriginal, ambiguousOriginal, unsafeMetadata }
+  public enum Issue: String, Sendable, Error {
+    case missingOriginal, ambiguousOriginal, unsafeMetadata
+  }
   public struct Rejected: Sendable {
     public let assetIdentifier: String
     public let issue: Issue
@@ -102,6 +118,10 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
     public let modified: Date?
     public let destination: URL
     public let usesUndatedFolder: Bool
+    public var original: PhotoBackupOriginal {
+      PhotoBackupOriginal(
+        assetIdentifier: assetIdentifier, resource: resource, created: created, modified: modified)
+    }
     /// PhotoKit exposes no public original resource size in this metadata path.
     public var knownByteCount: Int64? { nil }
   }
@@ -162,31 +182,11 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
         }
         if try baseline.contains(asset.identifier) { continue }
       }
-      let required: [PhotoBackupResourceKind] =
-        asset.media == .video ? [.video] : asset.livePhoto ? [.photo, .pairedVideo] : [.photo]
-      guard !asset.livePhoto || asset.media == .photo else {
-        throw PhotoBackupReviewError.invalidMetadata
-      }
-      let groups = required.map { role in asset.resources.filter { $0.kind == role } }
-      if groups.contains(where: { $0.isEmpty }) {
-        rejected.append(Rejected(assetIdentifier: asset.identifier, issue: .missingOriginal))
-        continue
-      }
-      if groups.contains(where: { $0.count != 1 }) {
-        rejected.append(Rejected(assetIdentifier: asset.identifier, issue: .ambiguousOriginal))
-        continue
-      }
-      let selected = groups.map { $0[0] }
-      let names = selected.compactMap { resource -> String? in
-        guard let filename = resource.filename, valid(filename, maximum: 1_024),
-          valid(resource.typeIdentifier, maximum: 255),
-          (try? BackupPathGrammar.segments(filename, displayRoot: false).count) == 1,
-          (try? EndpointPolicy.validateName(filename)) != nil
-        else { return nil }
-        return filename
-      }
-      guard names.count == selected.count else {
-        rejected.append(Rejected(assetIdentifier: asset.identifier, issue: .unsafeMetadata))
+      let originals: [(PhotoBackupResource, String)]
+      do {
+        originals = try validatedOriginals(asset)
+      } catch let issue as Issue {
+        rejected.append(Rejected(assetIdentifier: asset.identifier, issue: issue))
         continue
       }
       let milliseconds: Int64?
@@ -198,7 +198,7 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
       } else {
         milliseconds = nil
       }
-      for (resource, filename) in zip(selected, names) {
+      for (resource, filename) in originals {
         let path = try BackupDestinationPlanner.plan(
           destinationPath: "", relativeParent: "", filename: filename,
           dateOrganization: dateOrganization, epochMilliseconds: milliseconds, timeZone: timeZone)
@@ -227,6 +227,95 @@ public struct PhotoBackupReview: Sendable, CustomStringConvertible, CustomDebugS
       access: access, accountID: account.id, server: account.server, space: space,
       destination: destination, initialBackup: initialBackup,
       candidates: candidates, rejected: rejected, examinedAssets: assets.count)
+  }
+
+  /// Conflicting original names across distinct assets are safe only in the
+  /// scheduled path, where each upload receives a separate unique cloud name.
+  public static func planScheduledPage(
+    _ page: [PhotoBackupSchedulePage.Asset], account: CloudAccount, space: CloudSpace,
+    destination: URL, dateOrganization: String, timeZone: TimeZone,
+    initialBackup: InitialBackup, baseline: PhotoBackupBaseline?
+  ) throws -> ScheduledPhotoBackupReview {
+    guard page.count <= PhotoBackupSchedulePage.maximumPageAssets,
+      zip(page, page.dropFirst()).allSatisfy({ $0.0.cursor < $0.1.cursor })
+    else { throw PhotoBackupReviewError.invalidMetadata }
+    let empty = try plan(
+      [], access: .full, account: account, space: space, destination: destination,
+      dateOrganization: dateOrganization, timeZone: timeZone, initialBackup: initialBackup,
+      baseline: baseline)
+    var candidates: [Candidate] = []
+    var rejected: [Rejected] = []
+    var needsReview = false
+    var examined = 0
+    var last: PhotoBackupPageCursor?
+    for entry in page {
+      try Task.checkCancellation()
+      if let asset = entry.metadata {
+        guard try PhotoBackupPageCursor(identifier: asset.identifier) == entry.cursor else {
+          throw PhotoBackupReviewError.invalidMetadata
+        }
+        do {
+          let single = try plan(
+            [asset], access: .full, account: account, space: space, destination: destination,
+            dateOrganization: dateOrganization, timeZone: timeZone, initialBackup: initialBackup,
+            baseline: baseline)
+          guard
+            candidates.count + single.candidates.count
+              <= PhotoBackupSchedulePage.maximumPageResources
+          else { break }
+          candidates.append(contentsOf: single.candidates)
+          rejected.append(contentsOf: single.rejected)
+        } catch PhotoBackupReviewError.limit,
+          PhotoBackupReviewError.invalidMetadata, PhotoBackupReviewError.destinationConflict
+        {
+          needsReview = true
+        }
+      } else {
+        needsReview = true
+      }
+      examined += 1
+      last = entry.cursor
+    }
+    let review = Self(
+      access: empty.access, accountID: empty.accountID, server: empty.server, space: empty.space,
+      destination: empty.destination, initialBackup: empty.initialBackup,
+      candidates: candidates, rejected: rejected, examinedAssets: examined)
+    return ScheduledPhotoBackupReview(
+      review: review, first: page.first?.cursor, last: last,
+      needsReview: needsReview || !rejected.isEmpty)
+  }
+
+  static func validatedOriginals(_ asset: PhotoBackupAsset) throws -> [(
+    PhotoBackupResource, String
+  )] {
+    guard asset.resources.count <= maximumResourcesPerAsset,
+      valid(asset.identifier, maximum: 4_096)
+    else { throw PhotoBackupReviewError.invalidMetadata }
+    let required: [PhotoBackupResourceKind] =
+      asset.media == .video ? [.video] : asset.livePhoto ? [.photo, .pairedVideo] : [.photo]
+    guard !asset.livePhoto || asset.media == .photo else {
+      throw PhotoBackupReviewError.invalidMetadata
+    }
+    let groups = required.map { role in asset.resources.filter { $0.kind == role } }
+    if groups.contains(where: { $0.isEmpty }) {
+      throw Issue.missingOriginal
+    }
+    if groups.contains(where: { $0.count != 1 }) {
+      throw Issue.ambiguousOriginal
+    }
+    let selected = groups.map { $0[0] }
+    let names = selected.compactMap { resource -> String? in
+      guard let filename = resource.filename, valid(filename, maximum: 1_024),
+        valid(resource.typeIdentifier, maximum: 255),
+        (try? BackupPathGrammar.segments(filename, displayRoot: false).count) == 1,
+        (try? EndpointPolicy.validateName(filename)) != nil
+      else { return nil }
+      return filename
+    }
+    guard names.count == selected.count else {
+      throw Issue.unsafeMetadata
+    }
+    return Array(zip(selected, names))
   }
 
   private static func valid(_ value: String, maximum: Int) -> Bool {

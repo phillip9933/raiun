@@ -211,6 +211,13 @@ public struct FolderBackupSource: Codable, Sendable, CustomStringConvertible,
     else { throw FolderBackupSourceError.wrongAccount }
   }
 
+  public func cameraGrant(sourceID: UUID, account: CloudAccount) throws
+    -> EncryptedCameraBackupPlan.SourceGrant
+  {
+    try validateBinding(for: account)
+    return .init(sourceID: sourceID, account: account, bookmark: bookmark)
+  }
+
   func matchesBinding(_ other: Self) -> Bool {
     version == other.version && accountID.utf8.elementsEqual(other.accountID.utf8)
       && server.absoluteString.utf8.elementsEqual(other.server.absoluteString.utf8)

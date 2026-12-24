@@ -42,7 +42,10 @@ struct TransferEntry: Codable, Identifiable, Sendable {
 final class FileLibrary: ObservableObject {
   @Published private var visibleTransfers: [TransferEntry] = []
   @Published private var visibleUploadProgress: [String: FileUploadProgress] = [:]
-  @Published private var visibleOffline: [OfflineRecord] = []
+  private(set) var offlineRevision = UUID()
+  @Published private var visibleOffline: [OfflineRecord] = [] {
+    didSet { offlineRevision = UUID() }
+  }
   @Published private var visibleFolderPins: [OfflineFolderPin] = []
   @Published private var visibleMessage: String?
   @Published private var visibleRecoveryAccounts = Set<String>()
@@ -241,6 +244,10 @@ final class FileLibrary: ObservableObject {
     return try FileLibraryDisk.root()
   }
 
+  func localTextDraftDisk() throws -> NewTextDraftStore {
+    try NewTextDraftStore(library: root())
+  }
+
   private func catalog() throws -> OfflineCatalog {
     OfflineCatalog(root: try root().appendingPathComponent("Offline", isDirectory: true))
   }
@@ -254,9 +261,7 @@ final class FileLibrary: ObservableObject {
     guard restored || tasks.isEmpty else { throw LocalStorageError.unavailable }
     admittedAccounts = Set(accounts.map(\.id))
     if restored {
-      for work in tasks.values where !admittedAccounts.contains(work.accountID) {
-        work.task.cancel()
-      }
+      revokeTransfers { !admittedAccounts.contains($0) }
       history.removeAll { !admittedAccounts.contains($0.accountID) }
       if let activeAccountID, !admittedAccounts.contains(activeAccountID) { selectAccount(nil) }
       try persistTransfers()
@@ -314,6 +319,7 @@ final class FileLibrary: ObservableObject {
   @discardableResult
   func download(
     item: CloudItem, space: CloudSpace, account: SavedAccount, request: URLRequest,
+    using browsingDownloader: FileDownloader? = nil,
     continuationIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
     requireCurrent: (@MainActor @Sendable () throws -> Void)? = nil,
     replacing expectedPrevious: OfflineRecord? = nil,
@@ -332,7 +338,9 @@ final class FileLibrary: ObservableObject {
       message = "This file is already downloading."
       return nil
     }
-    let record = OfflineRecord(accountID: account.id, item: item, spaceID: space.id)
+    let record = OfflineRecord(
+      accountID: account.id, item: item, spaceID: space.id,
+      draftHandoffOrigin: SavedDraftHandoff.origin(for: item, in: space, account: account))
     let entry = TransferEntry(
       id: record.id, accountID: account.id, item: item, space: space,
       startedAt: Date(), status: .downloading, received: 0)
@@ -360,7 +368,7 @@ final class FileLibrary: ObservableObject {
           do {
             try requireAdmission(account.id, admission: admission)
             try requireCurrent?()
-            _ = try await downloader.download(
+            _ = try await (browsingDownloader ?? downloader).download(
               request: request, expectedETag: etag,
               expectedLength: length, destination: staging,
               responseAccepted: { [self] in
@@ -424,6 +432,7 @@ final class FileLibrary: ObservableObject {
   func upload(
     source: URL, name: String, destination: URL, space: CloudSpace, account: SavedAccount,
     manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
+    using uploader: FileUploader? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential,
     validatePickerSource: @escaping @MainActor () throws -> Void = {},
     sourceFinished: @escaping @MainActor () throws -> Void = {}
@@ -433,7 +442,109 @@ final class FileLibrary: ObservableObject {
       destination: destination, space: space, account: account,
       contentType: "application/octet-stream", condition: .createOnly,
       credential: credential, sourceFinished: sourceFinished, acknowledged: nil,
-      manualUploadIsCurrent: manualUploadIsCurrent)
+      manualUploadIsCurrent: manualUploadIsCurrent, using: uploader)
+  }
+
+  /// A comparison owns only its private stage. Preserve the exact recovery
+  /// receipt if cleanup fails, just as for a submitted backup.
+  func backupSourceDigest(
+    accountID: String, stage: @escaping @Sendable (UploadStaging) async throws -> StagedUploadFile,
+    expectedLength: Int64, requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> String? {
+    let admission = try accessController.captureAdmission()
+    try requireAdmission(accountID, admission: admission)
+    let staging = try UploadStaging(
+      root: root().appendingPathComponent("Uploads", isDirectory: true))
+    let id = UUID().uuidString
+    let file: StagedUploadFile
+    do {
+      file = try await stage(staging)
+    } catch let receipt as UploadStagingCleanupReceipt {
+      failedUploadCopies[accountID, default: [:]][id] = .interrupted(receipt)
+      refreshLocalRecoveryAccounts()
+      throw receipt
+    }
+    let result: Result<String?, Error>
+    do {
+      try requireAdmission(accountID, admission: admission)
+      guard file.accountID.utf8.elementsEqual(accountID.utf8) else { throw CancellationError() }
+      if file.length == expectedLength {
+        let digest = try await OpenCloudClient.backupStageDigest(
+          file.url, length: file.length, requireCurrent: requireCurrent)
+        result = .success(digest)
+      } else {
+        result = .success(nil)
+      }
+    } catch {
+      result = .failure(error)
+    }
+    do {
+      try staging.discard(file)
+    } catch {
+      failedUploadCopies[accountID, default: [:]][id] = .staged(file)
+      refreshLocalRecoveryAccounts()
+      throw error
+    }
+    try requireAdmission(accountID, admission: admission)
+    return try result.get()
+  }
+
+  /// Register scheduled work with the same cancellation, account retirement
+  /// and history paths as user-initiated transfers. The label stays human-readable.
+  func scheduledUpload(
+    accountID: String, name: String, destination: URL, space: CloudSpace,
+    operation: @escaping @MainActor () async throws -> Int64
+  ) async throws {
+    let admission = try accessController.captureAdmission()
+    try requireAdmission(accountID, admission: admission)
+    let id = UUID().uuidString
+    let entry = TransferEntry(
+      id: id, accountID: accountID,
+      item: CloudItem(
+        id: id, name: name, url: destination, isFolder: false,
+        size: nil, modifiedAt: nil, etag: nil),
+      space: space, startedAt: Date(), status: .uploading, received: 0, direction: .upload)
+    try persistTransfers(replacing: [entry] + history)
+    let task = Task { @MainActor in
+      defer {
+        tasks[id] = nil
+        refreshLocalRecoveryAccounts()
+      }
+      do {
+        try requireAdmission(accountID, admission: admission)
+        let size = try await operation()
+        try requireAdmission(accountID, admission: admission)
+        if let index = history.firstIndex(where: { $0.id == id }) {
+          history[index].received = size
+          history[index].totalBytes = size
+        }
+        _ = finish(id: id, status: .completed)
+      } catch {
+        if let receipt = error as? UploadStagingCleanupReceipt {
+          failedUploadCopies[accountID, default: [:]][id] = .interrupted(receipt)
+        }
+        _ = finish(id: id, status: Task.isCancelled ? .interrupted : .failed)
+      }
+    }
+    tasks[id] = ActiveTransfer(accountID: accountID, admission: admission, task: task)
+    await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+    try requireAdmission(accountID, admission: admission)
+    guard history.first(where: { $0.id == id })?.status == .completed else {
+      throw FolderBackupRunError.fileStopped
+    }
+  }
+
+  func discardBackupStage(_ prepared: UniqueBackupUpload.Prepared) throws {
+    do { try prepared.discard() } catch {
+      let file = prepared.file
+      failedUploadCopies[file.accountID, default: [:]][UUID().uuidString] = .staged(file)
+      refreshLocalRecoveryAccounts()
+      throw error
+    }
   }
 
   func uploadBackup(
@@ -508,7 +619,8 @@ final class FileLibrary: ObservableObject {
     sourceFinished: @escaping @MainActor () throws -> Void,
     acknowledged: (@MainActor () -> Void)?,
     manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
-    beforeSubmit: FileUploadStart? = nil
+    beforeSubmit: FileUploadStart? = nil,
+    using uploader: FileUploader? = nil
   ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(account.id), !Task.isCancelled
@@ -560,7 +672,7 @@ final class FileLibrary: ObservableObject {
             contentType: contentType,
             condition: condition, credential: credential, sourceFinished: sourceFinished,
             acknowledged: acknowledged, manualUploadIsCurrent: manualUploadIsCurrent,
-            beforeSubmit: beforeSubmit)
+            beforeSubmit: beforeSubmit, uploader: uploader ?? self.uploader)
         })
       return id
     } catch {
@@ -578,7 +690,8 @@ final class FileLibrary: ObservableObject {
     sourceFinished: @escaping @MainActor () throws -> Void,
     acknowledged: (@MainActor () -> Void)?,
     manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)?,
-    beforeSubmit: FileUploadStart?
+    beforeSubmit: FileUploadStart?,
+    uploader: FileUploader
   ) async {
     var prepared: StagedUploadFile?
     var status = TransferEntry.Status.failed
@@ -1006,14 +1119,23 @@ final class FileLibrary: ObservableObject {
     }
   }
 
+  /// A transfer can outlive its history row while its transport is settling.
+  /// Release only the revoked accounts' shared background time before waiting.
+  @discardableResult
+  private func revokeTransfers(for revoked: (String) -> Bool) -> [Task<Void, Never>] {
+    var cancelled: [Task<Void, Never>] = []
+    for (id, work) in tasks where revoked(work.accountID) {
+      transferContinuation.end(id)
+      progressValues[id] = nil
+      work.task.cancel()
+      cancelled.append(work.task)
+    }
+    return cancelled
+  }
+
   func cancelAll(accountID: String) async {
     admittedAccounts.remove(accountID)
-    for entry in history where entry.accountID == accountID {
-      if entry.transferDirection == .download { transferContinuation.end(entry.id) }
-      progressValues[entry.id] = nil
-    }
-    let work = tasks.values.filter { $0.accountID == accountID }.map(\.task)
-    for task in work { task.cancel() }
+    let work = revokeTransfers { $0 == accountID }
     for task in work { await task.value }
     if activeAccountID == accountID { selectAccount(nil) }
   }

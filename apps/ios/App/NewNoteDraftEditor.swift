@@ -31,7 +31,7 @@ struct NewNoteDraftEditor: View {
   @State private var publication: NewNotePublicationMarker?
   @State private var checkingPublication = false
   @State private var uploadUncertain = false
-  @State private var sendingTo: CloudSpace?
+  @State private var handoff: EditorDraftHandoff?
   @Environment(\.isSceneCaptured) private var captured
   @State private var closing = false
 
@@ -75,11 +75,7 @@ struct NewNoteDraftEditor: View {
       }
     }
     .interactiveDismissDisabled()
-    .sheet(item: $sendingTo) { personal in
-      if let revision, current {
-        SendDraftView(session: session, revision: revision, personal: personal)
-      }
-    }
+    .sheet(item: $handoff) { SendDraftView(review: $0) }
     .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
       Button("Save on this device") { save(andClose: true) }
         .disabled(!inputAdmitted || !canSave)
@@ -135,20 +131,25 @@ struct NewNoteDraftEditor: View {
           }
           .accessibilityIdentifier("note-draft.stop-upload")
         }
-        if let personal = store.draftHandoffPersonal, revision != nil,
-          store.draftUploadDestination(session) != nil
-        {
+        if let personal = store.draftHandoffPersonal, store.draftUploadDestination(session) != nil {
           Button("Send draft") {
             nameFocused = false
             snapshot { bytes in
-              guard let bytes, bytes == baseline, !nameChanged else {
-                message = "Save the draft before uploading."
+              guard !captured else { return }
+              guard let bytes, let baseline, let originalBytes else {
+                message = "This note could not be edited."
                 return
               }
-              sendingTo = personal
+              do {
+                handoff = try store.reviewLocalHandoff(
+                  session, revision: revision, name: name,
+                  body: bytes == baseline ? originalBytes : bytes, personal: personal)
+              } catch {
+                message = "The encrypted copy could not be confirmed."
+              }
             }
           }
-          .disabled(!inputAdmitted || captured || publication != nil || uploadUncertain)
+          .disabled(!inputAdmitted || !canSave || captured || publication != nil || uploadUncertain)
           .accessibilityIdentifier("note-draft.send")
         }
         if let message {
@@ -462,6 +463,7 @@ struct NewNoteDraftEditor: View {
   }
 
   private func clear() {
+    handoff = nil
     uploadID = nil
     uploadTask?.cancel()
     uploadTask = nil

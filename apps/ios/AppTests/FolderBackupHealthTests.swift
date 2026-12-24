@@ -11,6 +11,7 @@ final class FolderBackupHealthTests: XCTestCase {
     let remote = try XCTUnwrap(FolderSyncDecision.Remote(resourceID: "fixture", etag: "\"1\""))
     let baseline = FolderSyncDecision.Baseline(local: local, remote: remote)
     let rows: [FolderSyncPreview.Row] = [
+      .init(name: "Album", value: .matchingFolder),
       .init(name: "a-current.txt", value: .unchanged),
       .init(name: "b-conflict.txt", value: .conflict(.bothEdited)),
       .init(name: "c-upload.txt", value: .suggestUpload(source: local, destination: nil)),
@@ -23,6 +24,7 @@ final class FolderBackupHealthTests: XCTestCase {
     ]
 
     let review = FolderSyncReviewResults(rows: rows)
+    XCTAssertEqual(review.folders.map(\.name), ["Album"])
 
     XCTAssertEqual(
       review.actionable.map(\.name),
@@ -144,6 +146,82 @@ final class FolderBackupHealthTests: XCTestCase {
     coordinator.stopSync(in: owner)
     XCTAssertFalse(backup.isCancelled)
     _ = try await backup.value
+  }
+
+  @MainActor
+  func testAutomaticClockSurvivesSceneReturnAndConsentResetStartsANewInterval() async throws {
+    let coordinator = FolderBackupRunCoordinator()
+    let id = UUID()
+    let now = ContinuousClock.now
+    let deadline = now.advanced(by: .seconds(900))
+    XCTAssertEqual(coordinator.automaticDeadline(for: id, now: now), deadline)
+    XCTAssertEqual(coordinator.automaticDeadline(for: id, now: deadline), deadline)
+    coordinator.deferAutomaticRun(for: id, now: deadline)
+    XCTAssertEqual(coordinator.automaticDeadline(for: id), deadline.advanced(by: .seconds(900)))
+    coordinator.automaticResult(for: id, needsReview: true, complete: false)
+    coordinator.automaticResult(for: id, needsReview: false, complete: false)
+    XCTAssertTrue(coordinator.automaticReviewNeeded.contains(id))
+    coordinator.automaticResult(for: id, needsReview: false, complete: true)
+    XCTAssertFalse(coordinator.automaticReviewNeeded.contains(id))
+    coordinator.resetAutomaticSchedule(for: id)
+    XCTAssertEqual(coordinator.automaticDeadline(for: id, now: now), deadline)
+  }
+
+  @MainActor
+  func testReturningToForegroundStopsOnlyTheBackgroundSyncPass() async throws {
+    var scenes = AppLockSceneState()
+    let owner = scenes.register(.active)
+    let coordinator = FolderBackupRunCoordinator()
+    let id = UUID()
+    let foreground = try coordinator.start(syncScene: owner, automaticPairID: id) {
+      FolderBackupSummary()
+    }
+    coordinator.stopBackgroundSync()
+    XCTAssertFalse(foreground.isCancelled)
+    _ = try await foreground.value
+    let ordinaryBackup = try coordinator.start { FolderBackupSummary() }
+    coordinator.stopBackgroundSync()
+    XCTAssertFalse(ordinaryBackup.isCancelled)
+    _ = try await ordinaryBackup.value
+    let background = try coordinator.start(automaticPairID: id) { FolderBackupSummary() }
+    coordinator.stopSync(in: owner)
+    XCTAssertFalse(background.isCancelled)
+    coordinator.stopBackgroundSync()
+    XCTAssertTrue(background.isCancelled)
+    do {
+      _ = try await background.value
+      XCTFail("A cancelled background check completed")
+    } catch is CancellationError {}
+    XCTAssertFalse(coordinator.running)
+    XCTAssertNil(coordinator.automaticPairID)
+  }
+
+  @MainActor
+  func testLeavingSceneRevokesActiveAutomaticTransfer() async throws {
+    var scenes = AppLockSceneState()
+    let owner = scenes.register(.active)
+    let coordinator = FolderBackupRunCoordinator()
+    let admission = ScanBatchAdmission()
+    let id = UUID()
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let revoke: @Sendable () -> Void = { admission.revoke() }
+    let run = try coordinator.start(revoke: revoke, syncScene: owner, automaticPairID: id) {
+      signal.yield()
+      signal.finish()
+      try await Task.sleep(for: .seconds(60))
+      return FolderBackupSummary()
+    }
+    for await _ in started {
+      XCTAssertEqual(coordinator.automaticPairID, id)
+      coordinator.stopSync(in: owner)
+      XCTAssertThrowsError(try admission.require())
+    }
+    do {
+      _ = try await run.value
+      XCTFail("An inactive scene kept copying")
+    } catch is CancellationError {}
+    XCTAssertNil(coordinator.automaticPairID)
+    XCTAssertFalse(coordinator.running)
   }
 
   @MainActor

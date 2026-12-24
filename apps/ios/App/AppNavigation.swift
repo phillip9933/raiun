@@ -13,7 +13,7 @@ struct FolderAddRequest: Identifiable {
 struct AppNavigation: View {
   private enum Destination: Hashable {
     case tab(CompactTabDestination)
-    case settings, accounts, backups
+    case settings, accounts, backups, gallery
 
     var tab: CompactTabDestination? {
       if case .tab(let tab) = self { return tab }
@@ -63,6 +63,7 @@ struct AppNavigation: View {
     @State private var drawerVault: EncryptedSpaceBrowser.Presentation?
   #endif
   @State private var clearQuery: UUID?
+  @State private var fileChecksRequest: UUID?
   @State private var folderSort = BrowserFolderSort()
   @State private var personalRequest: PersonalRequest? = PersonalRequest()
   @State private var personalRootNeedsRefresh = false
@@ -149,6 +150,16 @@ struct AppNavigation: View {
         }
       }
       .onDisappear { wallpaper.revoke() }
+      .task(id: automaticSyncOwner) {
+        guard let owner = automaticSyncOwner, let sceneID, let context = store.searchContext()
+        else { return }
+        await store.watchAutomaticDownloads(context: context, scene: sceneID, epoch: owner.scene)
+      }
+      .task(id: scheduledBackupOwner) {
+        guard let owner = scheduledBackupOwner, let sceneID, let context = store.searchContext()
+        else { return }
+        await store.watchScheduledBackupChecks(context: context, scene: sceneID, epoch: owner.scene)
+      }
       .task(id: personalLanding) {
         guard let landing = personalLanding, !Task.isCancelled else { return }
         if store.selectedSpace?.id != landing.space.id
@@ -206,7 +217,8 @@ struct AppNavigation: View {
 
   private var canDisplayMenu: Bool {
     scenePhase == .active && store.contentIsReady && !store.recoveryRequired
-      && !store.recoveryInProgress && selection.tab != nil && !showsSettings
+      && !store.recoveryInProgress && (selection.tab != nil || selection == .gallery)
+      && !showsSettings
   }
 
   private var canOpenMenu: Bool { canDisplayMenu && admittedScene() != nil }
@@ -219,6 +231,30 @@ struct AppNavigation: View {
     case .tab(.personal), .tab(.spaces): return store.breadcrumbs.count <= 1
     default: return true
     }
+  }
+
+  private struct AutomaticSyncOwner: Equatable {
+    let scene: UUID
+    let generation: UUID
+    let schedule: UUID
+  }
+
+  private var automaticSyncOwner: AutomaticSyncOwner? {
+    guard scenePhase == .active, let sceneID, admittedScene() != nil,
+      let epoch = store.appLock.ownerSceneRevision(sceneID), store.searchContext() != nil
+    else { return nil }
+    return AutomaticSyncOwner(
+      scene: epoch, generation: store.contextGeneration,
+      schedule: store.automaticScheduleRevision)
+  }
+
+  private var scheduledBackupOwner: AutomaticSyncOwner? {
+    guard scenePhase == .active, let sceneID, admittedScene() != nil,
+      let epoch = store.appLock.ownerSceneRevision(sceneID), store.searchContext() != nil
+    else { return nil }
+    return AutomaticSyncOwner(
+      scene: epoch, generation: store.contextGeneration, schedule: store.backupCheckScheduleRevision
+    )
   }
 
   private var personalLanding: PersonalLanding? {
@@ -249,6 +285,10 @@ struct AppNavigation: View {
             sidebarLabel("Backup & sync", systemImage: "externaldrive")
           }
           .accessibilityIdentifier("navigation.backups")
+          NavigationLink(value: Destination.gallery) {
+            sidebarLabel("Photo gallery", systemImage: "photo.on.rectangle")
+          }
+          .accessibilityIdentifier("navigation.gallery")
           NavigationLink(value: Destination.accounts) {
             sidebarLabel("Accounts", systemImage: "person.crop.circle")
           }
@@ -321,6 +361,14 @@ struct AppNavigation: View {
           finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
           select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
           openBackups: { openSettings(.backups) },
+          openFileChecks: drawerFileChecksAction,
+          openGallery: {
+            closeMenu()
+            folderAddRequest = nil
+            recentOpenRequest = nil
+            cancelPersonalLanding()
+            selection = .gallery
+          },
           openSettings: { openSettings(.settings) }, personalStorage: personalStorage,
           isOpen: menuIsOpen, isSliding: drawerDrag != 0,
           mayActivateRow: { showsMenu && canOpenMenu && drawerDrag == 0 },
@@ -513,7 +561,7 @@ struct AppNavigation: View {
         guard let change else { return }
         switch change {
         case .tab(let destination): select(destination)
-        case .settings, .accounts, .backups:
+        case .settings, .accounts, .backups, .gallery:
           folderAddRequest = nil
           recentOpenRequest = nil
           selection = change
@@ -610,6 +658,8 @@ struct AppNavigation: View {
         Text(tab.title).font(.body)
       case .backups:
         Text("Backup & sync").font(.body)
+      case .gallery:
+        Text("Photo gallery").font(.body)
       case .accounts:
         Text("Accounts").font(.body)
       case .settings:
@@ -629,7 +679,8 @@ struct AppNavigation: View {
           openDeletedFiles: compact ? openDeletedFiles : nil,
           onChooseLocation: cancelPersonalLanding,
           isSpacesTab: source == .tab(.spaces),
-          clearQueryRequest: clearQuery, folderAddRequest: folderAddRequest,
+          clearQueryRequest: clearQuery, fileChecksRequest: fileChecksRequest,
+          folderAddRequest: folderAddRequest,
           consumeFolderAddRequest: consumeFolderAddRequest, sharedFolderSort: $folderSort,
           recentOpenRequest: recentOpenRequest,
           acceptRecentOpen: { openRecentFile($0, from: source) },
@@ -661,6 +712,15 @@ struct AppNavigation: View {
       }
     case .backups:
       NavigationStack { SettingsView(backupsOnly: true) }
+    case .gallery:
+      NavigationStack {
+        AccountGalleryView(preferences: store.galleryPreferences) {
+          openRecentFile($0, from: source)
+        }
+        .id(ObjectIdentifier(store.galleryPreferences))
+        .toolbar { if compact { menuItem } }
+        .modifier(RaiunDestinationBarAppearance(enabled: compact))
+      }
     case .accounts:
       NavigationStack { SettingsView(accountsOnly: true) }
     case .settings:
@@ -738,6 +798,17 @@ struct AppNavigation: View {
     #if RAIUN_VAULT_LINKED
       drawerVault = nil
     #endif
+  }
+
+  private var drawerFileChecksAction: (() -> Void)? {
+    guard selection == .tab(.personal) || selection == .tab(.spaces),
+      store.folder != nil, !store.loading, store.folderSignInFailure == nil
+    else { return nil }
+    return {
+      guard canOpenMenu else { return }
+      closeMenu()
+      fileChecksRequest = UUID()
+    }
   }
 
   private var drawerTrashAction: (() -> Void)? {

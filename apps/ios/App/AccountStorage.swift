@@ -100,6 +100,7 @@ struct AccountStorage {
       },
       deleteCredential: { accountID in
         #if RAIUN_VAULT_LINKED
+          try VaultSnapshotKeychain(accountID: accountID).remove()
           try VaultBiometricKeychain().forgetAccount(
             accountKey: VaultBiometricKeychain.accountKey(forLocalAccountID: accountID))
         #endif
@@ -107,6 +108,11 @@ struct AccountStorage {
         try removeOAuthArchive(accountID: accountID)
         try FileLibraryDisk.removeAccount(accountID)
         try accountAccentStorage().write(nil, for: accountID)
+        let gallery = GalleryPreferences.url(directory: try directory(), accountID: accountID)
+        try GalleryCatalogFile(preferences: gallery).remove()
+        if FileManager.default.fileExists(atPath: gallery.path) {
+          try FileManager.default.removeItem(at: gallery)
+        }
         try FolderShortcutStore().remove(accountID: accountID)
         try projectSpaceCreationJournal().removeAccount(accountID: accountID)
         completedRemoval(accountID)

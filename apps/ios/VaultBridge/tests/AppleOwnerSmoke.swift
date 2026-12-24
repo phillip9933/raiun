@@ -38,6 +38,57 @@ struct AppleOwnerSmoke {
       throw SmokeFailure.acceptedCorruptContent
     } catch VaultCodecError.invalidContent {}
 
+    let stage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: stage) }
+    guard try await owner.encodeName(clear, scope: scope) == ciphertext
+    else { throw SmokeFailure.incorrectName }
+    let expectedText = Data("# Draft\nVerified writer".utf8)
+    var input = expectedText
+    let destination = stage.appendingPathComponent("encrypted")
+    let length = try await owner.encryptContent(&input, to: destination, scope: scope)
+    let written = try Data(contentsOf: destination)
+    guard input.isEmpty, written.count == length else { throw SmokeFailure.incorrectContent }
+    let decoded = try await owner.withDecodedContent(
+      written, expectedPlaintextLength: expectedText.count, scope: scope
+    ) { (content: borrowing VaultContentBytes) in
+      try content.editorBytes()
+    }
+    guard decoded == expectedText else { throw SmokeFailure.incorrectContent }
+
+    let plainFixture = stage.appendingPathComponent("synthetic-input")
+    try expectedText.write(to: plainFixture)
+    let source = try FileHandle(forReadingFrom: plainFixture)
+    defer { try? source.close() }
+    let streamed = stage.appendingPathComponent("streamed")
+    let streamLength = try await owner.encryptFile(
+      source.fileDescriptor, expectedLength: Int64(expectedText.count), to: streamed, scope: scope)
+    let streamBytes = try Data(contentsOf: streamed)
+    guard streamBytes.count == streamLength, try source.offset() == 0
+    else { throw SmokeFailure.incorrectContent }
+    let streamDecoded = try await owner.withDecodedContent(
+      streamBytes, expectedPlaintextLength: expectedText.count, scope: scope
+    ) { (content: borrowing VaultContentBytes) in
+      try content.editorBytes()
+    }
+    guard streamDecoded == expectedText else { throw SmokeFailure.incorrectContent }
+
+    let encryptedStream = try FileHandle(forReadingFrom: streamed)
+    defer { try? encryptedStream.close() }
+    let unpublished = stage.appendingPathComponent("unpublished")
+    try Data().write(to: unpublished, options: .withoutOverwriting)
+    try FileManager.default.setAttributes(
+      [.posixPermissions: 0o600], ofItemAtPath: unpublished.path)
+    let privatePlaintext = try FileHandle(forUpdating: unpublished)
+    defer { try? privatePlaintext.close() }
+    try FileManager.default.removeItem(at: unpublished)
+    let plaintextLength = try await owner.decryptFile(
+      encryptedStream.fileDescriptor, expectedLength: Int64(expectedText.count),
+      to: privatePlaintext.fileDescriptor, scope: scope)
+    guard plaintextLength == expectedText.count, try encryptedStream.offset() == 0,
+      try privatePlaintext.offset() == 0, try privatePlaintext.readToEnd() == expectedText
+    else { throw SmokeFailure.incorrectContent }
+
     let wrappingKey = [UInt8](repeating: 123, count: VaultCodecOwner.biometricWrappingKeyBytes)
     let envelope = try await owner.sealBiometricKey(
       wrappingKey: wrappingKey, proof: proof, scope: scope)

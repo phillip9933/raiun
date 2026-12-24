@@ -177,15 +177,23 @@ public struct ItemSharingClient: Sendable {
       .resolve(locator, credential: credential)
     try Task.checkCancellation()
     // OCS calls the opaque resource reference "space". It is not a drive/Space ID.
-    let request = try request(
-      path: Self.sharesPath,
-      query: [URLQueryItem(name: "space", value: location.item.id)], credential: credential)
-    let response = try await execute(request, maximumBytes: Self.maximumShareBytes)
-    let rows = try ItemSharingParser.rows(response, resourceID: location.item.id)
+    let rows = try await itemRows(resourceID: location.item.id, credential: credential)
     try Task.checkCancellation()
     return ItemSharingInspection(
       accountID: account.id, server: account.server, item: location.item, space: location.space,
       capabilities: capability, rows: rows)
+  }
+
+  func itemRows(
+    resourceID: String, credential: AccessCredential, requireMatchingSources: Bool = false
+  ) async throws -> [ItemShareRow] {
+    let request = try request(
+      path: Self.sharesPath, query: [URLQueryItem(name: "space", value: resourceID)],
+      credential: credential)
+    let response = try await execute(request, maximumBytes: Self.maximumShareBytes)
+    if requireMatchingSources, response.link != nil { throw CloudError.invalidResponse }
+    return try ItemSharingParser.rows(
+      response, resourceID: resourceID, requireMatchingSources: requireMatchingSources)
   }
 
   private func request(path: String, query: [URLQueryItem], credential: AccessCredential) throws

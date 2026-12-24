@@ -1,11 +1,65 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import RaiunCore
 import XCTest
 
 @testable import Raiun
 
 final class SavedPhotoDetailsMetadataTests: XCTestCase {
+  @MainActor
+  func testGalleryUsesReloadedOfflineCopyOnlyForTheCurrentListingAndAccount() async throws {
+    let bytes = try imageData(
+      type: "public.jpeg",
+      metadata: [
+        kCGImagePropertyExifDictionary: [
+          kCGImagePropertyExifDateTimeOriginal: "2024:02:29 21:00:00"
+        ]
+      ])
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let root = directory.appendingPathComponent("Offline")
+    let accountID = UUID().uuidString
+    let space = CloudSpace(
+      id: "personal", name: "Personal", davRoot: URL(string: "https://example.invalid/p/")!,
+      rootItemID: "root", isProject: false, isPersonal: true)
+    func photo(_ etag: String) -> GalleryListingPhoto {
+      let item = CloudItem(
+        id: "photo", name: "image.jpg", url: space.davRoot.appendingPathComponent("image.jpg"),
+        isFolder: false, size: Int64(bytes.count), modifiedAt: nil, etag: etag,
+        listedContentType: "image/jpeg")
+      return GalleryListingPhoto(
+        space: space, folder: space.davRoot, folderID: space.rootItemID, item: item)
+    }
+    let current = photo("\"a\"")
+    let record = OfflineRecord(accountID: accountID, item: current.item, spaceID: space.id)
+    let catalog = OfflineCatalog(root: root)
+    let staging = try catalog.stagingURL(for: record)
+    try bytes.write(to: staging)
+    _ = try catalog.commit(record, downloadedFile: staging)
+    let offline = try catalog.read(accountID: accountID)
+    XCTAssertNil(try XCTUnwrap(offline.first).item.listedContentType)
+    func date(_ row: GalleryListingPhoto, account: String) async throws -> Date? {
+      let order = try await GalleryCaptureDates.update(
+        GalleryOrder(), photos: [row], offline: offline, accountID: account,
+        root: root, zone: .gmt, requireCurrent: {})
+      return order.date(for: row)
+    }
+    let captured = try await date(current, account: accountID)
+    XCTAssertEqual(captured, GalleryDay.cameraDate("2024:02:29 21:00:00", in: .gmt))
+    let stale = try await date(photo("\"b\""), account: accountID)
+    let other = try await date(current, account: UUID().uuidString)
+    XCTAssertNil(stale)
+    XCTAssertNil(other)
+    do {
+      _ = try await GalleryCaptureDates.update(
+        GalleryOrder(), photos: [current], offline: offline, accountID: accountID,
+        root: root, zone: .gmt, requireCurrent: { throw CancellationError() })
+      XCTFail("Revoked access must stop metadata inspection")
+    } catch is CancellationError {}
+  }
+
   func testReadsOnlyTheAllowlistedCameraAndPixelFields() throws {
     let data = try imageData(
       type: "public.jpeg",

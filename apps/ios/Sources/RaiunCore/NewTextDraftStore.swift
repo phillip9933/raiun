@@ -118,6 +118,15 @@ public final class NewTextDraftStore {
     try copyFilename(basename, kind: .openCloudNote, differentFrom: original)
   }
 
+  /// Use the same document rules for an in-memory handoff as for a local save.
+  public static func handoffFilename(
+    basename: String, body: Data, kind: NewTextDraftKind
+  ) throws -> String {
+    try validateBasename(basename, kind: kind)
+    try validateBody(body, kind: kind)
+    return basename + "." + kind.fileExtension
+  }
+
   public static func copyFilename(
     _ basename: String, kind: NewTextDraftKind, differentFrom original: String
   ) throws -> String {

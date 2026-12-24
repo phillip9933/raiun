@@ -80,13 +80,16 @@ public struct UploadStaging: Sendable {
   /// Copies one reviewed folder entry while both its provider grant and its
   /// coordinated read are held. The returned file uses the ordinary upload store.
   public func importBackupFile(
-    _ file: FolderBackupFile, from source: FolderBackupSource, account: CloudAccount
+    _ file: FolderBackupFile, from source: FolderBackupSource, account: CloudAccount,
+    checkAdmission: @escaping @Sendable () throws -> Void = {}
   ) async throws -> StagedUploadFile {
     try Task.checkCancellation()
+    try checkAdmission()
     guard file.size >= 0 else { throw UploadStagingError.invalidSource }
     return try await stage(accountID: account.id, length: file.size) { destination in
       try source.readFile(file, account: account) { root, leaf in
-        try Self.copyBackupFile(file, root: root, leaf: leaf, to: destination)
+        try Self.copyBackupFile(
+          file, root: root, leaf: leaf, to: destination, checkAdmission: checkAdmission)
       }
     }
   }
@@ -436,8 +439,10 @@ public struct UploadStaging: Sendable {
   }
 
   static func copyBackupFile(
-    _ file: FolderBackupFile, root: URL, leaf: URL, to destination: Int32
+    _ file: FolderBackupFile, root: URL, leaf: URL, to destination: Int32,
+    checkAdmission: () throws -> Void = {}
   ) throws {
+    try checkAdmission()
     guard let name = file.relativePath.last else { throw UploadStagingError.invalidSource }
     try file.relativePath.forEach(EndpointPolicy.validateName)
     var parent = Darwin.open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
@@ -462,11 +467,13 @@ public struct UploadStaging: Sendable {
     var buffer = [UInt8](repeating: 0, count: chunkBytes)
     var copied: Int64 = 0
     while true {
+      try checkAdmission()
       let count = try copyChunk(
         source: source, destination: destination, remaining: file.size - copied, buffer: &buffer)
       if count == 0 { break }
       copied += count
     }
+    try checkAdmission()
     guard copied == file.size, try SourceFingerprint(descriptor: source, path: leaf) == fingerprint
     else { throw UploadStagingError.sourceChanged }
   }

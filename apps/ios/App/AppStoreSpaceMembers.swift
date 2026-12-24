@@ -18,6 +18,7 @@ struct SpaceMembersContext: Identifiable, Sendable {
   let id = UUID()
   let session: AccountSearchContext
   let space: CloudSpace
+  var vault: EncryptedSpaceMembership?
 
   func accepts(_ listing: SpaceMembersListing) -> Bool {
     listing.accountID.utf8.elementsEqual(session.account.id.utf8)
@@ -76,7 +77,16 @@ extension AppStore {
   }
 
   func spaceMembersContextIsCurrent(_ context: SpaceMembersContext) -> Bool {
-    !loading && searchContextIsCurrent(context.session) && context.space.isProject == true
+    if let vault = context.vault {
+      #if RAIUN_VAULT_LINKED
+        return !loading && searchContextIsCurrent(context.session)
+          && SpaceMembersContext.sameSpace(context.space, vault.space)
+          && encryptedSpaceBrowser.canManageMembers(vault, in: self)
+      #else
+        return false
+      #endif
+    }
+    return !loading && searchContextIsCurrent(context.session) && context.space.isProject == true
       && selectedAccount.map({ Self.sameMembersAccount($0, context.session.account) }) == true
       && accounts.contains(where: { Self.sameMembersAccount($0, context.session.account) })
       && selectedSpace.map({
@@ -96,7 +106,7 @@ extension AppStore {
     let space = context.space
     let cloudAccount = CloudAccount(
       id: account.id, server: account.server, displayName: account.displayName)
-    let client = SpaceMembersClient(account: cloudAccount)
+    let client = SpaceMembersClient(account: cloudAccount, vault: context.vault)
     let admission = spaceMemberActionAdmission(
       context: context, sceneIsActive: sceneIsActive, ownerScene: ownerScene)
     return SpaceMembersServices(
@@ -106,7 +116,11 @@ extension AppStore {
         try await self.checkedSpaceMembers(
           context: context, sceneIsActive: sceneIsActive,
           authorization: { try await self.credential(account) },
-          list: { try await client.list(in: space, credential: $0) })
+          list: { credential in
+            try await client.list(in: space, credential: credential) {
+              try await self.requireSpaceMembers(context, sceneIsActive: sceneIsActive)
+            }
+          })
       },
       changeRole: admission.map { requireCurrent in
         spaceMemberRoleUpdater(client: client, context: context, requireCurrent: requireCurrent)

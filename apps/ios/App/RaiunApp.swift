@@ -49,6 +49,12 @@ struct RaiunApp: App {
         .preferredColorScheme(preferredScheme)
         .onOpenURL { store.resumeOAuth(url: $0) }
     }
+    .backgroundTask(.appRefresh(BackupCheckBackgroundRuntime.identifier)) { [store] in
+      await store.runScheduledBackgroundBackupCheck()
+    }
+    .backgroundTask(.appRefresh(SyncRefresh.identifier)) { [store] in
+      await store.runSyncRefresh()
+    }
   }
 
   @ViewBuilder private var rootContent: some View {

@@ -40,6 +40,13 @@ struct SpaceMembersView: View {
       List {
         if available {
           Section {
+            if context.vault != nil {
+              Label(
+                "Members also need the encryption password. Share it separately.",
+                systemImage: "lock"
+              )
+              .font(.footnote)
+            }
             Text(verbatim: context.space.name).font(.headline)
               .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: context.session.account.displayName).font(.headline)

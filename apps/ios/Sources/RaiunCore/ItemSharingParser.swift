@@ -44,9 +44,23 @@ enum ItemSharingParser {
       publicLinkExpirationDays: days.flatMap { $0 > 0 ? $0 : nil })
   }
 
-  static func rows(_ response: HTTPResponse, resourceID: String) throws -> [ItemShareRow] {
+  static func rows(
+    _ response: HTTPResponse, resourceID: String, requireMatchingSources: Bool = false
+  ) throws -> [ItemShareRow] {
     try shareRows(response) { row, id, kind in
-      let source = try text(row["item_source"]) ?? text(row["file_source"])
+      let itemSource = try text(row["item_source"])
+      let fileSource: String?
+      if requireMatchingSources || itemSource == nil {
+        fileSource = try text(row["file_source"])
+      } else {
+        fileSource = nil
+      }
+      if requireMatchingSources, let itemSource, let fileSource,
+        !itemSource.utf8.elementsEqual(fileSource.utf8)
+      {
+        throw CloudError.invalidResponse
+      }
+      let source = itemSource ?? fileSource
       let association: ItemShareAssociation
       if let source {
         association =

@@ -28,6 +28,298 @@ final class BackupDestinationCheckTests: XCTestCase {
     XCTAssertEqual(requests.map(\.httpMethod), ["GET"] + Array(repeating: "PROPFIND", count: 5))
   }
 
+  func testAutomaticParentAdmitsOnlyTheCompleteExistingPath() async throws {
+    let missingLeaf = BackupDestinationTransport(fixture.pathProof + [fixture.monthInventory()])
+    let vacant = try await fixture.automaticParent(missingLeaf)
+    XCTAssertEqual(vacant?.id, "month")
+    XCTAssertEqual(vacant?.original, .missing)
+    let completeRequests = await missingLeaf.requests
+    XCTAssertEqual(completeRequests.last?.url, fixture.month)
+    XCTAssertEqual(completeRequests.last?.value(forHTTPHeaderField: "Depth"), "1")
+
+    let occupiedLeaf = BackupDestinationTransport(fixture.occupiedProof)
+    let occupied = try await fixture.automaticParent(occupiedLeaf)
+    XCTAssertEqual(occupied?.id, "month")
+    guard case .occupied(let original) = try XCTUnwrap(occupied).original else {
+      return XCTFail("An existing original must remain visible to the backup policy")
+    }
+    XCTAssertEqual(original.id, "photo")
+
+    let missingYear = BackupDestinationTransport(fixture.baseProof + [fixture.baseInventory()])
+    let year = try await fixture.automaticParent(missingYear)
+    XCTAssertNil(year)
+    let yearRequests = await missingYear.requests
+    XCTAssertEqual(yearRequests.count, 4)
+    XCTAssertEqual(yearRequests.last?.url, fixture.base)
+
+    let emptyYear = fixture.xml([fixture.collection(fixture.year, id: "year")])
+    let missingMonth = BackupDestinationTransport(Array(fixture.pathProof.dropLast()) + [emptyYear])
+    let month = try await fixture.automaticParent(missingMonth)
+    XCTAssertNil(month)
+    let monthRequests = await missingMonth.requests
+    XCTAssertEqual(monthRequests.count, 5)
+    XCTAssertEqual(monthRequests.last?.url, fixture.year)
+
+    let truncated = fixture.baseInventory()
+    let page = HTTPResponse(status: 207, body: truncated.body, link: "<next>; rel=next")
+    let incomplete = BackupDestinationTransport(fixture.baseProof + [page])
+    do {
+      _ = try await fixture.automaticParent(incomplete)
+      XCTFail("Incomplete data must fail instead of admitting or silently skipping a parent")
+    } catch let error as CloudError {
+      XCTAssertEqual(error, .invalidResponse)
+    }
+  }
+
+  func testJournaledAncestorsAreCheckedWithFolderCreationOff() async throws {
+    let full = BackupDestinationTransport(fixture.occupiedProof)
+    let expectedYear = AutomaticBackupFolder(url: fixture.year, id: "year")
+    let expectedMonth = AutomaticBackupFolder(url: fixture.month, id: "month")
+    let result = try await fixture.scheduledParent(
+      full, allowCreation: false, expected: [expectedYear, expectedMonth])
+    guard case .ready(let id, .occupied(let original)) = result else {
+      return XCTFail("The verified path did not admit its original")
+    }
+    XCTAssertEqual(id, "month")
+    XCTAssertEqual(original.id, "photo")
+    let checked = await full.folderEvents
+    XCTAssertEqual(
+      checked,
+      [
+        .checked(fixture.year, fixture.baseFolder, "year"),
+        .checked(fixture.month, expectedYear, "month"),
+      ])
+
+    let missing = BackupDestinationTransport(fixture.baseProof + [fixture.baseInventory()])
+    let resultWithoutConsent = try await fixture.scheduledParent(missing, allowCreation: false)
+    XCTAssertEqual(resultWithoutConsent, .missing)
+    let missingEvents = await missing.folderEvents
+    XCTAssertEqual(missingEvents, [.checked(fixture.year, fixture.baseFolder, nil)])
+
+    for allowCreation in [false, true] {
+      for before in [
+        fixture.baseInventory(),
+        fixture.baseInventory([fixture.collection(fixture.year, id: "replaced-year")]),
+      ] {
+        let transport = BackupDestinationTransport(fixture.baseProof + [before])
+        do {
+          _ = try await fixture.scheduledParent(
+            transport, allowCreation: allowCreation, expected: [expectedYear])
+          XCTFail("A missing or changed verified ancestor was admitted")
+        } catch {
+          XCTAssertEqual(error as? CloudError, .preconditionRequired)
+        }
+        let requests = await transport.requests
+        XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PROPFIND", "PROPFIND", "PROPFIND"])
+      }
+    }
+  }
+
+  func testScheduledFolderCreationReservesThenMakesOnlyOneVerifiedCollection() async throws {
+    let folder = AutomaticBackupFolder(url: fixture.year, id: "created-year")
+    let before = fixture.baseProof + [fixture.baseInventory()]
+    let after =
+      fixture.baseProof + [
+        fixture.baseInventory([fixture.collection(folder.url, id: folder.id)]),
+        fixture.xml([fixture.collection(folder.url, id: folder.id)]),
+      ]
+    let transport = BackupDestinationTransport(before + [fixture.created] + after)
+    let result = try await fixture.scheduledParent(transport, allowCreation: true)
+    XCTAssertEqual(result, .created(folder))
+    let events = await transport.folderEvents
+    XCTAssertEqual(
+      events,
+      [
+        .checked(folder.url, fixture.baseFolder, nil),
+        .reserved(folder.url, fixture.baseFolder, before.count),
+        .confirmed(fixture.baseFolder, folder),
+      ])
+    let requests = await transport.requests
+    XCTAssertEqual(requests.count, before.count + 1 + after.count)
+    XCTAssertEqual(requests[before.count].httpMethod, "MKCOL")
+    XCTAssertEqual(requests[before.count].url, folder.url)
+    XCTAssertEqual(requests[before.count].value(forHTTPHeaderField: "If-None-Match"), "*")
+    XCTAssertNil(requests[before.count].value(forHTTPHeaderField: "If-Match"))
+    XCTAssertEqual(requests.last?.url, folder.url)
+    XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Depth"), "1")
+    XCTAssertFalse(requests.contains { $0.httpMethod == "PUT" || $0.url == fixture.month })
+  }
+
+  func testScheduledNestedCreationRechecksParentAndStopsBeforeFile() async throws {
+    let year = AutomaticBackupFolder(url: fixture.year, id: "year")
+    let month = AutomaticBackupFolder(url: fixture.month, id: "month")
+    let yearSelf = fixture.collection(year.url, id: year.id)
+    let monthSelf = fixture.collection(month.url, id: month.id)
+    let routeToYear = Array(fixture.pathProof.dropLast())
+    let before = routeToYear + [fixture.xml([yearSelf])]
+    let after = routeToYear + [fixture.xml([yearSelf, monthSelf]), fixture.xml([monthSelf])]
+    let transport = BackupDestinationTransport(before + [fixture.created] + after)
+    let result = try await fixture.scheduledParent(
+      transport, allowCreation: true, expected: [year])
+    XCTAssertEqual(result, .created(month))
+    let events = await transport.folderEvents
+    XCTAssertEqual(
+      events,
+      [
+        .checked(year.url, fixture.baseFolder, year.id), .checked(month.url, year, nil),
+        .reserved(month.url, year, before.count), .checked(year.url, fixture.baseFolder, year.id),
+        .confirmed(year, month),
+      ])
+    let requests = await transport.requests
+    XCTAssertEqual(requests.filter { $0.httpMethod == "MKCOL" }.map(\.url), [month.url])
+    XCTAssertFalse(requests.contains { $0.httpMethod == "PUT" || $0.url == fixture.file })
+  }
+
+  func testRootLevelCreationPinsDAVIdentityWhenTheProfileUsesAGraphAlias() async throws {
+    let id = "storage$space"
+    let liveID = "\(id)!space"
+    let root = fixture.server.appendingPathComponent("dav/spaces/" + id)
+    let selected = CloudSpace(
+      id: id, name: "Personal", davRoot: root, rootItemID: id, isPersonal: true)
+    let folder = AutomaticBackupFolder(url: root.appendingPathComponent("2026"), id: "year")
+    let destination = folder.url.appendingPathComponent("picture.jpg")
+    let graph =
+      #"{"value":[{"id":"\#(id)","name":"Personal","driveType":"personal","root":{"id":"\#(id)","webDavUrl":"\#(root)"}}]}"#
+    let graphResponse = HTTPResponse(status: 200, body: Data(graph.utf8))
+    let liveSelf = fixture.xml([fixture.collection(root, id: liveID)])
+    let before = [graphResponse, liveSelf, liveSelf, liveSelf]
+    let folderSelf = fixture.collection(folder.url, id: folder.id)
+    for freshID in [liveID, id] {
+      let freshSelf = fixture.xml([fixture.collection(root, id: freshID)])
+      let after = [
+        graphResponse, freshSelf, freshSelf,
+        fixture.xml([fixture.collection(root, id: freshID), folderSelf]),
+        fixture.xml([folderSelf]),
+      ]
+      let transport = BackupDestinationTransport(before + [fixture.created] + after)
+      do {
+        let result = try await fixture.scheduledParent(
+          transport, allowCreation: true, destination: destination,
+          base: root.appendingPathComponent("", isDirectory: true), baseID: id,
+          space: selected)
+        XCTAssertEqual(freshID, liveID)
+        XCTAssertEqual(result, .created(folder))
+      } catch {
+        XCTAssertNotEqual(freshID, liveID)
+        XCTAssertEqual(error as? VerifiedFolderCreationError, .outcomeUncertain)
+      }
+      let events = await transport.folderEvents
+      let parent = AutomaticBackupFolder(url: root, id: liveID)
+      XCTAssertEqual(events.first, .checked(folder.url, parent, nil))
+      XCTAssertEqual(events.dropFirst().first, .reserved(folder.url, parent, before.count))
+      XCTAssertEqual(
+        events.count, freshID == liveID ? 3 : 2)
+    }
+  }
+
+  func testScheduledFolderCreationRefusesIncompleteListingsAliasesAndReservationFailure()
+    async throws
+  {
+    let empty = fixture.baseInventory()
+    let previous = fixture.baseProof
+    for listing in [
+      HTTPResponse(status: 207, body: empty.body, link: "<next>; rel=next"),
+      fixture.baseInventory([
+        fixture.collection(fixture.year, id: "year"),
+        fixture.collection(fixture.base.appendingPathComponent("Other"), id: "year"),
+      ]),
+      fixture.baseInventory([fixture.file(at: fixture.year)]),
+    ] {
+      let transport = BackupDestinationTransport(previous + [listing])
+      do {
+        _ = try await fixture.scheduledParent(transport, allowCreation: true)
+        XCTFail("An incomplete or ambiguous listing was allowed")
+      } catch { XCTAssertTrue(error is CloudError) }
+      let requests = await transport.requests
+      XCTAssertFalse(requests.contains { $0.httpMethod == "MKCOL" })
+    }
+
+    let transport = BackupDestinationTransport(previous + [empty])
+    do {
+      _ = try await fixture.scheduledParent(transport, allowCreation: true, rejectReservation: true)
+      XCTFail("A failed reservation still allowed collection creation")
+    } catch {
+      XCTAssertEqual(error as? CloudError, .preconditionRequired)
+    }
+    let requests = await transport.requests
+    XCTAssertFalse(requests.contains { $0.httpMethod == "MKCOL" })
+  }
+
+  func testScheduledFolderCreationDoesNotConfirmOrRetryAmbiguousOutcomes() async throws {
+    let sibling = fixture.base.appendingPathComponent("Other")
+    let before =
+      fixture.baseProof + [
+        fixture.baseInventory([fixture.collection(sibling, id: "old-neighbor")])
+      ]
+    let after =
+      fixture.baseProof + [
+        fixture.baseInventory([fixture.collection(fixture.year, id: "new-year")])
+      ]
+    let emptyYear = fixture.xml([fixture.collection(fixture.year, id: "new-year")])
+    let wrongParent =
+      fixture.baseProof + [
+        fixture.xml([
+          fixture.collection(fixture.base, id: "replacement"),
+          fixture.collection(fixture.year, id: "new-year"),
+        ])
+      ]
+    let reusedID = fixture.baseInventory([fixture.collection(fixture.year, id: "old-neighbor")])
+    let changedChild = fixture.xml([fixture.collection(fixture.year, id: "different-child")])
+    let populatedChild = fixture.xml([
+      fixture.collection(fixture.year, id: "new-year"),
+      fixture.file(at: fixture.year.appendingPathComponent("unexpected.txt")),
+    ])
+    let partialChild = HTTPResponse(status: 207, body: emptyYear.body, link: "<next>; rel=next")
+    let scenarios: [[HTTPResponse]] = [
+      [],
+      [HTTPResponse(status: 412, body: Data())],
+      [HTTPResponse(status: 201, body: Data(), url: sibling)],
+      [fixture.created] + wrongParent,
+      [fixture.created] + fixture.baseProof + [reusedID],
+      [fixture.created] + after + [changedChild],
+      [fixture.created] + after + [populatedChild],
+      [fixture.created] + after + [partialChild],
+    ]
+    for responses in scenarios {
+      let transport = BackupDestinationTransport(before + responses)
+      do {
+        _ = try await fixture.scheduledParent(transport, allowCreation: true)
+        XCTFail("An ambiguous collection was reported as verified")
+      } catch {
+        XCTAssertEqual(error as? VerifiedFolderCreationError, .outcomeUncertain)
+      }
+      let requests = await transport.requests
+      let events = await transport.folderEvents
+      XCTAssertEqual(requests.filter { $0.httpMethod == "MKCOL" }.count, 1)
+      XCTAssertFalse(requests.contains { $0.httpMethod == "PUT" })
+      XCTAssertEqual(
+        events,
+        [
+          .checked(fixture.year, fixture.baseFolder, nil),
+          .reserved(fixture.year, fixture.baseFolder, before.count),
+        ])
+    }
+
+    let revoked = BackupDestinationTransport(
+      before + [fixture.created] + after + [emptyYear], revokeAfter: before.count + 1)
+    do {
+      _ = try await fixture.scheduledParent(revoked, allowCreation: true)
+      XCTFail("Lost authority after MKCOL was reported as confirmed")
+    } catch {
+      XCTAssertEqual(error as? VerifiedFolderCreationError, .outcomeUncertain)
+    }
+    let revokedRequests = await revoked.requests
+    let revokedEvents = await revoked.folderEvents
+    XCTAssertEqual(revokedRequests.count, before.count + 1)
+    XCTAssertEqual(revokedRequests.last?.httpMethod, "MKCOL")
+    XCTAssertEqual(
+      revokedEvents,
+      [
+        .checked(fixture.year, fixture.baseFolder, nil),
+        .reserved(fixture.year, fixture.baseFolder, before.count),
+      ])
+  }
+
   func testUnverifiedOrAmbiguousDestinationCannotProveAbsence() async throws {
     let empty = fixture.monthInventory()
     for response in [
@@ -148,18 +440,168 @@ final class BackupDestinationCheckTests: XCTestCase {
     let requests = await revoked.requests
     XCTAssertEqual(requests.count, 7)
   }
+
+  func testUniqueBackupKeepsCandidatePrivateUntilConditionalPUTAndVerifiesContents() async throws {
+    let bytes = Data(repeating: 41, count: Int(fixture.length))
+    let staged = try fixture.staged(bytes)
+    defer { try? FileManager.default.removeItem(at: staged.url) }
+    let path = fixture.uniqueDestination
+    let occupied = fixture.uniqueInventory(true)
+    for matching in [true, false] {
+      let returned = matching ? bytes : Data(repeating: 42, count: bytes.count)
+      let transport = BackupDestinationTransport(
+        fixture.uniqueInventory(false) + fixture.uniqueInventory(false) + occupied + occupied
+          + [fixture.content(returned)] + occupied + [fixture.xml([fixture.file(at: path)])],
+        acknowledgement: .init(url: path, status: 201, receivedBytes: 0, etag: fixture.etag))
+      do {
+        let revision = try await fixture.submitUnique(transport, staged: staged)
+        XCTAssertTrue(matching)
+        XCTAssertEqual(revision.resourceID, "photo")
+        XCTAssertEqual(revision.etag, fixture.etag)
+      } catch let failure as CloudError {
+        XCTAssertFalse(matching)
+        XCTAssertEqual(failure, .preconditionRequired)
+      }
+      let requests = await transport.requests
+      let reservations = await transport.reservations
+      XCTAssertEqual(reservations, [8])
+      XCTAssertEqual(requests.filter { $0.httpMethod == "PUT" }.count, 1)
+      XCTAssertFalse(requests.prefix(8).contains { $0.url == path })
+      XCTAssertFalse(requests.contains { $0.httpMethod == "HEAD" || $0.httpMethod == "MKCOL" })
+      XCTAssertEqual(requests[8].url, path)
+      XCTAssertEqual(requests[8].value(forHTTPHeaderField: "If-None-Match"), "*")
+      XCTAssertNil(requests[8].value(forHTTPHeaderField: "If-Match"))
+      let readback = try XCTUnwrap(requests.first { $0.httpMethod == "GET" && $0.url == path })
+      XCTAssertEqual(readback.value(forHTTPHeaderField: "If-Match"), fixture.etag)
+      XCTAssertFalse(requests.contains { $0.allowsCellularAccess })
+    }
+  }
+
+  func testUniqueBackupRefusesConflictBeforeReservationAndNeverRetriesAfterUncertainPUT()
+    async throws
+  {
+    let bytes = Data(repeating: 41, count: Int(fixture.length))
+    let staged = try fixture.staged(bytes)
+    defer { try? FileManager.default.removeItem(at: staged.url) }
+    let path = fixture.uniqueDestination
+    let conflict = BackupDestinationTransport(fixture.uniqueInventory(true))
+    do {
+      _ = try await fixture.submitUnique(conflict, staged: staged)
+      XCTFail("An occupied name must stop before reservation")
+    } catch let error as FileUploadError {
+      XCTAssertEqual(error, .destinationOccupied)
+    }
+    let conflicts = await conflict.reservations
+    XCTAssertTrue(conflicts.isEmpty)
+
+    for response in [
+      nil, FileUploadResponse(url: path, status: 201, receivedBytes: 0),
+      FileUploadResponse(url: path, status: 302, receivedBytes: 0),
+    ] {
+      let transport = BackupDestinationTransport(
+        fixture.uniqueInventory(false) + fixture.uniqueInventory(false), acknowledgement: response)
+      do {
+        _ = try await fixture.submitUnique(transport, staged: staged)
+        XCTFail("An uncertain PUT must require review")
+      } catch {}
+      let requests = await transport.requests
+      let reservations = await transport.reservations
+      XCTAssertEqual(reservations, [8])
+      XCTAssertEqual(requests.count, 9)
+      XCTAssertEqual(requests.last?.httpMethod, "PUT")
+    }
+  }
+
+  func testUniqueBackupRequiresCanonicalRandomSuffixBeforeOptionalExtension() throws {
+    let nonce = "3c0d02bf-c43d-4811-9e91-fa5875db7b2b"
+    for name in ["file-\(nonce)", "file.old-\(nonce)", "file.old-\(nonce).my-ext"] {
+      XCTAssertNoThrow(try OpenCloudClient.validateUniqueBackupName(name))
+    }
+    let invalid = ["file", "file-\(nonce.uppercased()).txt", "file-\(nonce).vault", "-\(nonce)"]
+    for name in invalid {
+      XCTAssertThrowsError(try OpenCloudClient.validateUniqueBackupName(name))
+    }
+  }
+
+  func testUniqueBackupRevocationDuringPUTStopsWithoutReadbackOrReplay() async throws {
+    let staged = try fixture.staged(Data(repeating: 41, count: Int(fixture.length)))
+    defer { try? FileManager.default.removeItem(at: staged.url) }
+    let transport = BackupDestinationTransport(
+      fixture.uniqueInventory(false) + fixture.uniqueInventory(false), revokeAfter: 9,
+      acknowledgement: .init(url: fixture.uniqueDestination, status: 201, receivedBytes: 0),
+      stallUpload: true)
+    do {
+      _ = try await fixture.submitUnique(transport, staged: staged)
+      XCTFail("Loss of admission during a write must stop automatic processing")
+    } catch is CancellationError {}
+    let requests = await transport.requests
+    let reservations = await transport.reservations
+    let cancelledUploads = await transport.cancelledUploads
+    XCTAssertEqual(requests.count, 9)
+    XCTAssertEqual(requests.last?.httpMethod, "PUT")
+    XCTAssertEqual(reservations, [8])
+    XCTAssertEqual(cancelledUploads, 1)
+  }
 }
 
-private actor BackupDestinationTransport: HTTPTransport, FileDownloadTransport {
+private enum BackupFolderEvent: Equatable, Sendable {
+  case checked(URL, AutomaticBackupFolder, String?)
+  case reserved(URL, AutomaticBackupFolder, Int)
+  case confirmed(AutomaticBackupFolder, AutomaticBackupFolder)
+}
+
+private actor BackupDestinationTransport: HTTPTransport, FileDownloadTransport, FileUploadTransport
+{
   private var replies: [HTTPResponse]
   private let revokeAfter: Int?
   private let replaceSource: URL?
+  private let acknowledgement: FileUploadResponse?
+  private let stallUpload: Bool
   private(set) var requests: [URLRequest] = []
+  private(set) var reservations: [Int] = []
+  private(set) var cancelledUploads = 0
 
-  init(_ replies: [HTTPResponse], revokeAfter: Int? = nil, replaceSource: URL? = nil) {
+  init(
+    _ replies: [HTTPResponse], revokeAfter: Int? = nil, replaceSource: URL? = nil,
+    acknowledgement: FileUploadResponse? = nil, stallUpload: Bool = false
+  ) {
     self.replaceSource = replaceSource
     self.replies = replies
     self.revokeAfter = revokeAfter
+    self.acknowledgement = acknowledgement
+    self.stallUpload = stallUpload
+  }
+
+  func reserve() { reservations.append(requests.count) }
+
+  private(set) var folderEvents: [BackupFolderEvent] = []
+
+  func checkFolder(_ child: URL, parent: AutomaticBackupFolder, found: String?) {
+    folderEvents.append(.checked(child, parent, found))
+  }
+
+  func reserveFolder(_ child: URL, parent: AutomaticBackupFolder) {
+    folderEvents.append(.reserved(child, parent, requests.count))
+  }
+
+  func confirmFolder(_ child: AutomaticBackupFolder, parent: AutomaticBackupFolder) {
+    folderEvents.append(.confirmed(parent, child))
+  }
+
+  func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int) async throws
+    -> FileUploadResponse
+  {
+    requests.append(request)
+    if stallUpload {
+      do {
+        try await Task.sleep(for: .seconds(3))
+      } catch is CancellationError {
+        cancelledUploads += 1
+        throw CancellationError()
+      }
+    }
+    guard let acknowledgement else { throw CloudError.network }
+    return acknowledgement
   }
 
   func requireCurrent() throws {
@@ -203,6 +645,7 @@ private struct BackupDestinationFixture {
   let etag = #""v1""#
   let length: Int64 = 128 * 1024 + 1
   var base: URL { root.appendingPathComponent("Backup") }
+  var baseFolder: AutomaticBackupFolder { .init(url: base, id: "backup") }
   var year: URL { base.appendingPathComponent("2026") }
   var month: URL { year.appendingPathComponent("12") }
   var file: URL { month.appendingPathComponent("picture.jpg") }
@@ -227,6 +670,36 @@ private struct BackupDestinationFixture {
   }
 
   var occupiedProof: [HTTPResponse] { pathProof + [monthInventory([file()])] }
+  var created: HTTPResponse { HTTPResponse(status: 201, body: Data()) }
+  var uniqueDestination: URL {
+    base.appendingPathComponent("photo-3c0d02bf-c43d-4811-9e91-fa5875db7b2b.jpg")
+  }
+
+  func uniqueInventory(_ occupied: Bool) -> [HTTPResponse] {
+    baseProof + [baseInventory(occupied ? [file(at: uniqueDestination)] : [])]
+  }
+
+  func staged(_ bytes: Data) throws -> StagedUploadFile {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try bytes.write(to: url, options: .withoutOverwriting)
+    return StagedUploadFile(
+      id: UUID(), accountID: UUID().uuidString, length: Int64(bytes.count), url: url)
+  }
+
+  func submitUnique(_ transport: BackupDestinationTransport, staged: StagedUploadFile) async throws
+    -> FolderSyncDecision.Remote
+  {
+    let client = OpenCloudClient(
+      account: CloudAccount(id: staged.accountID, server: server, displayName: "Synthetic"),
+      transport: transport, networkPolicy: .unmeteredOnly)
+    let digest = try await OpenCloudClient.backupStageDigest(staged.url, length: staged.length) {}
+    return try await client.uniqueBackupUpload(
+      name: uniqueDestination.lastPathComponent, staged: staged,
+      fingerprint: XCTUnwrap(FolderSyncDecision.Local(sha256: digest, size: staged.length)),
+      space: space, parent: base, parentID: "backup", credential: credential, verifySource: {},
+      beforePut: { await transport.reserve() },
+      requireCurrent: { try await transport.requireCurrent() })
+  }
 
   func check(_ transport: BackupDestinationTransport, destination: URL? = nil) async throws
     -> BackupDestinationCheck
@@ -234,6 +707,40 @@ private struct BackupDestinationFixture {
     try await client(transport).backupDestinationCheck(
       destination: destination ?? file, under: base, expectedBaseID: "backup", in: space,
       credential: credential, requireCurrent: { try await transport.requireCurrent() })
+  }
+
+  func automaticParent(_ transport: BackupDestinationTransport) async throws
+    -> (id: String, original: BackupDestinationCheck)?
+  {
+    try await client(transport).automaticBackupParent(
+      destination: file, under: base, expectedBaseID: "backup", in: space,
+      credential: credential, requireCurrent: { try await transport.requireCurrent() })
+  }
+
+  func scheduledParent(
+    _ transport: BackupDestinationTransport, allowCreation: Bool,
+    expected: [AutomaticBackupFolder] = [], rejectReservation: Bool = false,
+    destination: URL? = nil, base: URL? = nil, baseID: String = "backup", space: CloudSpace? = nil
+  ) async throws -> AutomaticBackupParentResult {
+    let creation = AutomaticBackupFolderCreation(
+      reserve: { child, parent in
+        guard !rejectReservation else { throw CloudError.preconditionRequired }
+        await transport.reserveFolder(child, parent: parent)
+      },
+      confirm: { parent, child in await transport.confirmFolder(child, parent: parent) })
+    return try await client(transport).automaticBackupParent(
+      destination: destination ?? file, under: base ?? self.base, expectedBaseID: baseID,
+      in: space ?? self.space, credential: credential,
+      verifyAncestor: { child, parent, found in
+        await transport.checkFolder(child, parent: parent, found: found)
+        if let claimed = expected.first(where: { $0.url == child }),
+          found?.utf8.elementsEqual(claimed.id.utf8) != true
+        {
+          throw CloudError.preconditionRequired
+        }
+      },
+      creation: allowCreation ? creation : nil,
+      requireCurrent: { try await transport.requireCurrent() })
   }
 
   func compare(_ transport: BackupDestinationTransport, stage: URL) async throws -> Bool {

@@ -2,9 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct SendDraftView: View {
-  let session: NewTextDraftSession
-  let revision: UUID
-  let personal: CloudSpace
+  let review: EditorDraftHandoff
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -16,8 +14,7 @@ struct SendDraftView: View {
   @State private var closed = false
 
   private var admitted: Bool {
-    !closed && phase == .active && !captured && store.isLocalTextDraftSessionCurrent(session)
-      && store.handoffPersonalIsCurrent(personal)
+    !closed && phase == .active && !captured && review.isCurrent(in: store)
   }
 
   var body: some View {
@@ -45,7 +42,7 @@ struct SendDraftView: View {
           } else {
             Section {
               Text(
-                "Save an encrypted copy in Personal. The original and your local draft stay unchanged. The next screen shows a code you’ll need to open the copy on another device."
+                "The encrypted copy in Personal includes your current edits, even if you haven’t saved them. The original stays unchanged. Use the code on the next screen to open the copy on another device."
               )
               if operation != nil {
                 ProgressView()
@@ -84,7 +81,7 @@ struct SendDraftView: View {
     operation = Task { @MainActor in
       defer { operation = nil }
       do {
-        let code = try await store.sendSavedDraft(session, revision: revision, to: personal)
+        let code = try await review.send(in: store)
         guard admitted, !Task.isCancelled else { return }
         result = code
       } catch {
@@ -108,7 +105,15 @@ struct SendDraftView: View {
 }
 
 struct ReceiveDraftView: View {
-  let selection: DraftHandoffSelection
+  private enum Source {
+    case online(DraftHandoffSelection)
+    case saved(SavedDraftHandoff)
+  }
+  private let source: Source
+
+  init(selection: DraftHandoffSelection) { source = .online(selection) }
+  init(saved: SavedDraftHandoff) { source = .saved(saved) }
+
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
@@ -120,7 +125,11 @@ struct ReceiveDraftView: View {
   @State private var closed = false
 
   private var admitted: Bool {
-    !closed && phase == .active && !captured && selection.isCurrent(in: store)
+    guard !closed, phase == .active, !captured else { return false }
+    return switch source {
+    case .online(let selection): selection.isCurrent(in: store)
+    case .saved(let selection): selection.isCurrent(in: store)
+    }
   }
 
   var body: some View {
@@ -197,7 +206,13 @@ struct ReceiveDraftView: View {
     operation = Task { @MainActor in
       defer { operation = nil }
       do {
-        let opened = try await store.receiveDraftHandoff(selection, code: submitted)
+        let opened: NewTextDraftSession
+        switch source {
+        case .online(let selection):
+          opened = try await store.receiveDraftHandoff(selection, code: submitted)
+        case .saved(let selection):
+          opened = try await store.receiveSavedDraftHandoff(selection, code: submitted)
+        }
         guard admitted, !Task.isCancelled else { return }
         draft = opened
       } catch {

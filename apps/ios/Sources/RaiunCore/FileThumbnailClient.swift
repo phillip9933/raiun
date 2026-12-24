@@ -30,7 +30,33 @@ public struct FileThumbnailClient: Sendable {
   ) async throws -> Data? {
     try Task.checkCancellation()
     guard Self.supports(item) else { return nil }
-    let policy = try EndpointPolicy(server: account.server)
+    var request = URLRequest(url: try Self.previewURL(for: item, in: space, server: account.server))
+    request.httpMethod = "GET"
+    request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
+    request.setValue("image/*", forHTTPHeaderField: "Accept")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    var response = try await sendPreview(request)
+    try Task.checkCancellation()
+    if response.status == 425, let requireCurrentBeforeRetry {
+      // OpenCloud can respond while a recent upload is still being processed.
+      try await Task.sleep(for: .seconds(1))
+      try await requireCurrentBeforeRetry()
+      try Task.checkCancellation()
+      response = try await sendPreview(request)
+      try Task.checkCancellation()
+    }
+    if [204, 404, 415, 501].contains(response.status) { return nil }
+    guard response.status == 200 else { throw CloudError.http(response.status) }
+    guard response.contentRange == nil, !response.body.isEmpty else {
+      throw CloudError.invalidResponse
+    }
+    guard response.body.count <= Self.maximumBytes else { throw CloudError.responseTooLarge }
+    return response.body
+  }
+
+  static func previewURL(for item: CloudItem, in space: CloudSpace, server: URL) throws -> URL {
+    guard Self.supports(item) else { throw CloudError.invalidEndpoint }
+    let policy = try EndpointPolicy(server: server)
     try policy.resource(item.url, in: space.davRoot, allowRoot: false)
     guard var components = URLComponents(url: item.url, resolvingAgainstBaseURL: false) else {
       throw CloudError.invalidEndpoint
@@ -53,28 +79,7 @@ public struct FileThumbnailClient: Sendable {
     components.percentEncodedQueryItems = query
     guard let url = components.url else { throw CloudError.invalidEndpoint }
     try policy.sameOrigin(url, allowQuery: true)
-    var request = URLRequest(url: url)
-    request.httpMethod = "GET"
-    request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
-    request.setValue("image/*", forHTTPHeaderField: "Accept")
-    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-    var response = try await sendPreview(request)
-    try Task.checkCancellation()
-    if response.status == 425, let requireCurrentBeforeRetry {
-      // OpenCloud can respond while a recent upload is still being processed.
-      try await Task.sleep(for: .seconds(1))
-      try await requireCurrentBeforeRetry()
-      try Task.checkCancellation()
-      response = try await sendPreview(request)
-      try Task.checkCancellation()
-    }
-    if [204, 404, 415, 501].contains(response.status) { return nil }
-    guard response.status == 200 else { throw CloudError.http(response.status) }
-    guard response.contentRange == nil, !response.body.isEmpty else {
-      throw CloudError.invalidResponse
-    }
-    guard response.body.count <= Self.maximumBytes else { throw CloudError.responseTooLarge }
-    return response.body
+    return url
   }
 
   private func sendPreview(_ request: URLRequest) async throws -> HTTPResponse {

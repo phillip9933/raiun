@@ -6,6 +6,16 @@ import XCTest
 final class FolderSyncLocalTests: XCTestCase {
   private let largeSize = Int64(FolderSyncReview.maximumFileBytes) + 1
 
+  func testExpiredApprovalRemovesPartialBeforePublication() throws {
+    let root = try directory()
+    let name = "incoming.txt"
+    XCTAssertThrowsError(
+      try FolderSyncLocal.create(
+        name: name, payload: .bytes(Data([42])), at: root, deadline: .now, requireCurrent: {})
+    ) { XCTAssertEqual($0 as? FolderSyncPreview.Failure, .stale) }
+    XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: root.path).isEmpty)
+  }
+
   func testInventoryKeepsOccupiedNamesWithoutEnteringFoldersOrReadingSpecialFiles() throws {
     let root = try directory()
     try Data("abc".utf8).write(to: child("note.txt", at: root))

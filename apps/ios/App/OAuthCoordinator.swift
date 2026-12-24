@@ -114,8 +114,8 @@ final class OAuthCoordinator {
         }
         if pending?.id == id, flow.phase == .browser { flow.session = session }
       }
-    } onCancel: { [weak self] in
-      Task { @MainActor in self?.cancel(id: id) }
+    } onCancel: {
+      Task { @MainActor [weak self] in self?.cancel(id: id) }
     }
   }
 

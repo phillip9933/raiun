@@ -86,8 +86,8 @@ public struct EncryptedDirectory: Sendable {
 /// A listed file's opaque identity, bound to the vault epoch that admitted the listing.
 public struct EncryptedFile: Identifiable, Sendable {
   // DEV-LIMIT(IOS-020): keep the transport cap equal to the bounded codec's cap.
-  private static let maximumCiphertextBytes = Int64(
-    EncryptedOfflineFileEnvelope.maximumCiphertextBytes)
+  static let maximumCiphertextBytes =
+    (try? RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: 32 * 1_024 * 1_024)) ?? 0
 
   public let id: Data
   let scope: EncryptedReadScope
@@ -127,7 +127,56 @@ public struct EncryptedDirectoryEntry: Identifiable, Sendable {
   public let id: Data
   public let encodedName: String
   public let folder: EncryptedDirectory?
-  public let file: EncryptedFile?
+  let listedParent: EncryptedDirectory
+  let listedURL: URL
+  let sessionEpoch: UUID?
+  fileprivate let previewCandidate: EncryptedFile?
+
+  /// Offline storage and edit operations retain their original size limit.
+  public var file: EncryptedFile? {
+    guard let previewCandidate,
+      previewCandidate.ciphertextBytes <= EncryptedOfflineFileEnvelope.maximumCiphertextBytes
+    else { return nil }
+    return previewCandidate
+  }
+
+  func replacementFile(format: EncryptedVaultDraftEnvelope.Format) -> EncryptedFile? {
+    switch format {
+    case .offline: file
+    case .onlineText: previewCandidate
+    }
+  }
+
+  /// A bounded online-only text candidate from this live listing.
+  public func onlineTextFile(named name: String) -> EncryptedFile? {
+    guard ["txt", "md", "markdown"].contains((name as NSString).pathExtension.lowercased())
+    else { return nil }
+    return previewCandidate
+  }
+
+  public func hasLargeOnlineText(named name: String) -> Bool {
+    guard let candidate = onlineTextFile(named: name) else { return false }
+    return candidate.expectedPlaintextBytes > EncryptedOfflineFileEnvelope.maximumPlaintextBytes
+  }
+
+  /// Transfers are file-backed and never broaden the in-memory preview budget.
+  public var onlineTransfer: EncryptedVaultDownload? {
+    guard let sessionEpoch else { return nil }
+    return try? EncryptedVaultDownload(entry: self, in: listedParent, sessionEpoch: sessionEpoch)
+  }
+
+  /// Only use after decoding the name under the matching live vault session.
+  public func onlineMediaFile(named decodedName: String) -> EncryptedFile? {
+    Self.supportsMediaPreview(named: decodedName) ? previewCandidate : nil
+  }
+
+  static func supportsMediaPreview(named decodedName: String) -> Bool {
+    switch (decodedName as NSString).pathExtension.lowercased() {
+    case "pdf", "jpeg", "jpg", "png": return true
+    default: return false
+    }
+  }
+
   public let ciphertextBytes: Int64?
   public let strongETag: String?
 }
@@ -136,8 +185,8 @@ public struct EncryptedDirectoryEntry: Identifiable, Sendable {
 /// scene and account admission at each asynchronous boundary.
 public struct EncryptedSpaceDirectoryClient: Sendable {
   private static let maximumBytes = 4 * 1_024 * 1_024
-  private static let maximumEntries = 512
-  private static let maximumDepth = 32
+  static let maximumEntries = 512
+  static let maximumDepth = 32
   private let account: CloudAccount
   private let transport: any HTTPTransport
 
@@ -268,7 +317,8 @@ public struct EncryptedSpaceDirectoryClient: Sendable {
       }
       entries.append(
         EncryptedDirectoryEntry(
-          id: identity, encodedName: name, folder: child, file: file,
+          id: identity, encodedName: name, folder: child, listedParent: directory,
+          listedURL: url, sessionEpoch: sessionEpoch, previewCandidate: file,
           ciphertextBytes: length, strongETag: etag))
     }
     guard sawSelf else { throw CloudError.invalidResponse }

@@ -17,13 +17,52 @@ extension AppStore {
     return try FolderBackupProfileStore(library: FileLibraryDisk.root()).read(for: account)
   }
 
+  func setFolderBackupScheduledCheck(
+    _ enabled: Bool, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    let account = try folderBackupsAccount(session)
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root())
+      .setFolderBackupScheduledCheck(
+        enabled, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
+  }
+
+  func setFolderBackupAutomaticUpload(
+    _ enabled: Bool, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let account = try folderBackupsAccount(session)
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root())
+      .setFolderBackupAutomaticUpload(
+        enabled, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
+  }
+
+  func setFolderBackupAutomaticFolderCreation(
+    _ enabled: Bool, profileID: UUID, session: AccountSearchContext, expectedRevision: UUID,
+    expectedAutomaticUploadID: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    guard !enabled || !folderBackupRuns.running else { throw FolderBackupRunError.busy }
+    let account = try folderBackupsAccount(session)
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root())
+      .setFolderBackupAutomaticFolderCreation(
+        enabled, profileID: profileID, for: account, expectedRevision: expectedRevision,
+        expectedAutomaticUploadID: expectedAutomaticUploadID)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
+  }
+
   func updateFolderBackupProfiles(
     _ profiles: [FolderBackupProfile], session: AccountSearchContext, expectedRevision: UUID?
   ) throws -> SavedFolderBackupProfiles {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let account = try folderBackupsAccount(session)
-    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).write(
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root()).write(
       profiles, for: account, expectedRevision: expectedRevision)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
   }
 
   func updateFolderBackupExclusions(
@@ -31,8 +70,10 @@ extension AppStore {
   ) throws -> SavedFolderBackupProfiles {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let account = try folderBackupsAccount(session)
-    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateExclusions(
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateExclusions(
       exclusions, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
   }
 
   func updateFolderBackupMediaType(
@@ -41,8 +82,10 @@ extension AppStore {
   ) throws -> SavedFolderBackupProfiles {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let account = try folderBackupsAccount(session)
-    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateMediaType(
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateMediaType(
       mediaType, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
   }
 
   func updateFolderBackupDateOrganization(
@@ -51,8 +94,11 @@ extension AppStore {
   ) throws -> SavedFolderBackupProfiles {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let account = try folderBackupsAccount(session)
-    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateDateOrganization(
-      dateOrganization, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root())
+      .updateDateOrganization(
+        dateOrganization, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
   }
 
   func setFolderBackupReviewRequired(
@@ -60,8 +106,10 @@ extension AppStore {
   ) throws -> SavedFolderBackupProfiles {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let account = try folderBackupsAccount(session)
-    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).setReviewRequired(
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root()).setReviewRequired(
       required, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    if snapshot.revision != expectedRevision { backupCheckScheduleRevision = UUID() }
+    return snapshot
   }
 
   func updateFolderBackupUnmeteredOnly(
@@ -69,14 +117,18 @@ extension AppStore {
   ) throws -> SavedFolderBackupProfiles {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     let account = try folderBackupsAccount(session)
-    return try FolderBackupProfileStore(library: FileLibraryDisk.root()).updateUnmeteredOnly(
-      value, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    let snapshot = try FolderBackupProfileStore(library: FileLibraryDisk.root())
+      .updateUnmeteredOnly(
+        value, profileID: profileID, for: account, expectedRevision: expectedRevision)
+    backupCheckScheduleRevision = UUID()
+    return snapshot
   }
 
   func saveFolderBackup(
     _ source: FolderBackupSource, name: String, exclusions: String,
     dateOrganization: String, timeZoneIdentifier: String, destination: OrdinaryFolderDestination,
-    mediaType: FolderBackupMediaType = .allFiles, unmeteredOnly: Bool = false,
+    mediaType: FolderBackupMediaType = .allFiles, initialBackup: InitialBackup = .allFiles,
+    startPaused: Bool = false, unmeteredOnly: Bool = false,
     choice: ChosenScanDestination? = nil
   ) async throws {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
@@ -86,13 +138,15 @@ extension AppStore {
     try await saveVerifiedFolderBackup(
       source, name: name, exclusions: exclusions, dateOrganization: dateOrganization,
       timeZoneIdentifier: timeZoneIdentifier, target: choice?.target ?? destination,
-      choice: choice, mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+      choice: choice, mediaType: mediaType, initialBackup: initialBackup, startPaused: startPaused,
+      unmeteredOnly: unmeteredOnly)
   }
 
   func saveFolderBackup(
     _ source: FolderBackupSource, name: String, exclusions: String,
     dateOrganization: String, timeZoneIdentifier: String, settingsScope: ScanDestinationScope,
     choice: ChosenScanDestination, mediaType: FolderBackupMediaType = .allFiles,
+    initialBackup: InitialBackup = .allFiles, startPaused: Bool = false,
     unmeteredOnly: Bool = false
   ) async throws {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
@@ -103,13 +157,15 @@ extension AppStore {
     try await saveVerifiedFolderBackup(
       source, name: name, exclusions: exclusions, dateOrganization: dateOrganization,
       timeZoneIdentifier: timeZoneIdentifier, target: choice.target, choice: choice,
-      mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+      mediaType: mediaType, initialBackup: initialBackup, startPaused: startPaused,
+      unmeteredOnly: unmeteredOnly)
   }
 
   private func saveVerifiedFolderBackup(
     _ source: FolderBackupSource, name: String, exclusions: String,
     dateOrganization: String, timeZoneIdentifier: String, target: OrdinaryFolderDestination,
-    choice: ChosenScanDestination?, mediaType: FolderBackupMediaType, unmeteredOnly: Bool
+    choice: ChosenScanDestination?, mediaType: FolderBackupMediaType, initialBackup: InitialBackup,
+    startPaused: Bool, unmeteredOnly: Bool
   ) async throws {
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     try requireBackupDestination(target, choice: choice)
@@ -132,16 +188,21 @@ extension AppStore {
     }
     try requireBackupDestination(target, choice: choice)
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
-    let profile = FolderBackupProfile(
+    let draft = FolderBackupProfile(
       name: name, source: source, space: space, destination: folder,
       destinationItemID: itemID, exclusions: exclusions,
       dateOrganization: dateOrganization, timeZoneIdentifier: timeZoneIdentifier,
-      mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+      paused: startPaused, mediaType: mediaType, unmeteredOnly: unmeteredOnly)
+    let profile = try await network {
+      try draft.preparingInitialBackup(initialBackup, account: account)
+    }
+    try requireBackupDestination(target, choice: choice)
     try await checkBackupAgainstSync(profile, account: account)
     try requireBackupDestination(target, choice: choice)
     guard !folderBackupRuns.running else { throw FolderBackupRunError.busy }
     try profiles.write(
       snapshot.profiles + [profile], for: account, expectedRevision: snapshot.revision)
+    backupCheckScheduleRevision = UUID()
   }
 
   func backupConfirmationDestination(for profile: FolderBackupProfile) -> OrdinaryFolderDestination?
@@ -182,7 +243,8 @@ extension AppStore {
   }
 
   func startFolderBackup(
-    _ preparation: FolderBackupPreparation, session: AccountSearchContext, revision: UUID
+    _ preparation: FolderBackupPreparation, session: AccountSearchContext, revision: UUID,
+    conflicts: BackupConflictDecision
   ) throws -> Task<FolderBackupSummary, Error> {
     let profile = try currentBackupProfile(
       preparation.profileID, session: session, revision: revision)
@@ -194,12 +256,14 @@ extension AppStore {
       profileID: profile.id, accountID: session.account.id,
       reviewedCount: preparation.candidates.count)
     return try folderBackupRuns.start(folderHealth: health) {
-      try await self.runFolderBackup(preparation, session: session, revision: revision)
+      try await self.runFolderBackup(
+        preparation, session: session, revision: revision, conflicts: conflicts)
     }
   }
 
   private func runFolderBackup(
-    _ preparation: FolderBackupPreparation, session: AccountSearchContext, revision: UUID
+    _ preparation: FolderBackupPreparation, session: AccountSearchContext, revision: UUID,
+    conflicts: BackupConflictDecision
   ) async throws -> FolderBackupSummary {
     let profile = try currentBackupProfile(
       preparation.profileID, session: session, revision: revision)
@@ -224,6 +288,15 @@ extension AppStore {
         profile.destination, expectedID: destinationItemID, in: profile.space,
         credential: authorization)
     }
+    let account = try folderBackupsAccount(session)
+    let check = BackupFileCheck(
+      mode: profile.initialBackup, client: client, accountID: saved.id, space: profile.space,
+      base: profile.destination, baseID: destinationItemID, credential: authorization
+    ) {
+      // The revision is checked on both sides of each read-only comparison.
+      // Keep the per-chunk admission check independent of the on-disk inventory.
+      try await self.requireBackupSession(session, space: profile.space)
+    }
     var summary = FolderBackupSummary()
     for candidate in preparation.candidates {
       let currentProfile = try currentBackupProfile(
@@ -231,6 +304,21 @@ extension AppStore {
       guard currentProfile.mediaType.includes(contentType: candidate.source.contentType) else {
         throw FolderBackupProfileError.changed
       }
+      let outcome = try await network {
+        try await check.inspect(candidate.destination, library: self.library) { staging in
+          try await staging.importBackupFile(
+            candidate.source, from: profile.source, account: account)
+        }
+      }
+      _ = try currentBackupProfile(profile.id, session: session, revision: revision)
+      guard
+        try await summary.shouldUpload(
+          outcome, name: candidate.destination.lastPathComponent, conflicts: conflicts)
+      else {
+        folderBackupRuns.skippedFolderFile()
+        continue
+      }
+      _ = try currentBackupProfile(profile.id, session: session, revision: revision)
       let parent = candidate.destination.deletingLastPathComponent()
       guard
         let id = library.uploadBackup(
@@ -256,7 +344,10 @@ extension AppStore {
       _ = try currentBackupProfile(profile.id, session: session, revision: revision)
       switch status {
       case .completed: summary.uploaded += 1
-      case .alreadyPresent: summary.alreadyPresent += 1
+      case .alreadyPresent:
+        _ = try await summary.shouldUpload(
+          profile.initialBackup == .missingOnly ? .occupied : .conflict,
+          name: candidate.destination.lastPathComponent, conflicts: conflicts)
       default: throw FolderBackupRunError.fileStopped
       }
       folderBackupRuns.finishFolderFile(transferID: id)
@@ -276,6 +367,12 @@ extension AppStore {
       let entry = library.transfers.first(where: { $0.id == id && $0.accountID == accountID })
     else { throw FolderBackupRunError.fileStopped }
     return entry.status
+  }
+
+  private func requireBackupSession(_ session: AccountSearchContext, space: CloudSpace) throws {
+    _ = try folderBackupsAccount(session)
+    guard !loading, spaces.contains(where: { FileVersionsContext.sameSpace($0, space) })
+    else { throw FolderBackupProfileError.changed }
   }
 
   private func currentBackupProfile(

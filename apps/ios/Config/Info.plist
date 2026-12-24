@@ -2,8 +2,21 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>BGTaskSchedulerPermittedIdentifiers</key>
+    <array>
+        <string>app.raiun.ios.backup-check</string>
+        <string>app.raiun.ios.folder-sync</string>
+    </array>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>fetch</string>
+    </array>
     <key>NSFaceIDUsageDescription</key>
     <string>Use Face ID to unlock protected app data and your chosen encrypted vaults.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Raiun uses the Wi-Fi network name to select the local address you set up for your server.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Raiun connects to the local address you choose for your server over Wi-Fi.</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
@@ -20,7 +33,7 @@
     <key>NSCameraUsageDescription</key>
     <string>Raiun uses your camera to scan documents that you choose to upload.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Raiun reads information about photos and videos when you review a photo backup.</string>
+    <string>Raiun reads photos and videos to review backups and upload them to your server when you start a backup or enable automatic uploads.</string>
     <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
     <true/>
     <key>UIPrefersShowingLanguageSettings</key>

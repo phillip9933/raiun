@@ -266,11 +266,12 @@ public struct ProjectSpaceRenameClient: Sendable {
   }
 
   private static func parseDriveObject(
-    _ body: Data, account: CloudAccount, captured: CloudSpace
+    _ body: Data, account: CloudAccount, captured: CloudSpace,
+    vault: EncryptedSpaceMembership? = nil
   ) throws -> (space: CloudSpace, fields: [String: Any]) {
     guard let drive = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
       let id = drive["id"] as? String, id.utf8.elementsEqual(captured.id.utf8),
-      drive["driveType"] as? String == "project", drive["@libre.graph.contentType"] == nil,
+      drive["driveType"] as? String == "project",
       let name = drive["name"] as? String, SpaceMembersParser.validText(name, maximum: 4_096),
       let root = drive["root"] as? [String: Any], root["deleted"] == nil,
       let rootID = root["id"] as? String, rootID.utf8.elementsEqual(captured.rootItemID.utf8),
@@ -278,6 +279,13 @@ public struct ProjectSpaceRenameClient: Sendable {
       rawURL.utf8.elementsEqual(captured.davRoot.absoluteString.utf8),
       let davRoot = URL(string: rawURL)
     else { throw CloudError.invalidResponse }
+    if let vault {
+      guard drive["@libre.graph.contentType"] as? String == "application/vnd.opencloud.vault",
+        vault.accepts(id: id, root: rootID, name: name, url: davRoot)
+      else { throw CloudError.invalidResponse }
+    } else if drive["@libre.graph.contentType"] != nil {
+      throw CloudError.invalidResponse
+    }
     try EndpointPolicy(server: account.server).davRoot(davRoot)
     return (
       CloudSpace(id: id, name: name, davRoot: davRoot, rootItemID: rootID, isProject: true), drive
@@ -396,5 +404,92 @@ private enum ProjectSpaceEditEndpoint {
     return (value.hasPrefix("Bearer ") || value.hasPrefix("Basic "))
       && fields.count == 2 && fields[1].isEmpty == false && value.utf8.count <= 65_536
       && value.utf8.allSatisfy({ $0 >= 32 && $0 < 127 })
+  }
+}
+
+extension ProjectSpaceRenameClient {
+  /// The Graph metadata is public to the server. Never include a password, key or a vault item name.
+  public enum VaultField: Sendable {
+    case name(String)
+    case description(String)
+    case quota(Int64)
+
+    fileprivate func verify(_ row: [String: Any]) throws {
+      switch self {
+      case .name(let name):
+        guard let current = row["name"] as? String, current.utf8.elementsEqual(name.utf8) else {
+          throw ProjectSpaceRenameError.changed
+        }
+      case .description(let description):
+        let value = row["description"] ?? ""
+        guard let current = value as? String, SpaceMembersParser.validDescription(current),
+          current.utf8.elementsEqual(description.utf8)
+        else { throw ProjectSpaceRenameError.changed }
+      case .quota(let total):
+        guard try SpaceMembersParser.rawQuota(row["quota"]).total == total else {
+          throw ProjectSpaceRenameError.changed
+        }
+      }
+    }
+  }
+
+  public func editVault(
+    _ vault: EncryptedSpaceMembership, field: VaultField, credential: AccessCredential,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws {
+    let space = vault.space
+    guard vault.locator.isProject, space.id.utf8.elementsEqual(space.rootItemID.utf8),
+      vault.locator.accountID.utf8.elementsEqual(account.id.utf8),
+      vault.locator.server.absoluteString.utf8.elementsEqual(account.server.absoluteString.utf8)
+    else { throw ProjectSpaceRenameError.changed }
+    let endpoint = try Self.driveEndpoint(server: account.server, driveID: space.id)
+    let original: VaultField
+    let expected: EncryptedSpaceMembership
+    let mutation: URLRequest
+    switch field {
+    case .name(let name):
+      original = .name(space.name)
+      expected = vault.expectingName(name)
+      mutation = try request(
+        endpoint, credential: credential, method: "PATCH",
+        body: JSONEncoder().encode(ProjectSpaceRenameBody(name: name)))
+      try ProjectSpaceEditEndpoint.admit(
+        mutation, server: account.server, driveID: space.id, field: .name, value: name)
+    case .description(let description):
+      original = .description(space.presentation?.description ?? "")
+      expected = vault
+      mutation = try request(
+        endpoint, credential: credential, method: "PATCH",
+        body: JSONEncoder().encode(ProjectSpaceDescriptionBody(description: description)))
+      try ProjectSpaceEditEndpoint.admit(
+        mutation, server: account.server, driveID: space.id, field: .description, value: description
+      )
+    case .quota(let total):
+      guard let previous = space.presentation?.totalBytes else {
+        throw ProjectSpaceRenameError.invalidQuota
+      }
+      original = .quota(previous)
+      expected = vault
+      mutation = try request(
+        endpoint, credential: credential, method: "PATCH",
+        body: JSONEncoder().encode(ProjectSpaceQuotaBody(total: total)))
+      try ProjectSpaceEditEndpoint.admitQuota(
+        mutation, server: account.server, driveID: space.id, total: total)
+    }
+    let graph = OpenCloudClient(account: account, transport: transport)
+    try await graph.verifyEncryptedProject(
+      vault, credential: credential, requireCurrent: requireCurrent, checkFields: original.verify)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    do {
+      let response = try await send(mutation, requireCurrent: requireCurrent)
+      let updated = try Self.parseDriveObject(
+        response.body, account: account, captured: space, vault: expected)
+      try field.verify(updated.fields)
+      try await graph.verifyEncryptedProject(
+        expected, credential: credential, requireCurrent: requireCurrent, checkFields: field.verify)
+    } catch {
+      throw ProjectSpaceRenameError.outcomeUncertain
+    }
   }
 }

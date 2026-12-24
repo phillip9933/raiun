@@ -121,6 +121,7 @@ final class RcloneCryptFileFramingTests: XCTestCase {
     }
     // Largest payload whose canonical framing fits in a signed 64-bit length.
     let largestPlain: Int64 = 9_221_120_786_662_719_439
+    XCTAssertEqual(RcloneCryptFileFraming.maximumFilePlaintextSize, largestPlain)
     XCTAssertEqual(
       try RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: largestPlain), Int64.max)
     XCTAssertEqual(
@@ -130,5 +131,18 @@ final class RcloneCryptFileFramingTests: XCTestCase {
         XCTAssertEqual($0 as? RcloneCryptFramingError, .sizeOverflow)
       }
     }
+  }
+
+  func testPhotoStagingBudgetIncludesBothFilesAndRejectsOverflow() throws {
+    let original: Int64 = 512 * 1_024 * 1_024 + 1
+    let framed = try RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: original)
+    XCTAssertTrue(
+      VaultTransferStorage.fitsOriginalAndCiphertext(original, budget: original + framed))
+    XCTAssertFalse(
+      VaultTransferStorage.fitsOriginalAndCiphertext(original, budget: original + framed - 1))
+    XCTAssertFalse(VaultTransferStorage.fitsOriginalAndCiphertext(.max, budget: .max))
+    XCTAssertFalse(
+      VaultTransferStorage.fitsOriginalAndCiphertext(
+        RcloneCryptFileFraming.maximumFilePlaintextSize, budget: .max))
   }
 }

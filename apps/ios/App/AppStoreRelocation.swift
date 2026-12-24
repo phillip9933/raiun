@@ -18,12 +18,14 @@ struct RelocationTarget: Identifiable, Sendable {
 }
 
 enum RelocationError: LocalizedError {
-  case unavailable, destinationRequired
+  case unavailable, destinationRequired, outcomeUncertain
 
   var errorDescription: String? {
     switch self {
     case .unavailable: "This source changed. Cancel and choose the item again."
     case .destinationRequired: "Choose a different destination or name."
+    case .outcomeUncertain:
+      String(localized: "The server may have saved the change. Refresh before trying again.")
     }
   }
 }
@@ -87,7 +89,7 @@ extension AppStore {
         return relocationFolders(result, excluding: target)
       }
     #endif
-    let client = makeClient(target.account)
+    let client = try makeBrowsingClient(target.account, admission: appLock.captureAdmission())
     let authorization = try await credential(target.account)
     try requireRelocation(target)
     result = try await network {
@@ -106,7 +108,18 @@ extension AppStore {
       for: target, space: space, folder: folder, name: name)
     try beginRelocation(generation: target.generation)
     defer { endRelocation(generation: target.generation) }
-    let client = makeClient(target.account)
+    let change: OrdinaryFileChangeTransport.Change =
+      target.operation == .copy
+      ? .copy(to: destination, in: space.davRoot)
+      : .move(to: destination, in: space.davRoot)
+    let admission = try appLock.captureAdmission()
+    let client = try await ordinaryFileChangeClient(
+      target.account, admission: admission, change: change, target: target.item.url,
+      in: target.space
+    ) { [weak self] in
+      guard let self else { return false }
+      return self.relocationContextIsCurrent(target) && self.items.contains(target.item)
+    }
     let authorization = try await credential(target.account)
     try requireRelocation(target)
     guard spaces.contains(space) else { throw RelocationError.unavailable }
@@ -123,6 +136,8 @@ extension AppStore {
             destinationSpace: space, credential: authorization)
         }
       }
+    } catch OrdinaryFileChangeTransport.WriteError.outcomeUncertain {
+      throw RelocationError.outcomeUncertain
     } catch is CancellationError {
       reportRelocationMessage(
         "The operation stopped. Check the source and destination before trying again.", for: target)
@@ -131,8 +146,9 @@ extension AppStore {
     try Task.checkCancellation()
     guard relocationContextIsCurrent(target) else { throw CancellationError() }
     do {
+      let readClient = makeBrowsingClient(target.account, admission: admission)
       let result = try await network {
-        try await client.children(
+        try await readClient.children(
           in: target.space, folder: target.folder, credential: authorization)
       }
       try Task.checkCancellation()

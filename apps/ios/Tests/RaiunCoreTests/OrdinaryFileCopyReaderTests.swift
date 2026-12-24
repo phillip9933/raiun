@@ -106,6 +106,60 @@ final class OrdinaryFileCopyReaderTests: XCTestCase {
     } catch { XCTAssertTrue(error is CancellationError) }
   }
 
+  func testBulkCopyReadsTheExactVersionUnderTheReviewedParent() async throws {
+    let file = item(size: 2)
+    let space = FileVersionsFixtures.space
+    let root = SearchFixtures.row(space.davRoot.absoluteString, id: space.rootItemID, folder: true)
+    let child = FileVersionsFixtures.sourceRow(file)
+    let proof = EchoOrdinaryCopyProof([
+      SearchFixtures.report([root]), SearchFixtures.report([root, child]),
+      SearchFixtures.spaces([space]), SearchFixtures.report([root, child]),
+    ])
+    let bytes = Data([0x00, 0xff])
+    let body = OrdinaryCopyTransportFixture([.headers(headers(file)), .body(bytes)])
+    let reader = OrdinaryFileCopyReader(
+      account: FileVersionsFixtures.account, metadataTransport: proof, transport: body)
+    let copy = try await reader.read(
+      for: file, in: space, credential: FileVersionsFixtures.credential,
+      expectedParentID: space.rootItemID,
+      requireCurrent: {})
+    XCTAssertEqual(copy.bytes, bytes)
+    let downloads = await body.requests
+    XCTAssertEqual(downloads.map { $0.value(forHTTPHeaderField: "If-Match") }, [file.etag])
+  }
+
+  func testBulkCopyRejectsAParentReplacedBetweenInitialProofAndHydration() async throws {
+    let space = FileVersionsFixtures.space
+    let directory = space.davRoot.appendingPathComponent("Folder", isDirectory: true)
+    let file = CloudItem(
+      id: "file", name: "Summary.pdf", url: directory.appendingPathComponent("Summary.pdf"),
+      isFolder: false, size: 1, modifiedAt: nil, etag: "\"copy-v1\"")
+    let root = SearchFixtures.row(space.davRoot.absoluteString, id: space.rootItemID, folder: true)
+    let before = SearchFixtures.row(directory.absoluteString, id: "original", folder: true)
+    let after = SearchFixtures.row(directory.absoluteString, id: "replaced", folder: true)
+    let child = FileVersionsFixtures.sourceRow(file)
+    let responses = [
+      SearchFixtures.report([root]), SearchFixtures.report([before]),
+      SearchFixtures.report([before, child]), SearchFixtures.spaces([space]),
+      SearchFixtures.report([root, after]), SearchFixtures.report([after, child]),
+    ]
+    let proof = EchoOrdinaryCopyProof(responses)
+    let body = OrdinaryCopyTransportFixture([.headers(headers(file)), .body(Data([0]))])
+    let reader = OrdinaryFileCopyReader(
+      account: FileVersionsFixtures.account, metadataTransport: proof, transport: body)
+    do {
+      _ = try await reader.read(
+        for: file, in: space, credential: FileVersionsFixtures.credential,
+        expectedParentID: "original",
+        requireCurrent: {})
+      XCTFail("A file under a replacement folder was admitted.")
+    } catch { XCTAssertEqual(error as? CloudError, .preconditionRequired) }
+    let remaining = await proof.remaining()
+    let requests = await body.requests
+    XCTAssertEqual(remaining, 0)
+    XCTAssertTrue(requests.isEmpty)
+  }
+
   private func reader(
     _ proof: SearchFixtureTransport, _ body: OrdinaryCopyTransportFixture
   ) -> OrdinaryFileCopyReader {
@@ -128,4 +182,18 @@ final class OrdinaryFileCopyReaderTests: XCTestCase {
         "ETag": tag, "Content-Length": String(item.size ?? 0), "Content-Type": "application/pdf",
       ])
   }
+}
+
+private actor EchoOrdinaryCopyProof: HTTPTransport {
+  private var responses: [HTTPResponse]
+
+  init(_ responses: [HTTPResponse]) { self.responses = responses }
+
+  func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
+    guard !responses.isEmpty else { throw CloudError.network }
+    let response = responses.removeFirst()
+    return HTTPResponse(status: response.status, body: response.body, url: request.url)
+  }
+
+  func remaining() -> Int { responses.count }
 }

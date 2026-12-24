@@ -25,7 +25,7 @@
       }
     }
 
-    private static let maximumInputBytes = 131_072
+    private static let maximumInputBytes = VaultCodecOwner.maximumMediaBytes
     private static let maximumSourceEdge = 4_096
     private static let maximumSourcePixels = 8_388_608
     private static let maximumPreviewEdge = 512

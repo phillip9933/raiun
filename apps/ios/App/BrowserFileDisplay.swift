@@ -31,7 +31,7 @@ enum BrowserFileLayout: String, CaseIterable {
   }
 }
 
-struct BrowserFileDisplay {
+struct BrowserFileDisplay: Sendable {
   var showSize = true
   var showModified = true
   var showExtensions = true

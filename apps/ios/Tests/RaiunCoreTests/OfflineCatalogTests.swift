@@ -62,6 +62,60 @@ final class OfflineCatalogTests: XCTestCase {
     }
   }
 
+  func testSavedCopyRequiresExactCurrentRecordAndBoundedLength() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let first = record(name: "Draft.raiundraft")
+      _ = try catalog.commit(first, downloadedFile: stage(first, in: catalog))
+      let reopened = OfflineCatalog(root: root)
+      let legacy = try XCTUnwrap(reopened.read(accountID: account).first)
+      XCTAssertNil(legacy.draftHandoffOrigin)
+      XCTAssertEqual(
+        try reopened.readSavedCopy(legacy, accountID: account, maximumBytes: 4), Data("data".utf8))
+      XCTAssertThrowsError(try reopened.readSavedCopy(legacy, accountID: account, maximumBytes: 3))
+      XCTAssertThrowsError(
+        try reopened.readSavedCopy(legacy, accountID: otherAccount, maximumBytes: 4))
+      let next = record(name: first.item.name)
+      _ = try reopened.commit(
+        next, downloadedFile: stage(next, in: reopened, bytes: "next"), replacing: first)
+      XCTAssertThrowsError(try reopened.readSavedCopy(legacy, accountID: account, maximumBytes: 4))
+      try reopened.remove(next)
+      XCTAssertThrowsError(try reopened.readSavedCopy(next, accountID: account, maximumBytes: 4))
+    }
+  }
+
+  func testSavedCopyRefusesAliasedRootIDsOrReplacedFileLinks() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let draft = record(name: "Draft.raiundraft")
+      let server = try XCTUnwrap(URL(string: "https://cloud.example.test"))
+      let folder = draft.item.url.deletingLastPathComponent()
+      func package(_ rootID: String) throws -> OfflineRecord {
+        let origin = try NewTextDraftOrigin(
+          account: CloudAccount(id: account, server: server, displayName: "Test"),
+          space: CloudSpace(
+            id: draft.spaceID, name: "Personal", davRoot: folder, rootItemID: rootID,
+            isPersonal: true),
+          folderID: rootID, folderURL: folder, folderName: "Personal")
+        return OfflineRecord(
+          id: draft.id, accountID: account, item: draft.item, spaceID: draft.spaceID,
+          savedAt: draft.savedAt, draftHandoffOrigin: origin)
+      }
+      let original = try package("caf\u{e9}")
+      let file = try catalog.commit(original, downloadedFile: stage(original, in: catalog))
+      let other = try package("cafe\u{301}")
+      XCTAssertEqual(original, other, "Swift normalizes equivalent strings for equality")
+      XCTAssertThrowsError(try catalog.readSavedCopy(other, accountID: account, maximumBytes: 4))
+      XCTAssertEqual(
+        try catalog.readSavedCopy(original, accountID: account, maximumBytes: 4), Data("data".utf8))
+      let moved = root.appendingPathComponent("moved")
+      try FileManager.default.moveItem(at: file, to: moved)
+      try FileManager.default.createSymbolicLink(at: file, withDestinationURL: moved)
+      XCTAssertThrowsError(try catalog.readSavedCopy(original, accountID: account, maximumBytes: 4))
+      XCTAssertEqual(try Data(contentsOf: moved), Data("data".utf8))
+    }
+  }
+
   func testInspectionLookupNeverCreatesOrRepairsCatalogEntries() throws {
     try withRoot { root in
       let catalog = OfflineCatalog(root: root)

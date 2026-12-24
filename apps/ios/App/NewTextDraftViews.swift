@@ -320,7 +320,7 @@ private struct NewTextDraftEditor: View {
   @State private var showSaved = false
   @State private var confirmClose = false
   @State private var publishing = false
-  @State private var sendingTo: CloudSpace?
+  @State private var handoff: EditorDraftHandoff?
   @Environment(\.isSceneCaptured) private var captured
   @State private var markdownPreview: [MarkdownPreviewBlock]?
   @State private var rejectedFields: Set<Field> = []
@@ -386,11 +386,7 @@ private struct NewTextDraftEditor: View {
       }
     }
     .interactiveDismissDisabled(dirty || publishing)
-    .sheet(item: $sendingTo) { personal in
-      if let revision, current, !dirty, !publishing {
-        SendDraftView(session: session, revision: revision, personal: personal)
-      }
-    }
+    .sheet(item: $handoff) { SendDraftView(review: $0) }
     .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
       Button("Save on this device") { if save() { exit() } }
         .disabled(!rejectedFields.isEmpty)
@@ -487,14 +483,20 @@ private struct NewTextDraftEditor: View {
         PlainTextDraftPublicationSection(
           session: session, revision: revision, current: current, dirty: dirty,
           dismissKeyboard: { focused = nil }, publishing: $publishing)
-        if let personal = store.draftHandoffPersonal, store.draftUploadDestination(session) != nil {
-          Button("Send draft") {
-            focused = nil
-            sendingTo = personal
+      }
+      if let personal = store.draftHandoffPersonal, store.draftUploadDestination(session) != nil {
+        Button("Send draft") {
+          focused = nil
+          do {
+            handoff = try store.reviewLocalHandoff(
+              session, revision: revision, name: String(decoding: name, as: UTF8.self),
+              body: text, personal: personal)
+          } catch {
+            failure = saveFailure(error)
           }
-          .disabled(!current || captured || dirty || publishing)
-          .accessibilityIdentifier("text-draft.send")
         }
+        .disabled(!current || captured || name.isEmpty || !rejectedFields.isEmpty || publishing)
+        .accessibilityIdentifier("text-draft.send")
       }
     }
     .scrollDismissesKeyboard(.interactively)
@@ -603,6 +605,7 @@ private struct NewTextDraftEditor: View {
   }
 
   private func clear() {
+    handoff = nil
     textSelection = nil
     history.reset()
     focused = nil

@@ -14,8 +14,8 @@ struct ScopedFolderQuickFilter {
   let selection: FolderQuickFilter
 }
 
-struct FolderQuickFilter: Equatable {
-  enum Modified: CaseIterable, Hashable {
+struct FolderQuickFilter: Equatable, Sendable {
+  enum Modified: CaseIterable, Hashable, Sendable {
     case week, month
 
     var interval: TimeInterval {
@@ -35,7 +35,7 @@ struct FolderQuickFilter: Equatable {
 
   var type: CloudItem.ListedFileType?
   var modified: Modified?
-  enum Timeline {
+  enum Timeline: Sendable {
     case photos, media
 
     var title: LocalizedStringKey { self == .media ? "Media timeline" : "Photo timeline" }

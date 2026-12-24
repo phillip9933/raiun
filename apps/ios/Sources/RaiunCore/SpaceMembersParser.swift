@@ -38,11 +38,11 @@ enum SpaceMembersParser {
   }
 
   private static func projectRow(
-    _ row: [String: Any], captured: CloudSpace, policy: EndpointPolicy
+    _ row: [String: Any], captured: CloudSpace, policy: EndpointPolicy,
+    vault: EncryptedSpaceMembership? = nil
   ) throws -> CloudSpace {
     guard let type = row["driveType"] as? String,
       type.utf8.elementsEqual("project".utf8),
-      row["@libre.graph.contentType"] == nil,
       let name = row["name"] as? String, validText(name, maximum: 4_096),
       let resource = row["root"] as? [String: Any], resource["deleted"] == nil,
       let id = resource["id"] as? String, id.utf8.elementsEqual(captured.rootItemID.utf8),
@@ -51,6 +51,13 @@ enum SpaceMembersParser {
       let url = URL(string: rawURL)
     else { throw CloudError.invalidResponse }
     try policy.davRoot(url)
+    if let vault {
+      guard row["@libre.graph.contentType"] as? String == "application/vnd.opencloud.vault",
+        vault.accepts(id: captured.id, root: id, name: name, url: url)
+      else { throw CloudError.invalidResponse }
+    } else if row["@libre.graph.contentType"] != nil {
+      throw CloudError.invalidResponse
+    }
     return CloudSpace(id: captured.id, name: name, davRoot: url, rootItemID: id, isProject: true)
   }
 
@@ -79,8 +86,9 @@ enum SpaceMembersParser {
     return try rawQuota(row["quota"])
   }
 
-  private static func projectRowIfPresent(
-    _ response: HTTPResponse, captured: CloudSpace, policy: EndpointPolicy
+  static func projectRowIfPresent(
+    _ response: HTTPResponse, captured: CloudSpace, policy: EndpointPolicy,
+    vault: EncryptedSpaceMembership? = nil
   ) throws -> [String: Any]? {
     let root = try object(response, allowNextLink: true)
     guard let rows = root["value"] as? [[String: Any]], rows.count <= 1_000 else {
@@ -95,7 +103,7 @@ enum SpaceMembersParser {
       if id.utf8.elementsEqual(captured.id.utf8) { selected = row }
     }
     guard let selected else { return nil }
-    _ = try projectRow(selected, captured: captured, policy: policy)
+    _ = try projectRow(selected, captured: captured, policy: policy, vault: vault)
     return selected
   }
 

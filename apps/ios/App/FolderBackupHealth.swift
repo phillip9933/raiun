@@ -14,6 +14,11 @@ struct FolderBackupHealth: Equatable {
   private(set) var processedCount = 0
   private(set) var transferID: String?
 
+  mutating func skippedFile() {
+    guard transferID == nil, processedCount < reviewedCount else { return }
+    processedCount += 1
+  }
+
   mutating func beginFile(transferID: String) {
     self.transferID = transferID
   }

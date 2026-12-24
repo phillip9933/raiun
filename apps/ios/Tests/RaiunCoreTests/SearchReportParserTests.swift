@@ -199,6 +199,8 @@ final class SearchReportParserTests: XCTestCase {
     }
     XCTAssertThrowsError(try parseData(Data(("unexpected" + xml).utf8)))
     XCTAssertThrowsError(try parseData(Data((xml + "unexpected").utf8)))
+    XCTAssertThrowsError(try parseData(Data((xml + "<extra/>").utf8)))
+    XCTAssertNoThrow(try parseData(Data((xml + "  \n<!-- complete -->").utf8)))
   }
 
   func testXMLSecurityGeometryAndResourceBounds() throws {

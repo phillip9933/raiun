@@ -25,7 +25,7 @@ final class FolderSyncAutomaticPlanTests: XCTestCase {
 
   func testDownloadConsentDoesNotAdmitUploadsOrUseTheirBudget() throws {
     let plan = try FolderSyncAutomaticPlan(
-      rows: [upload("Huge.txt", size: .max), download("Small.txt")], downloadsOnly: true)
+      rows: [upload("Huge.txt", size: .max), download("Small.txt")])
     XCTAssertEqual(plan.selected.map(\.name), ["Small.txt"])
     XCTAssertTrue(plan.needsReview)
     XCTAssertFalse(plan.hasMore)
@@ -52,7 +52,7 @@ final class FolderSyncAutomaticPlanTests: XCTestCase {
     XCTAssertEqual(allowed.newFiles.count, 2)
   }
 
-  func testOnlySizedUnpairedCreatesAreSelected() throws {
+  func testOnlySizedUnpairedDownloadsAreSelected() throws {
     let baseline = Decision.Baseline(local: local(), remote: remote())
     let rows = [
       upload("upload.txt", size: 0), download("download.txt"),
@@ -68,9 +68,18 @@ final class FolderSyncAutomaticPlanTests: XCTestCase {
       Row(name: "conflict.txt", value: .conflict(.bothEdited)),
     ]
     let plan = try FolderSyncAutomaticPlan(rows: rows)
-    XCTAssertEqual(plan.selected.map(\.name), ["upload.txt", "download.txt"])
+    XCTAssertEqual(plan.selected.map(\.name), ["download.txt"])
     XCTAssertTrue(plan.needsReview)
     XCTAssertFalse(plan.hasMore)
+  }
+
+  func testNewCloudNamesAlwaysRequireManualReview() throws {
+    for size: Int64 in [0, 1, .max] {
+      let plan = try FolderSyncAutomaticPlan(rows: [upload("new.txt", size: size)])
+      XCTAssertTrue(plan.selected.isEmpty)
+      XCTAssertTrue(plan.needsReview)
+      XCTAssertFalse(plan.hasMore)
+    }
   }
 
   func testCleanRowsLeaveNoWorkOrWarning() throws {
@@ -100,7 +109,7 @@ final class FolderSyncAutomaticPlanTests: XCTestCase {
   }
 
   func testSelectsAtMost32FilesAndDistinguishesMoreWorkFromReview() throws {
-    let rows = (0..<33).map { upload("file-\($0)") }
+    let rows = (0..<33).map { download("file-\($0)", id: "id-\($0)") }
     let plan = try FolderSyncAutomaticPlan(rows: rows)
     XCTAssertEqual(plan.selected.map(\.name), rows.prefix(32).map(\.name))
     XCTAssertTrue(plan.hasMore)
@@ -109,8 +118,8 @@ final class FolderSyncAutomaticPlanTests: XCTestCase {
 
   func testReservesTheByteBudgetWithoutDiscardingLaterSmallerFiles() throws {
     let plan = try FolderSyncAutomaticPlan(rows: [
-      upload("first", size: batchBytes - 1), download("would-exceed", size: 2),
-      upload("fits", size: 1), upload("zero", size: 0),
+      download("first", id: "first", size: batchBytes - 1), download("would-exceed", size: 2),
+      download("fits", id: "fits", size: 1), download("zero", id: "zero", size: 0),
     ])
     XCTAssertEqual(plan.selected.map(\.name), ["first", "fits", "zero"])
     XCTAssertTrue(plan.hasMore)
@@ -118,8 +127,8 @@ final class FolderSyncAutomaticPlanTests: XCTestCase {
   }
 
   func testOversizedFileGetsAnEntireEmptyBatch() throws {
-    let large = upload("large", size: Int64.max)
-    let zero = upload("zero", size: 0)
+    let large = download("large", id: "large", size: Int64.max)
+    let zero = download("zero", id: "zero", size: 0)
     for (first, second) in [(large, zero), (zero, large)] {
       let plan = try FolderSyncAutomaticPlan(rows: [first, second])
       XCTAssertEqual(plan.selected.map(\.name), [first.name])

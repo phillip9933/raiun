@@ -29,10 +29,48 @@ enum VideoPosterSource: Sendable {
 }
 
 enum VideoPosterRenderer {
-  /// AVFoundation receives an opaque URL. Only the admitted resource loader can supply bytes.
   static func render(source: VideoPosterSource, permit: SavedVideoPosterReadPermit)
     async throws -> SavedVideoPoster?
   {
+    let dimension = SavedVideoPosterAccess.maximumDimension
+    let poster = try await read(
+      source: source, permit: permit,
+      timeout: SavedVideoPosterAccess.maximumGenerationDuration
+    ) { generator in
+      generator.value.maximumSize = CGSize(width: dimension, height: dimension)
+      generator.value.appliesPreferredTrackTransform = true
+      let image = try await generator.value.image(at: .zero).image
+      try Task.checkCancellation()
+      guard permit.isValid else { throw CancellationError() }
+      let time = source.isLocal ? try? await generator.value.asset.load(.duration) : nil
+      return SavedVideoPoster(
+        image: image, duration: time.flatMap { SavedVideoPoster.seconds($0.seconds) })
+    }
+    guard permit.isValid, poster.image.width <= dimension, poster.image.height <= dimension
+    else { return nil }
+    return poster
+  }
+
+  /// Only a registered local copy can supply a sort day. Never request a frame for sorting.
+  static func creationDate(
+    file: SavedVideoDescriptor, container: VideoPosterContainer, timeout: Duration
+  ) async throws -> Date? {
+    let permit = SavedVideoPosterReadPermit()
+    let date: Date? = try await read(
+      source: .saved(file, container), permit: permit, timeout: timeout
+    ) { generator -> Date? in
+      guard let metadata = try await generator.value.asset.load(.creationDate) else { return nil }
+      try Task.checkCancellation()
+      return try await metadata.load(.dateValue)
+    }
+    return permit.isValid && file.isUnchanged ? date : nil
+  }
+
+  /// AVFoundation receives an opaque URL. Only the admitted resource loader can supply bytes.
+  private static func read<Value: Sendable>(
+    source: VideoPosterSource, permit: SavedVideoPosterReadPermit, timeout: Duration,
+    operation: @escaping @Sendable (VideoPosterImageGenerator) async throws -> Value
+  ) async throws -> Value {
     try Task.checkCancellation()
     let url = URL(
       string: "raiun-video-poster://asset/\(UUID().uuidString).\(source.container.rawValue)")!
@@ -44,10 +82,33 @@ enum VideoPosterRenderer {
           value: AVAssetReferenceRestrictions.forbidAll.rawValue)
       ])
     asset.resourceLoader.setDelegate(loader, queue: loader.queue)
-    let result: Result<SavedVideoPoster?, Error>
+    let generator = VideoPosterImageGenerator(asset: asset)
+    let result: Result<Value, Error>
     do {
-      result = .success(
-        try await generate(asset: asset, permit: permit, includeDuration: source.isLocal))
+      let value = try await withTaskCancellationHandler {
+        try await withThrowingTaskGroup(of: Value.self) { group in
+          group.addTask {
+            try Task.checkCancellation()
+            guard permit.isValid else { throw CancellationError() }
+            return try await operation(generator)
+          }
+          group.addTask {
+            try await Task.sleep(for: timeout)
+            permit.revoke()
+            generator.cancel()
+            throw SavedVideoPosterError.generationTimedOut
+          }
+          defer { group.cancelAll() }
+          guard let first = try await group.next() else {
+            throw SavedVideoPosterError.generationTimedOut
+          }
+          return first
+        }
+      } onCancel: {
+        permit.revoke()
+        generator.cancel()
+      }
+      result = .success(value)
     } catch {
       result = .failure(error)
     }
@@ -55,47 +116,6 @@ enum VideoPosterRenderer {
     await loader.stopAndWait()
     try Task.checkCancellation()
     return try result.get()
-  }
-
-  private static func generate(
-    asset: AVURLAsset, permit: SavedVideoPosterReadPermit, includeDuration: Bool
-  ) async throws -> SavedVideoPoster? {
-    let generator = VideoPosterImageGenerator(asset: asset)
-    let dimension = SavedVideoPosterAccess.maximumDimension
-    generator.value.maximumSize = CGSize(width: dimension, height: dimension)
-    generator.value.appliesPreferredTrackTransform = true
-    return try await withTaskCancellationHandler {
-      let poster = try await withThrowingTaskGroup(of: SavedVideoPoster.self) { group in
-        group.addTask {
-          try Task.checkCancellation()
-          guard permit.isValid else { throw CancellationError() }
-          let image = try await generator.value.image(at: .zero).image
-          try Task.checkCancellation()
-          guard permit.isValid else { throw CancellationError() }
-          let time = includeDuration ? try? await generator.value.asset.load(.duration) : nil
-          return SavedVideoPoster(
-            image: image, duration: time.flatMap { SavedVideoPoster.seconds($0.seconds) })
-        }
-        group.addTask {
-          try await Task.sleep(for: SavedVideoPosterAccess.maximumGenerationDuration)
-          permit.revoke()
-          generator.cancel()
-          throw SavedVideoPosterError.generationTimedOut
-        }
-        defer { group.cancelAll() }
-        guard let poster = try await group.next() else {
-          throw SavedVideoPosterError.generationTimedOut
-        }
-        return poster
-      }
-      try Task.checkCancellation()
-      guard permit.isValid, poster.image.width <= dimension, poster.image.height <= dimension
-      else { return nil }
-      return poster
-    } onCancel: {
-      permit.revoke()
-      generator.cancel()
-    }
   }
 }
 

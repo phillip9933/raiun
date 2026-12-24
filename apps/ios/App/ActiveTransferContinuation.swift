@@ -47,6 +47,10 @@ final class ActiveTransferContinuation {
     if identifier == .invalid { endAll() }
   }
 
+  func holdsAssertion(for transfer: String) -> Bool {
+    assertion != .invalid && cancellations[transfer] != nil
+  }
+
   func end(_ transfer: String) {
     guard cancellations.removeValue(forKey: transfer) != nil, cancellations.isEmpty else { return }
     endAll()

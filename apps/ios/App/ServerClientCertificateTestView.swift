@@ -26,8 +26,13 @@ struct ServerClientCertificateTestView: View {
 
   private enum Outcome {
     case success(ClientCertificateProbeResult)
+    case enabled
     case unavailableFile
     case failed
+  }
+
+  private enum Action {
+    case test, enable
   }
 
   private var scope: Scope? {
@@ -72,17 +77,26 @@ struct ServerClientCertificateTestView: View {
               .raiunSettingsRowSurface()
           }
         } footer: {
-          Text("The certificate is used for one HTTPS test and is kept in memory during the test.")
-            .foregroundStyle(theme.mutedText)
+          Text(
+            """
+            Use the certificate to test this server or for listings, search, file previews, \
+            server thumbnails and offline downloads. Locking Raiun or switching accounts \
+            clears the certificate from memory.
+            """
+          )
+          .foregroundStyle(theme.mutedText)
         }
 
         Section {
           if active == nil {
-            Button("Run certificate test", action: runTest)
+            Button("Run certificate test") { perform(.test) }
               .disabled(file == nil)
               .accessibilityIdentifier("server-certificate.run")
+            Button("Use for file reads") { perform(.enable) }
+              .disabled(file == nil)
+              .accessibilityIdentifier("server-certificate.enable")
           } else {
-            ProgressView("Testing HTTPS connection…")
+            ProgressView("Reading client certificate…")
             Button("Cancel", role: .cancel) { cancelTest() }
               .accessibilityIdentifier("server-certificate.cancel")
           }
@@ -101,7 +115,7 @@ struct ServerClientCertificateTestView: View {
     .scrollContentBackground(.hidden)
     .background { RaiunSettingsBackground() }
     .tint(theme.accent)
-    .navigationTitle("Test client certificate")
+    .navigationTitle("Client certificate")
     .navigationBarTitleDisplayMode(.inline)
     .opaqueNavigationBarOnModernIOS()
     .privacySensitive()
@@ -135,7 +149,7 @@ struct ServerClientCertificateTestView: View {
     }
   }
 
-  private func runTest() {
+  private func perform(_ action: Action) {
     guard let current = scope, let file, active == nil,
       let admission = try? store.appLock.captureAdmission()
     else { return }
@@ -164,12 +178,22 @@ struct ServerClientCertificateTestView: View {
         defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
         try Task.checkCancellation()
         guard active === ticket, scope == current else { return }
-        let status = try await store.testServerClientCertificate(
-          context, in: current.scene, revision: current.revision, admission: admission,
-          pkcs12: bytes, passphrase: submittedPassword, ticket: ticket)
+        let outcome: Outcome
+        switch action {
+        case .test:
+          let status = try await store.testServerClientCertificate(
+            context, in: current.scene, revision: current.revision, admission: admission,
+            pkcs12: bytes, passphrase: submittedPassword, ticket: ticket)
+          outcome = .success(status)
+        case .enable:
+          try await store.installBrowsingCertificate(
+            context, in: current.scene, revision: current.revision, admission: admission,
+            pkcs12: bytes, passphrase: submittedPassword, ticket: ticket)
+          outcome = .enabled
+        }
         try Task.checkCancellation()
         guard active === ticket, scope == current else { return }
-        result = .success(status)
+        result = outcome
       } catch {
         guard active === ticket, scope == current, !Task.isCancelled else { return }
         result = error is ClientCertificateInput.Failure ? .unavailableFile : .failed
@@ -199,10 +223,12 @@ struct ServerClientCertificateTestView: View {
       Text("Raiun offered the certificate and received HTTPS status \(statusCode).")
     case .success(.noClientCertificateChallenge(let statusCode)):
       Text("Raiun received HTTPS status \(statusCode) and did not offer a certificate.")
+    case .enabled:
+      Text("The certificate is enabled. Return to Files and refresh to use it.")
     case .unavailableFile:
       Text("Choose a readable .p12 or .pfx file up to 256 KB.")
     case .failed:
-      Text("The certificate test failed. Check the file, its password and the server.")
+      Text("Could not use the certificate. Check the file, its password and the server.")
     }
   }
 }

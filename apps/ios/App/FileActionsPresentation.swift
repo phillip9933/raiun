@@ -10,8 +10,8 @@ struct FileActionsTarget: Identifiable, Sendable {
   let item: CloudItem
 
   @MainActor
-  func isCurrent(in store: AppStore) -> Bool {
-    !store.loading && store.searchContextIsCurrent(session)
+  func isCurrent(in store: AppStore, allowLoading: Bool = false) -> Bool {
+    (allowLoading || !store.loading) && store.searchContextIsCurrent(session)
       && store.selectedAccount.map({ Self.sameAccount($0, session.account) }) == true
       && store.accounts.contains(where: { Self.sameAccount($0, session.account) })
       && store.selectedSpace.map({ Self.sameSpace($0, space) }) == true

@@ -118,17 +118,17 @@ extension FolderBackupSource {
     name: String, stage: FolderSyncStage, account: CloudAccount, expectedLineage: [Data],
     preserving original: (name: String, version: FolderSyncDecision.Local)? = nil,
     path: FolderSyncPath = .init(),
-    requireCurrent: @escaping @Sendable () throws -> Void
+    deadline: ContinuousClock.Instant? = nil, requireCurrent: @escaping @Sendable () throws -> Void
   ) throws {
     try syncCreate(
       name: name, payload: .stage(stage), account: account, expectedLineage: expectedLineage,
-      preserving: original, path: path, requireCurrent: requireCurrent)
+      preserving: original, path: path, deadline: deadline, requireCurrent: requireCurrent)
   }
 
   private func syncCreate(
     name: String, payload: FolderSyncLocal.Payload, account: CloudAccount, expectedLineage: [Data],
     preserving original: (name: String, version: FolderSyncDecision.Local)?, path: FolderSyncPath,
-    requireCurrent: @escaping @Sendable () throws -> Void
+    deadline: ContinuousClock.Instant? = nil, requireCurrent: @escaping @Sendable () throws -> Void
   ) throws {
     try requireCurrent()
     try withResolvedDirectory(account: account) { root in
@@ -144,7 +144,7 @@ extension FolderBackupSource {
         try FolderSyncLocal.create(
           name: name, payload: payload, at: coordinated, expectedLineage: target.lineage,
           preserving: original,
-          verifyLocation: verifyLocation, requireCurrent: requireCurrent)
+          deadline: deadline, verifyLocation: verifyLocation, requireCurrent: requireCurrent)
       }
     }
   }
@@ -460,7 +460,8 @@ enum FolderSyncLocal {
   static func create(
     name: String, payload: Payload, at root: URL, expectedLineage: [Data]? = nil,
     preserving original: (name: String, version: FolderSyncDecision.Local)? = nil,
-    verifyLocation: () throws -> Void = {}, requireCurrent: () throws -> Void
+    deadline: ContinuousClock.Instant? = nil, verifyLocation: () throws -> Void = {},
+    requireCurrent: () throws -> Void
   ) throws {
     guard FolderSyncReview.validCopyName(name) else { throw FolderSyncLocalError.invalidName }
     try check(requireCurrent)
@@ -495,6 +496,7 @@ enum FolderSyncLocal {
         guard let current = statusAt(directory, partial), sameSnapshot(staged, current) else {
           throw FolderSyncLocalError.storage
         }
+        try FolderSyncPreview.requireTimeRemaining(until: deadline)
         // The provider can reject exclusive rename. A copy or ordinary rename could overwrite.
         guard Darwin.renameatx_np(directory, partial, directory, name, UInt32(RENAME_EXCL)) == 0
         else {

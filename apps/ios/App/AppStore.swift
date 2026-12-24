@@ -25,7 +25,23 @@ final class AppStore: ObservableObject {
   private(set) var selectedAccount: SavedAccount? {
     get { projectionIsCurrent ? selectedAccountValue : nil }
     set {
-      if selectedAccountValue != newValue { folderSignInFailureValue = nil }
+      if selectedAccountValue != newValue {
+        browsingCertificate = nil
+        browsingWiFiRoute = nil
+        folderSignInFailureValue = nil
+        galleryWriter?.cancel()
+        galleryWriter = nil
+        galleryLoaded = false
+        galleryListings = GalleryListings()
+        galleryPreferences.detach()
+        let file = newValue.flatMap { account -> URL? in
+          guard !isUITest, let directory = try? storage.directory() else { return nil }
+          return GalleryPreferences.url(directory: directory, accountID: account.id)
+        }
+        galleryCatalog = file.map { GalleryCatalogFile(preferences: $0) }
+        galleryPreferences = GalleryPreferences(
+          file: file, storageUnavailable: newValue != nil && !isUITest && file == nil)
+      }
       selectedAccountValue = newValue
     }
   }
@@ -96,18 +112,92 @@ final class AppStore: ObservableObject {
   @Published private(set) var recoveryRequired = false
   @Published private(set) var recoveryInProgress = false
   let appLock: AppLockController
+  static let browsingDisallowsCellularKey = "files-browsing-disallow-cellular"
+  private(set) var browsingConnectionRevision = UUID()
+  @Published var browsingDisallowsCellular = UserDefaults.standard.bool(
+    forKey: AppStore.browsingDisallowsCellularKey
+  ) {
+    didSet { browsingConnectionRevision = UUID() }
+  }
+  @Published var browsingCertificate: FileBrowsingClientCertificate? = nil {
+    didSet {
+      oldValue?.revoke()
+      browsingConnectionRevision = UUID()
+    }
+  }
+  let wifiRouteNetwork = WiFiRouteNetwork()
+  @Published var browsingWiFiRoute: WiFiServerRoute? = nil {
+    didSet {
+      routesForegroundFileChanges = false
+      if browsingWiFiRoute == nil { wifiRouteNetwork.stop() }
+      browsingConnectionRevision = UUID()
+    }
+  }
+  @Published var routesForegroundFileChanges = false {
+    didSet { browsingConnectionRevision = UUID() }
+  }
   let library: FileLibrary
   #if RAIUN_VAULT_LINKED
     let encryptedSpaceBrowser = EncryptedSpaceBrowser()
   #endif
   let favorites = FavoritesModel()
   let recents = RecentsModel()
+  @Published private(set) var galleryPreferences = GalleryPreferences()
+  private var galleryWriter: Task<Void, Never>?
+  private var galleryCatalog: GalleryCatalogFile?
+  private var galleryLoaded = false
+  private(set) var galleryListings = GalleryListings()
+  @Published private(set) var galleryRevision = UUID()
+
+  func updateGallery(space: CloudSpace, folder: URL, folderID: String, items: [CloudItem]) {
+    galleryListings.record(space: space, folder: folder, folderID: folderID, items: items)
+    queueGallerySnapshot()
+  }
+
+  private func queueGallerySnapshot() {
+    galleryWriter?.cancel()
+    guard let file = galleryCatalog, let account = selectedAccount,
+      !recoveryInProgress, !recoveryRequired, let admission = try? appLock.captureAdmission()
+    else { return }
+    galleryLoaded = true
+    galleryWriter = Task { [weak self] in
+      do {
+        try await Task.sleep(for: .milliseconds(350))
+        guard let self, self.appLock.accepts(admission), self.selectedAccount == account,
+          !self.recoveryInProgress, !self.recoveryRequired
+        else { return }
+        let index = self.galleryListings
+        let spaces = self.spaces
+        let data = try await self.network {
+          try index.snapshot(accountID: account.id, server: account.server, spaces: spaces)
+        }
+        // Serialize the final atomic write with account removal. A retired
+        // encoder must never recreate the removed sign-in's cache.
+        guard !Task.isCancelled, self.appLock.accepts(admission), self.selectedAccount == account,
+          self.spaces == spaces, !self.recoveryRequired, !self.recoveryInProgress
+        else { return }
+        try file.save(data)
+      } catch {
+        // A cache miss leaves browsing and file access unchanged.
+      }
+    }
+  }
+
+  private func indexDisplayedFolder() {
+    guard let space = selectedSpace, let folder, let parent = breadcrumbs.last, parent.url == folder
+    else { return }
+    updateGallery(space: space, folder: folder, folderID: parent.itemID, items: items)
+    galleryRevision = UUID()
+  }
   let guestInvitations = GuestInvitationCreateController()
   let notificationDismissals = NotificationDismissalController()
   var accountPhotoMutationInProgress = false
   @Published var accountPhotoRevision = UUID()
   let trashPurges = TrashPurgeCoordinator()
+  @Published var automaticScheduleRevision = UUID()
   let folderBackupRuns = FolderBackupRunCoordinator()
+  @Published var backupCheckScheduleRevision = UUID()
+  let backupCheckSchedule = BackupCheckSchedule()
   let ordinaryFileDownloads = OrdinaryFileBatchDownload()
   var activeScanBatch: ScanBatchUpload?
   var activeProjectSpaceCreations: Set<UUID> = []
@@ -540,7 +630,7 @@ final class AppStore: ObservableObject {
     loading = true
     defer { if contentIsReady, generation == epoch { loading = false } }
     do {
-      let client = makeClient(account)
+      let client = makeBrowsingClient(account, admission: admission)
       let credential = try await credential(account)
       try appLock.require(admission)
       guard generation == epoch, selectedAccount == account else { return }
@@ -548,6 +638,21 @@ final class AppStore: ObservableObject {
       guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
         !Task.isCancelled
       else { return }
+      if !galleryLoaded, let file = galleryCatalog {
+        let restored = try? await network {
+          try GalleryListings.restore(
+            file.read(), accountID: account.id, server: account.server,
+            spaces: result)
+        }
+        guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
+          !Task.isCancelled
+        else { return }
+        if !galleryLoaded {
+          galleryListings = restored ?? GalleryListings()
+          galleryLoaded = true
+          galleryRevision = UUID()
+        }
+      }
       spaces = result
       spaceDiscoveryValue = .loaded
     } catch {
@@ -702,7 +807,7 @@ final class AppStore: ObservableObject {
     loading = true
     defer { if contentIsReady, generation == epoch { loading = false } }
     do {
-      let client = makeClient(account)
+      let client = makeBrowsingClient(account, admission: admission)
       let credential = try await credential(account)
       try appLock.require(admission)
       guard generation == epoch, selectedAccount == account, !Task.isCancelled else { return false }
@@ -715,12 +820,17 @@ final class AppStore: ObservableObject {
         return false
       }
       items = result
+      indexDisplayedFolder()
       folderSignInFailureValue = nil
     } catch {
       guard appLock.accepts(admission), generation == epoch, selectedAccount == account,
         selectedSpace == space, folder == requestedFolder, !Task.isCancelled,
         !(error is CancellationError)
       else { return false }
+      if let requestedFolder {
+        galleryListings.evict(space: space, folder: requestedFolder)
+        queueGallerySnapshot()
+      }
       recordFolderReadFailure(error, for: account)
     }
     return true
@@ -755,7 +865,14 @@ final class AppStore: ObservableObject {
     loading = true
     defer { if contentIsReady, generation == epoch { loading = false } }
     do {
-      let client = makeClient(account)
+      let base = makeClient(account)
+      let parent = requestedFolder ?? space.davRoot
+      let target = try base.childURL(name: name, parent: parent, in: space)
+      let client = try await ordinaryFileChangeClient(
+        account, admission: admission, change: .createFolder, target: target, in: space
+      ) { [weak self] in
+        self?.generation == epoch && self?.folder == requestedFolder && self?.selectedSpace == space
+      }
       let credential = try await credential(account)
       try appLock.require(admission)
       guard generation == epoch, selectedAccount == account else { return }
@@ -781,7 +898,19 @@ final class AppStore: ObservableObject {
     loading = true
     defer { if contentIsReady, generation == epoch { loading = false } }
     do {
-      let client = makeClient(account)
+      let client: OpenCloudClient
+      if item.isFolder {
+        // Folder deletion has no bounded subtree preflight, so keep its usual connection.
+        client = makeClient(account)
+      } else {
+        client = try await ordinaryFileChangeClient(
+          account, admission: admission, change: .delete, target: item.url, in: space
+        ) { [weak self] in
+          self?.generation == epoch && self?.folder == requestedFolder
+            && self?.selectedSpace == space
+            && self?.items.contains(item) == true
+        }
+      }
       let credential = try await credential(account)
       try appLock.require(admission)
       guard generation == epoch, selectedAccount == account else { return }
@@ -808,10 +937,17 @@ final class AppStore: ObservableObject {
     let requestedFolder = folder
     loading = true
     defer { if contentIsReady, generation == epoch { loading = false } }
-    let client = makeClient(account)
     let credential: AccessCredential
     do {
-      _ = try client.childURL(name: name, parent: item.url.deletingLastPathComponent(), in: space)
+      let destination = try makeClient(account).childURL(
+        name: name, parent: item.url.deletingLastPathComponent(), in: space)
+      let client = try await ordinaryFileChangeClient(
+        account, admission: appLock.captureAdmission(),
+        change: .move(to: destination, in: space.davRoot), target: item.url, in: space
+      ) { [weak self] in
+        self?.generation == epoch && self?.folder == requestedFolder && self?.selectedSpace == space
+          && self?.items.contains(item) == true
+      }
       credential = try await self.credential(account)
       try Task.checkCancellation()
       guard contentIsReady, generation == epoch, !recoveryRequired, !recoveryInProgress,
@@ -831,8 +967,9 @@ final class AppStore: ObservableObject {
     }
 
     do {
+      let readClient = try makeBrowsingClient(account, admission: appLock.captureAdmission())
       let refreshed = try await network {
-        try await client.children(in: space, folder: requestedFolder, credential: credential)
+        try await readClient.children(in: space, folder: requestedFolder, credential: credential)
       }
       try Task.checkCancellation()
       guard contentIsReady, generation == epoch, !recoveryRequired, !recoveryInProgress,
@@ -840,6 +977,7 @@ final class AppStore: ObservableObject {
         folder == requestedFolder
       else { throw CancellationError() }
       items = refreshed
+      indexDisplayedFolder()
     } catch is CancellationError { throw CancellationError() } catch {
       if contentIsReady, generation == epoch, selectedAccount == account, selectedSpace == space,
         folder == requestedFolder, !recoveryRequired
@@ -934,8 +1072,12 @@ final class AppStore: ObservableObject {
       guard !recoveryRequired, selectedAccount == account, selectedSpace == space,
         items.contains(item)
       else { return }
+      let browsingDownloader =
+        browsingCertificate != nil || browsingDisallowsCellular || browsingWiFiRoute != nil
+        ? browsingTransport(account, admission: admission).downloader(
+          for: item.url, in: space.davRoot) : nil
       library.download(
-        item: item, space: space, account: account, request: request,
+        item: item, space: space, account: account, request: request, using: browsingDownloader,
         continuationIsCurrent: { [weak self] in
           guard let self, let scene, let sceneRevision else { return false }
           return self.appLock.ownerSceneRevision(scene) == sceneRevision
@@ -1165,7 +1307,15 @@ final class AppStore: ObservableObject {
       items = []
       breadcrumbs = []
       folder = nil
+      // The same SavedAccount can start a different browser sign-in.
+      // A route or client identity belongs only to the sign-in that selected it.
+      browsingWiFiRoute = nil
+      browsingCertificate = nil
       browserSignInRevision = UUID()
+      galleryWriter?.cancel()
+      galleryListings = GalleryListings()
+      galleryLoaded = true
+      try? galleryCatalog?.remove()
       return true
     } catch {
       if contentIsReady, generation == epoch, !(error is CancellationError) {
@@ -1219,6 +1369,7 @@ final class AppStore: ObservableObject {
     } else {
       items = location.parentItems
     }
+    indexDisplayedFolder()
   }
 
   func beginRelocation(generation expected: UUID) throws {
@@ -1232,7 +1383,10 @@ final class AppStore: ObservableObject {
   }
 
   func publishRelocationItems(_ result: [CloudItem], generation expected: UUID) {
-    if contentIsReady, generation == expected { items = result }
+    if contentIsReady, generation == expected {
+      items = result
+      indexDisplayedFolder()
+    }
   }
 
   func network<Value: Sendable>(_ operation: @escaping @Sendable () async throws -> Value)
@@ -1360,6 +1514,9 @@ final class AppStore: ObservableObject {
   }
 
   private func userMessage(_ error: Error) -> String {
+    if error as? OrdinaryFileChangeTransport.WriteError == .outcomeUncertain {
+      return String(localized: "The server may have saved the change. Refresh before trying again.")
+    }
     if error is CancellationError { return "The operation was cancelled." }
     if error is LocalStorageError { return "Unlock your device to access this account." }
     if let cloudError = error as? CloudError { return cloudError.localizedDescription }

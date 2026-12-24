@@ -19,6 +19,7 @@ struct BrowserView: View {
   private let onChooseLocation: @MainActor () -> Void
   private let isSpacesTab: Bool
   private let clearQueryRequest: UUID?
+  private let fileChecksRequest: UUID?
   private let folderAddRequest: FolderAddRequest?
   private let consumeFolderAddRequest: (@MainActor (UUID) -> Void)?
   private let sharedFolderSort: Binding<BrowserFolderSort>?
@@ -35,23 +36,14 @@ struct BrowserView: View {
   @State private var searchExpanded = false
   @State private var filesVisible = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
-  @State private var fileCheck: FileCheck?
-
-  private enum FileCheck: Equatable {
-    case local(BrowserToolbarScope)
-    case cloud(BrowserToolbarScope)
-
-    var scope: BrowserToolbarScope {
-      switch self {
-      case .local(let scope), .cloud(let scope): scope
-      }
-    }
-  }
+  @State private var fileCheck: BrowserToolbarScope?
   @State private var openLinkScope: BrowserToolbarScope?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var localFolderSort = BrowserFolderSort()
   @State private var selectionScope: BrowserToolbarScope?
   @State private var selectedFiles: [FileActionsTarget] = []
+  @State private var bulkMutation: BulkFileMutationReview?
+  @State private var bulkFilesCopy: BulkFilesCopyReview?
   @State private var fileBatch: BrowserFileBatch?
   @State private var batchRunning = false
   @State private var favoriteBatch: BrowserFavoriteBatch?
@@ -162,6 +154,7 @@ struct BrowserView: View {
     onChooseLocation: @escaping @MainActor () -> Void = {},
     isSpacesTab: Bool = false,
     clearQueryRequest: UUID? = nil,
+    fileChecksRequest: UUID? = nil,
     folderAddRequest: FolderAddRequest? = nil,
     consumeFolderAddRequest: (@MainActor (UUID) -> Void)? = nil,
     sharedFolderSort: Binding<BrowserFolderSort>? = nil,
@@ -176,6 +169,7 @@ struct BrowserView: View {
     self.onChooseLocation = onChooseLocation
     self.isSpacesTab = isSpacesTab
     self.clearQueryRequest = clearQueryRequest
+    self.fileChecksRequest = fileChecksRequest
     self.folderAddRequest = folderAddRequest
     self.consumeFolderAddRequest = consumeFolderAddRequest
     self.sharedFolderSort = sharedFolderSort
@@ -365,19 +359,10 @@ struct BrowserView: View {
             openLinkScope = nil
             activate(item)
           })
-      } else if let fileCheck, fileCheck.scope == currentToolbarScope,
+      } else if let fileCheck, fileCheck == currentToolbarScope,
         store.folderSignInFailure == nil
       {
-        switch fileCheck {
-        case .local(let scope): localChecks(scope)
-        case .cloud(let scope):
-          BrowserCloudDuplicates(
-            items: visibleItems, scene: scope.scene,
-            isCurrent: {
-              self.fileCheck == .cloud(scope) && currentToolbarScope == scope && !drawerOpen
-            },
-            close: { self.fileCheck = nil })
-        }
+        fileChecks(fileCheck)
       } else {
         filesPage
           .allowsHitTesting(target == nil)
@@ -389,15 +374,24 @@ struct BrowserView: View {
     .accessibilityLabel("Files")
   }
 
-  private func localChecks(_ scope: BrowserToolbarScope) -> some View {
-    BrowserLocalChecks(
+  private func fileChecks(_ scope: BrowserToolbarScope) -> some View {
+    let display = fileDisplay
+    let filter = activeFolderFilter
+    let query = folderQuery
+    let now = Date.now
+    let space = store.selectedSpace
+    return BrowserLocalChecks(
       items: visibleItems,
+      canCheckCloud: !store.isUITest && scope.folderID != nil
+        && (space?.isPersonal == true || space?.isProject == true),
+      showHidden: display.showHidden,
+      includesFile: { display.includes($0, matching: query) && filter.includes($0, at: now) },
       isCurrent: {
-        fileCheck == .local(scope) && currentToolbarScope == scope && !drawerOpen
+        fileCheck == scope && currentToolbarScope == scope && !drawerOpen
       },
       close: { fileCheck = nil },
       open: { item in
-        guard currentToolbarScope == scope, fileCheck == .local(scope), !drawerOpen,
+        guard currentToolbarScope == scope, fileCheck == scope, !drawerOpen,
           !item.isFolder, !item.isEncryptedBoundary,
           visibleItems.contains(where: { FileVersionsContext.sameCapturedItem($0, item) }),
           store.fileVersionsContext(for: item) != nil
@@ -631,6 +625,15 @@ struct BrowserView: View {
           inlineAccountSearch = nil
           toolbarPresentation = nil
         }
+        .onChange(of: fileChecksRequest) { _, request in
+          guard request != nil, !drawerOpen, !fileBatchIsRunning,
+            let scope = currentToolbarScope, scope.folder != nil,
+            store.folderSignInFailure == nil
+          else { return }
+          searchFocused = false
+          toolbarPresentation = nil
+          fileCheck = scope
+        }
         .task(id: folderAddRequest?.id) {
           openRequestedAddMenu()
         }
@@ -639,7 +642,7 @@ struct BrowserView: View {
         }
         .onChange(of: currentToolbarScope) { _, scope in
           if openLinkScope != scope { openLinkScope = nil }
-          if fileCheck?.scope != scope { fileCheck = nil }
+          if fileCheck != scope { fileCheck = nil }
           if toolbarPresentation?.scope != scope { toolbarPresentation = nil }
           if selectionScope != scope { clearFileSelection() }
           if fileBatch?.scope != scope { withdrawFileBatch() }
@@ -647,7 +650,6 @@ struct BrowserView: View {
         }
         .onChange(of: store.items) { _, _ in
           openLinkScope = nil
-          fileCheck = nil
           pendingLocalRemoval = nil
           if isSelectingFiles { selectedFiles.removeAll { !$0.isCurrent(in: store) } }
         }
@@ -668,6 +670,8 @@ struct BrowserView: View {
     return AnyView(
       selection
         .onChange(of: store.contextGeneration) { _, _ in
+          bulkMutation = nil
+          bulkFilesCopy = nil
           accountInformation = nil
           inlineAccountSearch = nil
           fileCopyShare.invalidate()
@@ -686,6 +690,7 @@ struct BrowserView: View {
         }
         .onChange(of: scenePhase) { _, phase in
           if phase != .active {
+            bulkMutation = nil
             accountInformation = nil
             inlineAccountSearch = nil
             searchFocused = false
@@ -710,6 +715,8 @@ struct BrowserView: View {
         .onAppear { filesVisible = true }
         .onDisappear {
           filesVisible = false
+          bulkMutation = nil
+          bulkFilesCopy = nil
           openLinkScope = nil
           fileCheck = nil
           clearFileSelection()
@@ -810,7 +817,9 @@ struct BrowserView: View {
           PhotoBackupReviewView(destination: destination, runs: store.folderBackupRuns)
         }
         .sheet(item: $incomingShareDestination) { IncomingSharesView(destination: $0) }
-        .sheet(item: $relocation) { RelocateItemView(target: $0) })
+        .sheet(item: $relocation) { RelocateItemView(target: $0) }
+        .sheet(item: $bulkMutation) { BulkFileMutationView(review: $0) }
+        .sheet(item: $bulkFilesCopy) { BulkFilesCopyView(review: $0) })
     #if RAIUN_VAULT_LINKED
       return AnyView(
         transferPresentations.sheet(item: $vaultBrowser) { presentation in
@@ -1088,9 +1097,30 @@ struct BrowserView: View {
     return currentToolbarScope == selectionScope
   }
 
-  private func canSelectForOffline(_ item: CloudItem) -> Bool {
+  private func canSelectForMutation(_ item: CloudItem) -> Bool {
     guard let folder = store.folder ?? store.selectedSpace?.davRoot else { return false }
-    return (try? OrdinaryFileBatchDownloadScope.validate([item], folder: folder)) != nil
+    return (try? OrdinaryBulkMutationPolicy.validate([item], folder: folder)) != nil
+  }
+
+  private var canBatchFiles: Bool {
+    guard let folder = store.folder ?? store.selectedSpace?.davRoot else { return false }
+    return (try? OrdinaryFileBatchDownloadScope.validate(selectedFiles.map(\.item), folder: folder))
+      != nil
+  }
+
+  private func reviewBulkMutation(_ operation: BulkFileOperation) {
+    guard isSelectingFiles, !fileBatchIsRunning, scenePhase == .active, let sceneID,
+      let review = try? BulkFileMutationReview(
+        operation: operation, targets: selectedFiles, scene: sceneID, store: store)
+    else { return }
+    bulkMutation = review
+  }
+
+  private func reviewBulkFilesCopy() {
+    guard isSelectingFiles, !fileBatchIsRunning, scenePhase == .active, let sceneID,
+      let review = try? BulkFilesCopyReview(targets: selectedFiles, scene: sceneID, store: store)
+    else { return }
+    bulkFilesCopy = review
   }
 
   private func startFileSelection(_ item: CloudItem? = nil) {
@@ -1114,7 +1144,7 @@ struct BrowserView: View {
   }
 
   private func toggleSelectedFile(_ item: CloudItem) {
-    guard isSelectingFiles, !fileBatchIsRunning, canSelectForOffline(item),
+    guard isSelectingFiles, !fileBatchIsRunning, canSelectForMutation(item),
       let session = store.searchContext(),
       let space = store.selectedSpace
     else { return }
@@ -1122,7 +1152,7 @@ struct BrowserView: View {
       selectedFiles.remove(at: index)
       return
     }
-    guard selectedFiles.count < OrdinaryFileBatchDownloadScope.maximumCount else { return }
+    guard selectedFiles.count < OrdinaryBulkMutationPolicy.maximumCount else { return }
     let target = FileActionsTarget(session: session, space: space, folder: store.folder, item: item)
     guard target.isCurrent(in: store) else { return }
     selectedFiles.append(target)
@@ -1261,14 +1291,35 @@ struct BrowserView: View {
         Button("Keep offline", systemImage: "arrow.down.circle", action: saveFileSelection)
           .labelStyle(.iconOnly)
           .frame(width: 44, height: 44)
-          .disabled(selectedFiles.isEmpty || store.isUITest || fileBatchIsRunning)
+          .disabled(!canBatchFiles || store.isUITest || fileBatchIsRunning)
           .accessibilityIdentifier("files.selection.keep-offline")
+        Menu {
+          Button("Copy", systemImage: "doc.on.doc") { reviewBulkMutation(.copy) }
+          Button("Move", systemImage: "folder") { reviewBulkMutation(.move) }
+          Button("Save copies to Files", systemImage: "square.and.arrow.down") {
+            reviewBulkFilesCopy()
+          }
+          .disabled(!canBatchFiles)
+          Divider()
+          Button(role: .destructive) {
+            reviewBulkMutation(.delete)
+          } label: {
+            Label("Delete", systemImage: "trash")
+          }
+        } label: {
+          Label("More", systemImage: "ellipsis.circle")
+            .labelStyle(.iconOnly)
+            .frame(width: 44, height: 44)
+        }
+        .disabled(selectedFiles.isEmpty || store.isUITest || fileBatchIsRunning)
+        .accessibilityIdentifier("files.selection.more")
       }
       actionLayout {
         Button(action: favoriteFileSelection) {
           Label("Add to Favorites", systemImage: "star")
             .frame(minHeight: 44).contentShape(Rectangle())
         }
+        .disabled(!canBatchFiles)
         .accessibilityIdentifier("files.selection.favorite")
         BrowserClearLocalAction(
           library: store.library, items: selectedFiles.map(\.item),
@@ -1428,8 +1479,8 @@ struct BrowserView: View {
   }
 
   @ViewBuilder private func historyActions(_ scope: BrowserToolbarPresentation) -> some View {
-    if scope.scope.space != nil, visibleItems.contains(where: canSelectForOffline) {
-      Button("Select files", systemImage: "checkmark.circle") {
+    if scope.scope.space != nil, visibleItems.contains(where: canSelectForMutation) {
+      Button("Select items", systemImage: "checkmark.circle") {
         performToolbarAction(scope) { startFileSelection() }
       }
       .disabled(fileBatchIsRunning)
@@ -1515,10 +1566,10 @@ struct BrowserView: View {
       .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
       .accessibilityIdentifier("files.deleted-files")
       if scope.scope.folder != nil && store.folderSignInFailure == nil {
-        Button("Check local files", systemImage: "doc.text.magnifyingglass") {
+        Button("File checks", systemImage: "doc.text.magnifyingglass") {
           performToolbarAction(scope) {
             searchFocused = false
-            fileCheck = .local(scope.scope)
+            fileCheck = scope.scope
           }
         }
         .disabled(fileBatchIsRunning)
@@ -1526,14 +1577,6 @@ struct BrowserView: View {
         if !store.isUITest, let space = store.selectedSpace,
           space.isPersonal == true || space.isProject == true
         {
-          Button("Find cloud duplicates", systemImage: "square.on.square") {
-            performToolbarAction(scope) {
-              searchFocused = false
-              fileCheck = .cloud(scope.scope)
-            }
-          }
-          .disabled(fileBatchIsRunning || scope.scope.folderID == nil)
-          .accessibilityIdentifier("files.cloud-duplicates")
           Button("Open permanent link", systemImage: "link") {
             performToolbarAction(scope) {
               searchFocused = false
@@ -2090,14 +2133,14 @@ struct BrowserView: View {
   }
 
   private func canSelectRow(_ item: CloudItem) -> Bool {
-    !fileBatchIsRunning && canSelectForOffline(item)
-      && (fileIsSelected(item) || selectedFiles.count < OrdinaryFileBatchDownloadScope.maximumCount)
+    !fileBatchIsRunning && canSelectForMutation(item)
+      && (fileIsSelected(item) || selectedFiles.count < OrdinaryBulkMutationPolicy.maximumCount)
   }
 
   @ViewBuilder private func fileSelectionIndicator(
     _ item: CloudItem, foreground: Color? = nil
   ) -> some View {
-    if canSelectForOffline(item) {
+    if canSelectForMutation(item) {
       let selected = fileIsSelected(item)
       Image(systemName: selected ? "checkmark.circle.fill" : "circle")
         .font(.title3)
@@ -2322,9 +2365,9 @@ struct BrowserView: View {
       }
       action()
     }
-    if canSelectForOffline(item), !fileBatchIsRunning {
+    if canSelectForMutation(item), !fileBatchIsRunning {
       FileActionButton(
-        title: "Select files", systemImage: "checkmark.circle", inline: fullWidth,
+        title: "Select items", systemImage: "checkmark.circle", inline: fullWidth,
         dispatch: dispatch
       ) {
         guard current() else { return }

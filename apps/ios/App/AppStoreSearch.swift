@@ -48,7 +48,11 @@ extension AppStore {
       // DEV-LIMIT(IOS-001): Sample accounts must never acquire credentials or send requests.
       throw AccountSearchError.sampleAccount
     }
-    let client = SearchClient(account: searchAccount(context))
+    let admission = try appLock.captureAdmission()
+    let transport = browsingTransport(context.account, admission: admission) {
+      try self.requireSearchContext(context)
+    }.forSearch()
+    let client = SearchClient(account: searchAccount(context), transport: transport)
     let authorization = try await credential(context.account)
     try requireSearchContext(context)
     let page = try await checkedSearchResult(context: context) {
@@ -73,7 +77,11 @@ extension AppStore {
     guard !isUITest, locator.accountID == context.account.id else {
       throw AccountSearchError.unavailable
     }
-    let hydrator = SearchHydrator(account: searchAccount(context))
+    let admission = try appLock.captureAdmission()
+    let transport = browsingTransport(context.account, admission: admission) {
+      try self.requireSearchContext(context)
+    }
+    let hydrator = SearchHydrator(account: searchAccount(context), transport: transport)
     let authorization = try await credential(context.account)
     try requireSearchContext(context)
     let location = try await checkedSearchResult(context: context) {

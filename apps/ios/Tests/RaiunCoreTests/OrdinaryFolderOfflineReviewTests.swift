@@ -28,11 +28,15 @@ final class OrdinaryFolderOfflineReviewTests: XCTestCase {
           nested, id: "nested", children: [row(nested.appendingPathComponent("a.txt"), id: "a")]),
         report(root.url, id: root.id),
       ])
-    let review = try await review(transport)
+    let scoped = try CheckingBrowsingFixture(
+      server: SearchFixtures.server, purpose: .folder(root.url), base: transport)
+    let review = try await OpenCloudClient(account: SearchFixtures.account, transport: scoped)
+      .reviewOrdinaryFolderOffline(root, in: space, credential: SearchFixtures.credential) {}
     XCTAssertEqual(review.files.map(\.id), ["a"])
     XCTAssertEqual(review.totalBytes, 4)
     let requests = await transport.recorded()
     XCTAssertEqual(requests.map(\.httpMethod), ["GET"] + Array(repeating: "PROPFIND", count: 6))
+    XCTAssertTrue(requests.allSatisfy { !$0.allowsCellularAccess })
   }
 
   func testStaleRootAndEncryptedDescendantFailBeforeAnyContentRead() async throws {
@@ -157,7 +161,9 @@ final class OrdinaryFolderOfflineReviewTests: XCTestCase {
           root.url, id: root.id, children: [row(root.url.appendingPathComponent("a.txt"), id: "a")]),
         report(root.url, id: root.id),
       ])
-    let result = try await OpenCloudClient(account: pinAccount, transport: transport)
+    let scoped = try CheckingBrowsingFixture(
+      server: pinAccount.server, purpose: .folder(root.url), base: transport)
+    let result = try await OpenCloudClient(account: pinAccount, transport: scoped)
       .reviewPinnedFolderOffline(pinnedFolder(), credential: SearchFixtures.credential) {}
     XCTAssertEqual(result.accountID, pinAccount.id)
     XCTAssertEqual(result.root.id, root.id)
@@ -167,6 +173,7 @@ final class OrdinaryFolderOfflineReviewTests: XCTestCase {
     XCTAssertEqual(
       requests.map(\.httpMethod),
       ["GET", "GET", "PROPFIND", "GET"] + Array(repeating: "PROPFIND", count: 5))
+    XCTAssertTrue(requests.allSatisfy { !$0.allowsCellularAccess })
   }
 
   func testPinnedFolderRejectsAReplacementAtItsOldLocation() async throws {

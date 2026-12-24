@@ -12,6 +12,8 @@ struct RaiunCompactDrawer: View {
   let openDeletedFiles: (() -> Void)?
   let openVaults: (() -> Void)?
   let openBackups: () -> Void
+  let openFileChecks: (() -> Void)?
+  let openGallery: () -> Void
   let openSettings: () -> Void
   let personalStorage: CloudSpacePresentation?
   let isOpen: Bool
@@ -49,6 +51,12 @@ struct RaiunCompactDrawer: View {
             }
             drawerButton("Backup & sync", image: "externaldrive", action: openBackups)
               .accessibilityIdentifier("navigation.menu.backups")
+            drawerButton("Photo gallery", image: "photo.on.rectangle", action: openGallery)
+              .accessibilityIdentifier("navigation.menu.gallery")
+            if let openFileChecks {
+              drawerButton("Find duplicates", image: "square.on.square", action: openFileChecks)
+                .accessibilityIdentifier("navigation.menu.file-checks")
+            }
             if let openDeletedFiles {
               drawerButton("Deleted files", image: "trash", action: openDeletedFiles)
                 .accessibilityIdentifier("navigation.menu.deleted-files")

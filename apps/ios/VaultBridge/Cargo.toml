@@ -12,6 +12,7 @@ license = "AGPL-3.0-only"
 crate-type = ["staticlib"]
 
 [dependencies]
+libc = "=0.2.190"
 raiun-vault = { path = "../../desktop/crates/raiun-vault" }
 zeroize = "=1.9.1"
 

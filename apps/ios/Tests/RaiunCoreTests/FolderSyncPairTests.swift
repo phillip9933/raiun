@@ -231,6 +231,113 @@ final class FolderSyncPairTests: XCTestCase {
     }
   }
 
+  func testGroupedFoldersConsumeOnlySelectedRowsInComparisonOrder() throws {
+    let id = UUID()
+    let revision = UUID()
+    let album = Row(name: "Album", value: .missingOnDevice)
+    let trip = Row(name: "Trip", value: .missingInCloud)
+    let file = newDownload("cover", id: "file", size: 2)
+    let rows = [album, file, Row(name: "Other", value: .missingOnDevice), trip]
+    let review = FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+    let albumChoice = try review.proposal(for: album, source: .cloud(Data("album".utf8)))
+    let tripChoice = try review.proposal(for: trip, source: .device(childIdentity))
+    let earlier = FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+    let approved = try review.consumeFolders(
+      [tripChoice, albumChoice], pairID: id, revision: revision)
+    XCTAssertEqual(approved.map(\.id), [albumChoice.id, tripChoice.id])
+    XCTAssertThrowsError(try earlier.recheckFolder(approved[0]))
+    let staleCheck = FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+    let rechecked = try staleCheck.recheckFolder(approved[0])
+    XCTAssertThrowsError(try staleCheck.consumeFolder(rechecked, against: earlier))
+    XCTAssertThrowsError(try review.consume(file, pairID: id, revision: revision))
+    XCTAssertThrowsError(try review.consumeFolders([tripChoice], pairID: id, revision: revision))
+    let current = FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+    XCTAssertThrowsError(try current.recheckFolder(albumChoice))
+    let rebound = try current.recheckFolder(approved[0])
+    XCTAssertNotEqual(rebound.id, albumChoice.id)
+    XCTAssertEqual(rebound.name, album.name)
+    XCTAssertEqual(rebound.source, albumChoice.source)
+    try current.consumeFolder(
+      rebound, against: FolderSyncPreview(pairID: id, revision: revision, rows: rows))
+    XCTAssertThrowsError(try current.recheckFolder(approved[1]))
+    let next = FolderSyncPreview(pairID: id, revision: UUID(), rows: [trip])
+    XCTAssertEqual(try next.recheckFolder(approved[1]).source, tripChoice.source)
+  }
+
+  func testGroupedFoldersRefuseEmptyOverLimitDuplicateAndForeignProposals() throws {
+    let rows = (0..<9).map { Row(name: "Folder-\($0)", value: .missingOnDevice) }
+    let id = UUID()
+    let revision = UUID()
+    func review() -> FolderSyncPreview {
+      FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+    }
+    for count in [0, 8, 9] {
+      let preview = review()
+      let choices = try rows.prefix(count).map {
+        try preview.proposal(for: $0, source: .cloud(Data($0.name.utf8)))
+      }
+      if count == 8 {
+        XCTAssertEqual(try preview.consumeFolders(choices, pairID: id, revision: revision).count, 8)
+      } else {
+        XCTAssertThrowsError(try preview.consumeFolders(choices, pairID: id, revision: revision))
+      }
+    }
+    for mode in ["duplicate", "name", "source", "foreign", "pair", "revision", "invalid"] {
+      let preview = review()
+      let first = try preview.proposal(for: rows[0], source: .cloud(Data("one".utf8)))
+      let other = mode == "foreign" ? review() : preview
+      let second = try other.proposal(
+        for: rows[mode == "name" ? 0 : 1],
+        source: mode == "source"
+          ? first.source : .cloud(mode == "invalid" ? Data() : Data("two".utf8)))
+      XCTAssertThrowsError(
+        try preview.consumeFolders(
+          [first, mode == "duplicate" ? first : second],
+          pairID: mode == "pair" ? UUID() : id, revision: mode == "revision" ? UUID() : revision),
+        mode)
+      XCTAssertThrowsError(try preview.consumeFolders([first], pairID: id, revision: revision))
+    }
+  }
+
+  func testGroupedFolderRecheckBindsExactParentNameDirectionAndDeadline() throws {
+    let id = UUID()
+    let revision = UUID()
+    let path = try FolderSyncPath().appending(
+      name: "Album", localID: folderIdentity, remoteID: "album")
+    let replaced = try FolderSyncPath().appending(
+      name: "Album", localID: folderIdentity, remoteID: "new")
+    let row = Row(name: "Trip", value: .missingInCloud)
+    let preview = FolderSyncPreview(pairID: id, revision: revision, rows: [row], path: path)
+    let choice = try preview.proposal(for: row, source: .device(childIdentity))
+    let approved = try XCTUnwrap(
+      preview.consumeFolders([choice], pairID: id, revision: revision).first)
+    for fresh in [
+      FolderSyncPreview(pairID: UUID(), revision: revision, rows: [row], path: path),
+      FolderSyncPreview(pairID: id, revision: revision, rows: [row], path: replaced),
+      FolderSyncPreview(
+        pairID: id, revision: revision, rows: [row], path: path,
+        now: .now.advanced(by: .seconds(-181))),
+      FolderSyncPreview(
+        pairID: id, revision: revision, rows: [row], path: path,
+        pendingNames: [Data(row.name.utf8)]),
+    ] {
+      XCTAssertThrowsError(try fresh.recheckFolder(approved))
+    }
+    for rows in [
+      [Row(name: "Trip", value: .missingOnDevice)], [Row(name: "Trip", value: .matchingFolder)],
+      [Row(name: "trip", value: .missingInCloud)], [row, Row(name: "TRIP", value: .unchanged)],
+      [row, Row(name: ".Trip.icloud", value: .awaitingVerification)],
+    ] {
+      let fresh = FolderSyncPreview(pairID: id, revision: revision, rows: rows, path: path)
+      XCTAssertThrowsError(try fresh.recheckFolder(approved))
+    }
+    for identity in [folderIdentity, Data([1])] {
+      let fresh = FolderSyncPreview(pairID: id, revision: revision, rows: [row], path: path)
+      let alias = try fresh.proposal(for: row, source: .device(identity))
+      XCTAssertThrowsError(try fresh.consumeFolders([alias], pairID: id, revision: revision))
+    }
+  }
+
   func testEmptyFolderHistoryBlocksRecreationAndMovedIdentities() async throws {
     let disk = try fixture()
     let owner = account()
@@ -295,6 +402,359 @@ final class FolderSyncPairTests: XCTestCase {
     }
   }
 
+  private var groupedOriginals: [Data: Decision.Baseline] {
+    [
+      Data("upload".utf8): .init(local: local, remote: remote),
+      Data("download".utf8): .init(
+        local: local, remote: Decision.Remote(resourceID: "second", etag: remote.etag)!),
+    ]
+  }
+
+  private func groupedEdits(
+    uploadID: Data? = nil, uploadSize: Int64? = 1, previousSize: Int64? = 8,
+    localID: Data? = nil, localSize: Int64? = 3, serverSize: Int64? = 4,
+    bothChanged: Bool = false, repeatSibling: Bool = false
+  ) throws -> [Row] {
+    let edited = String(repeating: "b", count: 64)
+    let upload = Decision.Local(sha256: edited, size: uploadSize)!
+      .identified(by: uploadID ?? folderIdentity)
+    let device = Decision.Local(sha256: bothChanged ? edited : local.sha256, size: localSize)!
+      .identified(by: localID ?? siblingIdentity)
+    let previous = Decision.Remote(
+      resourceID: remote.resourceID, etag: remote.etag, size: previousSize)!
+    let cloud = Decision.Remote(resourceID: "second", etag: "\"changed\"", size: serverSize)!
+    let copies: [FolderSyncReview.Entry<Decision.Baseline>] =
+      repeatSibling
+      ? [.init(name: "download", value: .init(local: upload, remote: cloud))] : []
+    let rows = try FolderSyncReview.compare(
+      local: .init(
+        entries: [
+          .init(name: "upload", value: .file(upload)),
+          .init(name: "download", value: .file(device)),
+        ], complete: true),
+      remote: .init(
+        entries: [
+          .init(name: "upload", value: .file(previous)),
+          .init(name: "download", value: .file(cloud)),
+        ], complete: true),
+      history: groupedOriginals.map {
+        .init(
+          name: String(decoding: $0.key, as: UTF8.self),
+          value: .init(baseline: $0.value, pendingDownload: false))
+      },
+      offerServerCopies: true, serverCopies: copies, offerLocalEdits: true)
+    return rows.sorted { $0.name > $1.name }
+  }
+
+  func testReviewedEditsPersistUncertaintyWithoutEnablingAutomaticEdits() throws {
+    let store = try fixture()
+    let owner = account()
+    let saved = try pair(owner)
+    try store.addSyncPair(saved, for: owner)
+    let path = try FolderSyncPath().appending(
+      name: "Album", localID: childIdentity, remoteID: "album")
+    var revision = try XCTUnwrap(store.syncPairs(for: owner).revision)
+    for (key, baseline) in groupedOriginals {
+      revision = try store.recordSync(
+        saved.id, name: String(decoding: key, as: UTF8.self), verified: baseline, for: owner,
+        revision: revision, path: path)
+    }
+    let paired = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    XCTAssertEqual(try paired.verifiedOriginals(in: path), groupedOriginals)
+    XCTAssertTrue(try paired.eligibleCloudEdits(in: path).isEmpty)
+    for row in try groupedEdits() {
+      let copy = try XCTUnwrap(FolderSyncPreview.copy(for: row))
+      let old = revision
+      revision = try store.beginReviewedEdit(
+        saved.id, name: row.name, copy: copy, grouped: true, for: owner, revision: old, path: path)
+      for stale in [old, revision] {
+        XCTAssertThrowsError(
+          try store.beginReviewedEdit(
+            saved.id, name: row.name, copy: copy, grouped: true, for: owner,
+            revision: stale, path: path))
+      }
+    }
+    let reopened = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    XCTAssertFalse(reopened.syncsEdits)
+    XCTAssertNil(reopened.automaticDownloads)
+    XCTAssertTrue(try reopened.verifiedOriginals(in: path).isEmpty)
+    XCTAssertTrue(try reopened.pendingFileNames(in: .init()).isEmpty)
+    XCTAssertEqual(try reopened.pendingFileNames(in: path), Set(groupedOriginals.keys))
+    let enabled = try store.setAutomaticDownloads(
+      true, pairID: saved.id, for: owner, revision: revision, syncEdits: true,
+      includeMatchingSubfolders: true)
+    let scheduled = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    XCTAssertTrue(try scheduled.eligibleCloudEdits(in: path).isEmpty)
+    let row = try XCTUnwrap(groupedEdits().first)
+    let copy = try XCTUnwrap(FolderSyncPreview.copy(for: row))
+    let retried = try store.beginReviewedEdit(
+      saved.id, name: row.name, copy: copy, grouped: false, for: owner,
+      revision: enabled, path: path)
+    XCTAssertNotEqual(retried, enabled)
+    XCTAssertThrowsError(
+      try store.beginReviewedEdit(
+        saved.id, name: row.name, copy: .download(remote), grouped: true, for: owner,
+        revision: retried, path: path))
+  }
+
+  func testGroupedEditsNeedSelectionAndRecheckBothOriginals() throws {
+    let rows = try groupedEdits()
+    let id = UUID()
+    let revision = UUID()
+    func preview(_ current: [Row], pending: Set<Data> = []) -> FolderSyncPreview {
+      FolderSyncPreview(
+        pairID: id, revision: revision, rows: current,
+        pendingNames: pending, verifiedOriginals: groupedOriginals)
+    }
+    let review = preview(rows)
+    let batch = try XCTUnwrap(review.directBatch)
+    XCTAssertEqual(batch.choices.map(\.bytes), [8, 4])
+    XCTAssertEqual(batch.bytes, 12)
+    XCTAssertTrue(review.newFiles.isEmpty)
+    let selected = try review.consumeSelectedNewFiles(
+      batch, selected: Set(batch.choices.map(\.id)), pairID: id, revision: revision)
+    let pending = try XCTUnwrap(selected.first?.rows)
+    func next(_ fresh: FolderSyncPreview, strict: Bool = true) throws -> FolderSyncPreview.Copy {
+      try fresh.consumeNextNewFile(
+        pending[...], pairID: id, revision: revision,
+        deadline: batch.expires, requireIdentity: strict)
+    }
+    guard case .uploadEdit = try next(preview(rows)),
+      case .saveServerCopy(let copy) = try preview(rows).consumeNextNewFile(
+        pending.dropFirst(), pairID: id, revision: revision, deadline: batch.expires,
+        requireIdentity: true)
+    else { return XCTFail("Expected two different reviewed edit actions") }
+    XCTAssertThrowsError(try next(preview(rows), strict: false))
+    XCTAssertThrowsError(try next(preview(rows, pending: [Data("download".utf8)])))
+    for changed in try [
+      groupedEdits(uploadID: childIdentity), groupedEdits(uploadSize: 2),
+      groupedEdits(previousSize: 7), groupedEdits(localID: childIdentity),
+      groupedEdits(localSize: 5), groupedEdits(serverSize: 6),
+      groupedEdits(bothChanged: true), groupedEdits(repeatSibling: true),
+    ] {
+      XCTAssertThrowsError(try next(preview(changed)))
+    }
+    for collision in [copy.destinationName.uppercased(), ".\(copy.destinationName).icloud"] {
+      let occupied = rows + [Row(name: collision, value: .unchanged)]
+      XCTAssertNil(preview(occupied).directBatch)
+      XCTAssertThrowsError(try next(preview(occupied)))
+    }
+  }
+
+  func testGroupedEditsExcludeConflictsPendingRestoresAndMissingEvidence() throws {
+    let rows = try groupedEdits()
+    let fresh = [
+      newDownload("new", id: "new", size: 1),
+      newUpload("another", id: childIdentity, size: 1),
+    ]
+    func choices(_ current: [Row], originals: [Data: Decision.Baseline], pending: Set<Data> = [])
+      -> [String]?
+    {
+      FolderSyncPreview(
+        pairID: UUID(), revision: UUID(), rows: current + fresh,
+        pendingNames: pending, verifiedOriginals: originals
+      )
+      .directBatch?.choices.map { $0.row.name }
+    }
+    let names = fresh.map(\.name)
+    XCTAssertEqual(choices(rows, originals: [:]), names)
+    XCTAssertEqual(
+      choices(rows, originals: groupedOriginals, pending: Set(groupedOriginals.keys)), names)
+    let old = Decision.Baseline(local: local, remote: remote)
+    XCTAssertEqual(
+      choices(
+        [
+          Row(name: "back", value: .offerDeviceRestore(old)),
+          Row(name: "restore", value: .offerCloudRestore(old)),
+        ],
+        originals: groupedOriginals), names)
+    for unsafe in try [
+      groupedEdits(bothChanged: true), groupedEdits(repeatSibling: true),
+      groupedEdits(localSize: nil), groupedEdits(serverSize: nil),
+    ] {
+      XCTAssertEqual(choices(unsafe, originals: groupedOriginals), ["upload"] + names)
+    }
+    for unsafe in try [
+      groupedEdits(uploadSize: 0), groupedEdits(previousSize: nil),
+      groupedEdits(previousSize: 128 * 1024 * 1024 + 1),
+    ] {
+      XCTAssertEqual(choices(unsafe, originals: groupedOriginals), ["download"] + names)
+    }
+    XCTAssertNil(choices(try groupedEdits(localID: folderIdentity), originals: groupedOriginals))
+    XCTAssertNil(
+      choices(rows + [newDownload("alias", id: "file", size: 1)], originals: groupedOriginals))
+  }
+
+  func testSubfolderEditsRequireExplicitChoiceAndKeepNewFilesSeparate() async throws {
+    let id = UUID()
+    let revision = UUID()
+    let album = Row(name: "Album", value: .matchingFolder)
+    let rows = try groupedEdits() + [newDownload("new", id: "fresh", size: 1)]
+    let preview = FolderSyncPreview(pairID: id, revision: revision, rows: [album])
+    let review = try await preview.reviewMatchingSubfolders(
+      localRoots: [rootIdentity], remoteRoots: ["root"]
+    ) { parent, name in
+      let path = try parent.path.appending(
+        name: name, localID: self.childIdentity, remoteID: "album")
+      return FolderSyncPreview(
+        pairID: id, revision: revision, rows: rows, path: path,
+        verifiedOriginals: self.groupedOriginals)
+    }
+    let batch = try XCTUnwrap(review.batch)
+    XCTAssertEqual(batch.count, 3)
+    XCTAssertThrowsError(try preview.consumeSubfolderBatch(batch, pairID: id, revision: revision))
+    let selected = try preview.consumeSelectedNewFiles(
+      batch, selected: [batch.choices[2].id], pairID: id, revision: revision)
+    XCTAssertEqual(selected.first?.path.steps.last?.name, "Album")
+    XCTAssertEqual(selected.first?.rows.map(\.name), ["new"])
+  }
+
+  func testSelectedNewFilesAreOrderedByReviewAndConsumeUncheckedRows() throws {
+    let rows = [
+      newUpload("local", id: siblingIdentity, size: 5),
+      newDownload("skip", id: "skip", size: 0),
+      newDownload("remote", id: "remote", size: 3),
+    ]
+    let preview = FolderSyncPreview(pairID: UUID(), revision: UUID(), rows: rows)
+    let batch = try XCTUnwrap(preview.directBatch)
+    let choices = batch.choices
+    XCTAssertEqual(choices.map(\.id), batch.choices.map(\.id))
+    let result = try preview.consumeSelectedNewFiles(
+      batch, selected: [choices[2].id, choices[0].id], pairID: preview.pairID,
+      revision: preview.revision)
+    XCTAssertEqual(result.map(\.path), [preview.path])
+    XCTAssertEqual(result.first?.rows.map(\.name), ["local", "remote"])
+    XCTAssertThrowsError(
+      try preview.consumeSelectedNewFiles(
+        batch, selected: [choices[1].id], pairID: preview.pairID, revision: preview.revision))
+    XCTAssertThrowsError(
+      try preview.consume(rows[1], pairID: preview.pairID, revision: preview.revision))
+  }
+
+  func testSelectedNewFilesRejectEmptyMixedExpiredAndWrongRevision() throws {
+    let rows = [newDownload("A", id: "a", size: 1), newDownload("B", id: "b", size: 1)]
+    let id = UUID()
+    let revision = UUID()
+    let previous = FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+    let stale = try XCTUnwrap(previous.directBatch?.choices.first)
+    for mode in ["empty", "mixed", "expired", "pair", "revision"] {
+      let preview = FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+      let batch = try XCTUnwrap(preview.directBatch)
+      var selection = Set<FolderSyncPreview.NewFileChoice.ID>()
+      if mode != "empty" { selection.insert(batch.choices[0].id) }
+      if mode == "mixed" { selection.insert(stale.id) }
+      XCTAssertThrowsError(
+        try preview.consumeSelectedNewFiles(
+          batch, selected: selection, pairID: mode == "pair" ? UUID() : id,
+          revision: mode == "revision" ? UUID() : revision,
+          now: mode == "expired" ? batch.expires : .now), mode)
+    }
+  }
+
+  func testSelectionTargetsOnlyOneOfTwoSameNamedChildrenAndRejectsRescan() async throws {
+    let id = UUID()
+    let revision = UUID()
+    let preview = FolderSyncPreview(
+      pairID: id, revision: revision,
+      rows: [
+        Row(name: "Album", value: .matchingFolder), newDownload("notes", id: "root-file", size: 1),
+        newDownload("manual", id: "manual", size: 2),
+      ])
+    let album = [newDownload("notes", id: "album-file", size: 1)]
+    let trip = [newUpload("notes", id: siblingIdentity, size: 1)]
+    let first = try await subfolderReview(preview, album: album, trip: trip)
+    let second = try await subfolderReview(preview, album: album, trip: trip)
+    let old = try XCTUnwrap(first.batch)
+    let current = try XCTUnwrap(second.batch)
+    XCTAssertThrowsError(
+      try preview.consumeSelectedNewFiles(
+        old, selected: [old.choices[1].id], pairID: id, revision: revision))
+    let groups = try preview.consumeSelectedNewFiles(
+      current, selected: [current.choices[1].id], pairID: id, revision: revision)
+    XCTAssertEqual(groups.map { $0.path.steps.map(\.name) }, [["Album", "Trip"]])
+    XCTAssertEqual(groups.first?.rows.map(\.name), ["notes"])
+    XCTAssertEqual(groups.first?.rows.first?.value, trip[0].value)
+    XCTAssertThrowsError(try preview.consumeNewFiles(pairID: id, revision: revision))
+  }
+
+  func testSelectionOmitsPendingDownloadsWithoutDisablingIndividualReview() throws {
+    var pair = try pair(account())
+    try pair.record(name: "retry", verified: nil)
+    let pending = try pair.pendingFileNames(in: .init())
+    let child = try FolderSyncPath().appending(
+      name: "Album", localID: childIdentity, remoteID: "album")
+    XCTAssertTrue(try pair.pendingFileNames(in: child).isEmpty)
+    let retry = newDownload("retry", id: "interrupted", size: 4)
+    let rows = [
+      retry, newDownload("new", id: "new", size: 2),
+      newUpload("fresh", id: siblingIdentity, size: 3),
+    ]
+    let preview = FolderSyncPreview(
+      pairID: pair.id, revision: UUID(), rows: rows, pendingNames: pending)
+    XCTAssertEqual(preview.directBatch?.choices.map { $0.row.name }, ["new", "fresh"])
+    XCTAssertEqual(preview.newFiles.map(\.name), ["new", "fresh"])
+    XCTAssertNoThrow(try preview.consume(retry, pairID: pair.id, revision: preview.revision))
+  }
+
+  func testDirectSelectionRefusesUnknownAliasedAndOversizedSources() {
+    let good = newDownload("file", id: "one", size: 1)
+    for bad in [
+      newUpload("other", id: nil, size: 1), newDownload("other", id: "one", size: 1),
+      newDownload("other", id: "two", size: nil),
+      newDownload("other", id: "two", size: 128 * 1024 * 1024 + 1),
+    ] {
+      XCTAssertNil(
+        FolderSyncPreview(pairID: UUID(), revision: UUID(), rows: [good, bad]).directBatch)
+    }
+    let many = (0..<257).map { newDownload("item\($0)", id: "id\($0)", size: 1) }
+    XCTAssertNil(FolderSyncPreview(pairID: UUID(), revision: UUID(), rows: many).directBatch)
+  }
+
+  func testLargeDirectComparisonCanSelectLastFileWithoutApprovingTheRest() throws {
+    let id = UUID()
+    let revision = UUID()
+    let rows = (0..<256).map { newDownload("item\($0)", id: "id\($0)", size: 1) }
+    let preview = FolderSyncPreview(pairID: id, revision: revision, rows: rows)
+    let batch = try XCTUnwrap(preview.directBatch)
+    XCTAssertEqual(batch.count, 256)
+    XCTAssertFalse(batch.canSelectAll)
+    XCTAssertFalse(batch.permits(Set(batch.choices.prefix(9).map(\.id))))
+    let ids = Set(batch.choices.suffix(8).map(\.id))
+    XCTAssertTrue(batch.permits(ids))
+    XCTAssertTrue(batch.availableAdditions(to: ids).isEmpty)
+    XCTAssertEqual(batch.availableAdditions(to: []).count, 256)
+    XCTAssertEqual(batch.availableAdditions(to: Set(ids.dropFirst())).count, 249)
+    let groups = try preview.consumeSelectedNewFiles(
+      batch, selected: ids, pairID: id, revision: revision)
+    XCTAssertEqual(groups.flatMap { $0.rows.map(\.name) }, rows.suffix(8).map(\.name))
+  }
+
+  func testCopyRejectsEntireOverBudgetSelectionAndNeverSilentlyTruncates() async throws {
+    let limit: Int64 = 128 * 1024 * 1024
+    let first = newUpload("A", id: siblingIdentity, size: limit)
+    let extras = (0..<8).map { newDownload("item\($0)", id: "id\($0)", size: 0) }
+    let oneMore = [newDownload("extra", id: "extra", size: 1)]
+    for others in [extras, oneMore] {
+      let id = UUID()
+      let revision = UUID()
+      let preview = FolderSyncPreview(
+        pairID: id, revision: revision, rows: [Row(name: "Album", value: .matchingFolder)])
+      let review = try await subfolderReview(preview, album: [first], trip: others)
+      let batch = try XCTUnwrap(review.batch)
+      XCTAssertEqual(batch.count, 1 + others.count)
+      XCTAssertFalse(batch.canSelectAll)
+      XCTAssertTrue(batch.permits([batch.choices[0].id]))
+      let additions = batch.availableAdditions(to: [batch.choices[0].id])
+      XCTAssertEqual(additions, Set(batch.choices.filter { $0.bytes == 0 }.map(\.id)))
+      XCTAssertFalse(batch.permits(Set(batch.choices.map(\.id))))
+      XCTAssertThrowsError(
+        try preview.consumeSubfolderBatch(batch, pairID: id, revision: revision))
+      XCTAssertThrowsError(
+        try preview.consumeSelectedNewFiles(
+          batch, selected: [batch.choices[0].id], pairID: id, revision: revision))
+    }
+  }
+
   func testGroupedSubfolderReviewConsumesSharedRootOnceAndOnlySelectsNewFiles() async throws {
     let id = UUID()
     let revision = UUID()
@@ -336,8 +796,7 @@ final class FolderSyncPairTests: XCTestCase {
     XCTAssertEqual(full.batch?.count, 8)
     XCTAssertEqual(full.batch?.bytes, limit)
     let invalid: [([Row], [Row])] = [
-      ([first], other + [newDownload("extra", id: "extra", size: 0)]),
-      ([first], [newDownload("large", id: "extra", size: 1)]),
+      ([first], [newDownload("large", id: "extra", size: limit + 1)]),
       ([first], [newDownload("unknown", id: "extra", size: nil)]),
       ([first], [newUpload("alias", id: siblingIdentity, size: 0)]),
       ([first], [newUpload("unidentified", id: nil, size: 0)]),
@@ -600,6 +1059,42 @@ final class FolderSyncPairTests: XCTestCase {
     XCTAssertNil(try store.syncPairs(for: other).pairs.first?.automaticDownloads)
   }
 
+  func testBackgroundAccessIsSeparateVersionedAndRevokedWithAutomation() async throws {
+    let store = try fixture()
+    let owner = account()
+    let selected = try pair(owner)
+    try store.addSyncPair(selected, for: owner)
+    let initial = try XCTUnwrap(store.syncPairs(for: owner).revision)
+    let first = try store.setAutomaticDownloads(
+      true, pairID: selected.id, for: owner, revision: initial)
+    XCTAssertNil(try store.syncPairs(for: owner).pairs.first?.backgroundConsent)
+    let off = try store.setAutomaticDownloads(
+      false, pairID: selected.id, for: owner, revision: first)
+    let second = try store.setAutomaticDownloads(
+      true, pairID: selected.id, for: owner, revision: off, requiresCharging: true,
+      allowBackground: true)
+    let saved = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    let consent = try XCTUnwrap(saved.backgroundConsent)
+    XCTAssertTrue(saved.requiresCharging)
+    XCTAssertFalse(saved.syncsEdits)
+    let record = try store.path(for: owner.id, create: false).deletingPathExtension()
+      .appendingPathExtension("sync.json")
+    let original = try Data(contentsOf: record)
+    var object = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+    XCTAssertEqual(object["version"] as? Int, 7)
+    object["version"] = 3
+    try JSONSerialization.data(withJSONObject: object).write(to: record, options: .atomic)
+    XCTAssertThrowsError(try store.syncPairs(for: owner))
+    try original.write(to: record, options: .atomic)
+    let disabled = try store.setAutomaticDownloads(
+      false, pairID: selected.id, for: owner, revision: second)
+    XCTAssertNil(try store.syncPairs(for: owner).pairs.first?.backgroundConsent)
+    _ = try store.setAutomaticDownloads(
+      true, pairID: selected.id, for: owner, revision: disabled, allowBackground: true)
+    XCTAssertNotEqual(
+      try XCTUnwrap(store.syncPairs(for: owner).pairs.first?.backgroundConsent), consent)
+  }
+
   func testChargingConsentPersistsAndIsClearedWhenDownloadsAreDisabled() async throws {
     let store = try fixture()
     let owner = account()
@@ -653,7 +1148,8 @@ final class FolderSyncPairTests: XCTestCase {
     let active = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
     XCTAssertFalse(downloadOnly.syncsEdits)
     XCTAssertTrue(active.syncsEdits)
-    let old = Decision.Baseline(local: local, remote: remote)
+    let currentRemote = Decision.Remote(resourceID: remote.resourceID, etag: remote.etag, size: 6)!
+    let old = Decision.Baseline(local: local, remote: currentRemote)
     func edit(
       _ name: String = "file", identity: UInt8 = 1, size: Int64 = 3,
       digest: String = "b", previous: Decision.Baseline? = nil
@@ -681,7 +1177,7 @@ final class FolderSyncPairTests: XCTestCase {
     for seconds in [60, 900, 86_400] {
       XCTAssertEqual(try plan(edit(), after: seconds).selected.count, 1)
     }
-    let change = Decision.Remote(resourceID: "file", etag: "\"new\"")!
+    let change = Decision.Remote(resourceID: "file", etag: "\"new\"", size: 6)!
     for row in [
       edit("other"), edit(identity: 2), edit(size: 4), edit(digest: "c"),
       edit(previous: .init(local: local, remote: change)),
@@ -702,6 +1198,53 @@ final class FolderSyncPairTests: XCTestCase {
       revision: disabled, syncEdits: true)
     let renewed = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
     XCTAssertTrue(try plan(edit(), using: renewed).waitingForStableEdit)
+  }
+
+  func testEditBudgetIncludesVerifiedPriorVersionAndBindsItsSize() async throws {
+    let store = try fixture()
+    let owner = account()
+    let saved = try pair(owner)
+    try store.addSyncPair(saved, for: owner)
+    let initial = try XCTUnwrap(store.syncPairs(for: owner).revision)
+    let recorded = try store.recordSync(
+      saved.id, name: "notes", verified: .init(local: local, remote: remote),
+      for: owner, revision: initial)
+    let revision = try store.setAutomaticDownloads(
+      true, pairID: saved.id, for: owner, revision: recorded, syncEdits: true)
+    let active = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    let edited = Decision.Local(sha256: String(repeating: "b", count: 64), size: 1)!
+      .identified(by: Data([2]))
+    func edits(_ size: Int64?) throws -> [Row] {
+      let current = Decision.Remote(resourceID: remote.resourceID, etag: remote.etag, size: size)!
+      return try active.compare(
+        local: .init(entries: [.init(name: "notes", value: .file(edited))], complete: true),
+        remote: .init(entries: [.init(name: "notes", value: .file(current))], complete: true),
+        offerLocalEdits: true, automatic: true)
+    }
+    let limit: Int64 = 128 * 1_024 * 1_024
+    let now = ContinuousClock.now
+    let first = try FolderSyncAutomaticPlan(
+      rows: edits(limit + 1), pair: active, previous: nil, now: now)
+    let samples = try XCTUnwrap(first.editSamples)
+    let later = now.advanced(by: .seconds(60))
+    let another = Decision.Remote(resourceID: "other", etag: "\"v\"", size: 1)!
+    let second = try FolderSyncAutomaticPlan(
+      rows: edits(limit + 1) + [
+        Row(name: "small", value: .suggestDownload(source: another, preserving: nil))
+      ], pair: active, previous: samples, now: later)
+    XCTAssertEqual(second.selected.map(\.name), ["notes"])
+    XCTAssertTrue(second.hasMore)
+    XCTAssertFalse(second.needsReview)
+    let changed = try edits(1)
+    let changing = try FolderSyncAutomaticPlan(
+      rows: changed, pair: active, previous: samples, now: later)
+    XCTAssertTrue(changing.waitingForStableEdit)
+    let fresh = FolderSyncPreview(pairID: active.id, revision: revision, rows: changed)
+    XCTAssertThrowsError(try second.consume(at: 0, from: fresh, pair: active, revision: revision))
+    let unknown = try FolderSyncAutomaticPlan(
+      rows: edits(nil), pair: active, previous: samples, now: later)
+    XCTAssertTrue(unknown.needsReview)
+    XCTAssertTrue(unknown.selected.isEmpty)
   }
 
   func testAutomaticCloudEditsRequireVerifiedUnchangedOriginalAndNewConsent() async throws {
@@ -1082,7 +1625,9 @@ final class FolderSyncPairTests: XCTestCase {
       name: "Album", localID: childIdentity, remoteID: "album")
     let second = try FolderSyncPath().appending(
       name: "Trip", localID: siblingIdentity, remoteID: "trip")
-    let baseline = Decision.Baseline(local: local, remote: remote)
+    let baseline = Decision.Baseline(
+      local: local,
+      remote: Decision.Remote(resourceID: remote.resourceID, etag: remote.etag, size: 1)!)
     let recorded = try store.recordSync(
       saved.id, name: "notes.txt", verified: baseline,
       for: owner, revision: initial, path: first)
@@ -1298,6 +1843,11 @@ final class FolderSyncPairTests: XCTestCase {
     let fresh = try make(remote)
     try fresh.requireMatchesCurrent(
       selected, pairID: pairID, revision: revision, deadline: preview.expires)
+    let resized = try XCTUnwrap(
+      Decision.Remote(resourceID: remote.resourceID, etag: remote.etag, size: 0))
+    XCTAssertThrowsError(
+      try make(resized).requireMatchesCurrent(
+        selected, pairID: pairID, revision: revision, deadline: preview.expires))
     let changed = try XCTUnwrap(Decision.Remote(resourceID: remote.resourceID, etag: "\"new\""))
     XCTAssertThrowsError(
       try make(changed).requireMatchesCurrent(
@@ -1450,6 +2000,7 @@ final class FolderSyncPairTests: XCTestCase {
     let first = try XCTUnwrap(store.syncPairs(for: owner).revision)
     let pending = try store.recordSync(p.id, name: "A", verified: nil, for: owner, revision: first)
     let interrupted = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
+    XCTAssertTrue(interrupted.hasUnconfirmedOperation)
     let phone = FolderSyncReview.Inventory<Decision.Local>(
       entries: [.init(name: "A", value: .file(local))], complete: true)
     let cloud = FolderSyncReview.Inventory<Decision.Remote>(
@@ -1464,6 +2015,7 @@ final class FolderSyncPairTests: XCTestCase {
       p.id, name: "A", verified: baseline, for: owner, revision: pending)
     let saved = try XCTUnwrap(store.syncPairs(for: owner).pairs.first)
     XCTAssertNotNil(saved.lastVerifiedCopy)
+    XCTAssertFalse(saved.hasUnconfirmedOperation)
     XCTAssertEqual(try saved.compare(local: phone, remote: cloud).first?.value, .unchanged)
     XCTAssertEqual(
       try saved.compare(local: phone, remote: .init(entries: [], complete: true)).first?.value,
@@ -1650,6 +2202,62 @@ final class FolderSyncPairTests: XCTestCase {
       try saved.record(name: "A", verified: .init(local: local, remote: changed)))
     XCTAssertThrowsError(try saved.record(name: "A", verified: nil))
     XCTAssertNoThrow(try saved.record(name: "A", verified: original))
+  }
+
+  func testSingleReviewRejectsChangedProviderIdentityAndReportedLengths() throws {
+    let pair = UUID()
+    let revision = UUID()
+    let now = ContinuousClock.now
+    func make(_ row: Row, age: Int = 0) -> FolderSyncPreview {
+      FolderSyncPreview(
+        pairID: pair, revision: revision, rows: [row], now: now.advanced(by: .seconds(-age)))
+    }
+    let upload = newUpload("local", id: childIdentity, size: 4)
+    let download = newDownload("cloud", id: "file", size: 4)
+    let changed: [(Row, Row)] = [
+      (upload, newUpload("local", id: siblingIdentity, size: 4)),
+      (upload, newUpload("local", id: nil, size: 4)),
+      (upload, newUpload("local", id: childIdentity, size: 5)),
+      (download, newDownload("cloud", id: "file", size: 0)),
+      (download, newDownload("cloud", id: "file", size: nil)),
+    ]
+    for (old, replacement) in changed {
+      // Receipt equality deliberately excludes transient identity and size.
+      XCTAssertEqual(old.value, replacement.value)
+      XCTAssertThrowsError(try make(old).consume(replacement, pairID: pair, revision: revision))
+      let original = make(old)
+      _ = try original.consume(old, pairID: pair, revision: revision)
+      XCTAssertThrowsError(try original.confirm(old, against: make(replacement)))
+      XCTAssertThrowsError(try original.confirm(old, against: make(old)))
+    }
+    let checked = make(upload)
+    _ = try checked.consume(upload, pairID: pair, revision: revision)
+    XCTAssertThrowsError(try checked.confirm(upload, against: make(upload, age: 180)))
+    let other = make(download)
+    let reused = make(download)
+    _ = try other.consume(download, pairID: pair, revision: revision)
+    _ = try reused.consume(download, pairID: pair, revision: revision)
+    XCTAssertThrowsError(try other.confirm(download, against: reused))
+  }
+
+  func testRestoreReviewsBindTheSurvivingFileObservation() throws {
+    let history = FolderSyncReview.History(
+      baseline: .init(local: local, remote: remote), pendingDownload: false)
+    let device = try XCTUnwrap(Decision.Local(sha256: local.sha256, size: 12))
+      .identified(by: childIdentity)
+    let cloud = try XCTUnwrap(
+      Decision.Remote(resourceID: remote.resourceID, etag: remote.etag, size: 12))
+    let rows = try FolderSyncReview.compare(
+      local: .init(entries: [.init(name: "device", value: .file(device))], complete: true),
+      remote: .init(entries: [.init(name: "cloud", value: .file(cloud))], complete: true),
+      history: ["cloud", "device"].map { .init(name: $0, value: history) },
+      offerCloudRestore: true)
+    guard rows.count == 2, case .offerDeviceRestore(let fromCloud) = rows[0].value,
+      case .offerCloudRestore(let fromDevice) = rows[1].value
+    else { return XCTFail("Expected both explicit restore choices") }
+    XCTAssertEqual(fromCloud.remote.size, 12)
+    XCTAssertEqual(fromDevice.local.size, 12)
+    XCTAssertEqual(fromDevice.local.providerIdentity, childIdentity)
   }
 
   func testPreviewSingleUseTimeoutRevisionIdentityAndRecomparison() async throws {

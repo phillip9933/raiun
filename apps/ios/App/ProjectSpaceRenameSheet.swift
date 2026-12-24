@@ -151,6 +151,12 @@ struct ProjectSpaceEditSheet: View {
       }
     } else if available {
       Section("Project Space") {
+        if access.encryptedContext != nil {
+          Text(
+            "The server can read Space details. Don’t include the encryption password. Changes by another manager could be overwritten. Reopen the vault after saving."
+          )
+          .font(.footnote)
+        }
         Text(verbatim: access.space.name)
           .fixedSize(horizontal: false, vertical: true)
         Text(verbatim: access.session.account.displayName)

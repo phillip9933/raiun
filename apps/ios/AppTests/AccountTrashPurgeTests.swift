@@ -7,6 +7,146 @@
 
   @MainActor
   final class AccountTrashPurgeTests: XCTestCase {
+    func testRestoreReviewCannotReuseAnEarlierActivationOfItsOwnerScene() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let lock = h.store.appLock
+      _ = lock.registerScene(state: .active, at: 0)
+      let scene = lock.registerScene(state: .active, at: 0)
+      let owner = try TrashRestoreOwner(scene: scene, appLock: lock)
+      XCTAssertTrue(owner.isCurrent(in: lock))
+
+      lock.sceneChanged(scene, to: .inactive, at: 1)
+      lock.sceneChanged(scene, to: .active, at: 2)
+      XCTAssertTrue(h.store.trashContextIsCurrent(context))
+      XCTAssertFalse(owner.isCurrent(in: lock))
+      XCTAssertThrowsError(
+        try h.store.checkedTrashRestore(
+          context: context, owner: owner,
+          authorization: {
+            XCTFail("A stale review requested a credential")
+            return .bearer("synthetic")
+          },
+          restore: { _, _, _ in XCTFail("A stale review dispatched restore") }))
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .ready)
+    }
+
+    func testRestoreOwnerRetirementWhileAwaitingCredentialsNeverBeginsPreflight() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let lock = h.store.appLock
+      _ = lock.registerScene(state: .active, at: 0)
+      let scene = lock.registerScene(state: .active, at: 0)
+      let owner = try TrashRestoreOwner(scene: scene, appLock: lock)
+      let authorization = TrashTestGate<AccessCredential>()
+      let task = try h.store.checkedTrashRestore(
+        context: context, owner: owner, authorization: { await authorization.value() },
+        restore: { _, _, _ in XCTFail("A retired scene entered restore preflight") })
+      try await trashWait { await authorization.hasEntered() }
+
+      lock.sceneChanged(scene, to: .inactive, at: 1)
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .restoring)
+      XCTAssertTrue(h.store.trashContextIsCurrent(context))
+      await authorization.release(.bearer("synthetic"))
+      await task.value
+      let cancelled = await authorization.observedCancellation()
+      XCTAssertTrue(cancelled)
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .restoreStopped)
+    }
+
+    func testRetiringTheOwnerDuringRestorePreflightPreventsMove() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let lock = h.store.appLock
+      _ = lock.registerScene(state: .active, at: 0)
+      let scene = lock.registerScene(state: .active, at: 0)
+      let owner = try TrashRestoreOwner(scene: scene, appLock: lock)
+      let preflight = TrashTestGate<Bool>()
+      let task = try h.store.checkedTrashRestore(
+        context: context, owner: owner, authorization: { .bearer("synthetic") },
+        restore: { _, beforeMove, requireCurrent in
+          try await requireCurrent()
+          _ = await preflight.value()
+          try await beforeMove()
+          XCTFail("A retired scene reached the MOVE boundary")
+        })
+      try await trashWait { await preflight.hasEntered() }
+
+      lock.unregisterScene(scene, at: 1)
+      XCTAssertTrue(h.store.trashContextIsCurrent(context))
+      await preflight.release(true)
+      await task.value
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .restoreStopped)
+    }
+
+    func testUnrelatedSceneRetirementDoesNotBlockAnAdmittedRestore() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let lock = h.store.appLock
+      let scene = lock.registerScene(state: .active, at: 0)
+      let other = lock.registerScene(state: .active, at: 0)
+      let owner = try TrashRestoreOwner(scene: scene, appLock: lock)
+      let preflight = TrashTestGate<Bool>()
+      let task = try h.store.checkedTrashRestore(
+        context: context, owner: owner, authorization: { .bearer("synthetic") },
+        restore: { _, beforeMove, requireCurrent in
+          _ = await preflight.value()
+          try await beforeMove()
+          try await requireCurrent()
+        })
+      try await trashWait { await preflight.hasEntered() }
+
+      lock.unregisterScene(other, at: 1)
+      XCTAssertTrue(owner.isCurrent(in: lock))
+      await preflight.release(true)
+      await task.value
+      XCTAssertEqual(h.store.trashPurges.state(for: context), .restored)
+    }
+
+    func testRestoreAndPermanentDeletionShareOneRefreshBarrier() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let coordinator = h.store.trashPurges
+      let stale = try coordinator.beginRead(context)
+      let oldRevision = coordinator.revision
+      let task = try coordinator.start(
+        context: context, selected: 1, restoring: true, current: { true },
+        invalidations: Empty(completeImmediately: false).eraseToAnyPublisher(),
+        operation: { dispatch, acknowledge in
+          dispatch()
+          acknowledge()
+        })
+      XCTAssertEqual(coordinator.state(for: context), .restoring)
+      XCTAssertThrowsError(try Self.start(h, context: context))
+      await task.value
+      XCTAssertEqual(coordinator.state(for: context), .restored)
+      XCTAssertThrowsError(try coordinator.finishRead(stale))
+      XCTAssertThrowsError(try Self.start(h, context: context))
+      try await Self.refresh(h, context: context)
+      XCTAssertNotEqual(oldRevision, coordinator.revision)
+      XCTAssertEqual(coordinator.state(for: context), .ready)
+    }
+
+    func testInterruptedRestoreCannotReplayOrFallThroughToPurge() async throws {
+      let h = TrashTestHarness()
+      let context = try XCTUnwrap(h.store.trashContext())
+      let coordinator = h.store.trashPurges
+      for dispatched in [false, true] {
+        let task = try coordinator.start(
+          context: context, selected: 1, restoring: true, current: { true },
+          invalidations: Empty(completeImmediately: false).eraseToAnyPublisher(),
+          operation: { dispatch, _ in
+            if dispatched { dispatch() }
+            throw CancellationError()
+          })
+        await task.value
+        XCTAssertEqual(
+          coordinator.state(for: context), dispatched ? .restoreUnconfirmed : .restoreStopped)
+        XCTAssertThrowsError(try Self.start(h, context: context))
+        try await Self.refresh(h, context: context)
+      }
+    }
+
     func testSampleRefusesBeforeAuthorizationOrPurgeAndLeavesNoBarrier() throws {
       let h = TrashTestHarness()
       h.store.adoptUITest(account: h.account, space: h.space, items: [], sampleMode: true)

@@ -1,5 +1,6 @@
 #if RAIUN_VAULT_LINKED
   import SwiftUI
+  import UniformTypeIdentifiers
 
   private struct VaultDetailsRoute: Hashable {
     let presentationID: UUID
@@ -13,20 +14,39 @@
     @Environment(\.raiunSceneID) private var sceneID
     private var display = BrowserFileDisplayPreferences()
     @ObservedObject var model: EncryptedSpaceBrowser
+    @State private var pickingExportFolder = false
+    @State private var exportPickerFailed = false
+    @State private var memberAccess: SpaceMembersContext?
+    @State private var projectEdit: ProjectSpaceEditAccess?
+    @State private var closeAfterProjectEdit = false
+    @State private var selectedExport: UUID?
     @State private var confirmation: Confirmation?
+    @State private var folderSharing: VaultFolderSharingSetup?
+    @State private var rootRename: VaultRootRenameSetup?
+    @State private var rootCreation: VaultRootCreationSetup?
     let presentation: EncryptedSpaceBrowser.Presentation
     let closeScreen: (@MainActor () -> Void)?
 
     private enum Confirmation {
+      case exportFile(UUID)
       case enroll
       case forget
+      case disableOffline
       case removeSavedCopy(UUID)
+      case saveFileSnapshot(UUID, UUID?, UUID)
 
       var title: LocalizedStringKey {
         switch self {
+        case .exportFile:
+          "Save an unencrypted copy to Files? Other apps and people with access to the folder may read it."
         case .enroll: "Enable biometric unlock for this vault?"
         case .forget: "Forget biometric unlock for this vault?"
+        case .disableOffline: "Turn off offline unlock?"
         case .removeSavedCopy: "Remove download?"
+        case .saveFileSnapshot(_, let expected, _):
+          expected == nil
+            ? "Save only this file? Choose Allow offline unlock after saving."
+            : "Replace the vault snapshot with just this file? You’ll need to enable offline unlock again."
         }
       }
     }
@@ -41,7 +61,8 @@
     }
 
     private var title: LocalizedStringKey {
-      presentation.isFolderInventory ? "Encrypted Folders" : "Encrypted Spaces"
+      if presentation.offlineOnly { return "Offline vault snapshot" }
+      return presentation.isFolderInventory ? "Encrypted Folders" : "Encrypted Spaces"
     }
 
     var body: some View {
@@ -60,13 +81,80 @@
             model: model, presentationID: route.presentationID, rowID: route.rowID)
         }
         .toolbar {
+          if model.rootCreationSetup(presentation.id, ownerScene: sceneID, in: store) != nil {
+            ToolbarItem(placement: .primaryAction) {
+              Button {
+                rootCreation = model.rootCreationSetup(
+                  presentation.id, ownerScene: sceneID, in: store)
+              } label: {
+                Label(
+                  presentation.isFolderInventory ? "New encrypted folder" : "New encrypted Space",
+                  systemImage: "plus")
+              }
+              .accessibilityIdentifier("vault.root-create.open")
+            }
+          }
+          if case .directory = model.state(for: presentation.id, in: store),
+            model.locationChange == nil, model.copySelection == nil,
+            !presentation.offlineOnly, !store.isUITest,
+            model.imageIsCurrent(presentation.id, ownerScene: sceneID, in: store)
+          {
+            ToolbarItem(placement: .primaryAction) {
+              Menu {
+                Button("Upload file", systemImage: "arrow.up.doc") {
+                  model.openVaultTransfers(presentation.id, ownerScene: sceneID, in: store)
+                }
+                .accessibilityIdentifier("vault.upload.open")
+                Button("New folder", systemImage: "folder.badge.plus") {
+                  model.startLocationChange(
+                    .newFolder, presentation: presentation.id,
+                    ownerScene: sceneID, in: store)
+                }
+                .accessibilityIdentifier("vault.folder.new")
+              } label: {
+                Label("Add", systemImage: "plus")
+              }
+              .disabled(model.snapshotProgress != nil)
+              .accessibilityIdentifier("vault.add")
+            }
+          }
+          if model.canOpenVaultScan(presentation.id, ownerScene: sceneID, in: store) {
+            ToolbarItem(placement: .primaryAction) {
+              Button("Scan", systemImage: "doc.viewfinder") {
+                model.openVaultScan(presentation.id, ownerScene: sceneID, in: store)
+              }
+              .accessibilityIdentifier("vault.scan.open")
+            }
+          }
           ToolbarItem(placement: .cancellationAction) {
             Button("Close") {
               model.revoke(presentation.id)
               if let closeScreen { closeScreen() } else { dismiss() }
             }
             .accessibilityIdentifier("vault.browser.close")
+            .disabled(
+              model.vaultScan != nil || model.editor(presentation.id, in: store)?.hasEdits == true
+                || model.editor(presentation.id, in: store)?.busy == true)
           }
+        }
+        .sheet(item: $rootCreation) { setup in
+          VaultRootCreationView(
+            setup: setup,
+            create: { proposal, password in
+              try await model.createRoot(
+                proposal, password: password, presentation: presentation.id,
+                ownerScene: sceneID, in: store)
+            },
+            completed: { model.loadInventory(presentation.id, in: store) })
+        }
+        .sheet(item: $rootRename) { setup in
+          VaultRootRenameView(setup: setup) { review in
+            try await model.renameFolderRoot(
+              review, presentation: presentation.id, ownerScene: sceneID, in: store)
+          }
+        }
+        .sheet(item: $folderSharing) { setup in
+          folderSharingView(setup)
         }
         .confirmationDialog(
           confirmation?.title ?? "Biometric unlock",
@@ -76,11 +164,27 @@
           titleVisibility: .visible, presenting: confirmation
         ) { confirmation in
           switch confirmation {
+          case .exportFile(let id):
+            Button("Choose folder") {
+              exportPickerFailed = false
+              selectedExport = id
+              pickingExportFolder = true
+            }
           case .enroll:
             Button("Enable biometric unlock") { model.enrollBiometrics(presentation.id, in: store) }
           case .forget:
             Button("Forget biometric unlock", role: .destructive) {
               model.forgetBiometrics(presentation.id, in: store)
+            }
+          case .disableOffline:
+            Button("Turn off offline unlock", role: .destructive) {
+              model.disableOfflineUnlock(presentation.id, in: store)
+            }
+          case .saveFileSnapshot(let id, let expected, let page):
+            Button("Save snapshot") {
+              model.manageSnapshot(
+                remove: false, only: id, expected: expected, page: page,
+                presentation: presentation.id, ownerScene: sceneID, in: store)
             }
           case .removeSavedCopy(let id):
             Button("Remove download", role: .destructive) {
@@ -93,14 +197,44 @@
         .privacySensitive()
       }
       .interactiveDismissDisabled()
+      .sheet(
+        item: $projectEdit,
+        onDismiss: {
+          if closeAfterProjectEdit {
+            model.revoke(presentation.id)
+            if let closeScreen { closeScreen() } else { dismiss() }
+          }
+        }
+      ) { access in
+        ProjectSpaceEditSheet(access: access)
+          .onDisappear { closeAfterProjectEdit = access.attemptStarted }
+      }
+      .sheet(item: $memberAccess) { context in SpaceMembersView(context: context) }
+      .onChange(
+        of: model.rootCreationSetup(presentation.id, ownerScene: sceneID, in: store) != nil
+      ) { _, available in
+        if !available { rootCreation = nil }
+      }
+      .onChange(of: model.imageIsCurrent(presentation.id, ownerScene: sceneID, in: store)) {
+        _, current in
+        if !current {
+          rootRename = nil
+          folderSharing = nil
+        }
+      }
       .onChange(of: scenePhase) { _, phase in
-        if phase != .active { confirmation = nil }
+        if phase != .active {
+          projectEdit = nil
+          memberAccess = nil
+          confirmation = nil
+          selectedExport = nil
+        }
         if phase == .inactive,
           model.keepsBiometricAttemptCovered(presentation.id, owner: sceneID)
         {
           return
         }
-        if phase != .active { model.revoke(presentation.id) }
+        if phase != .active { model.revoke(presentation.id, leavingForeground: true) }
       }
       .onDisappear { model.revoke(presentation.id) }
       .onChange(of: display.options.showHidden) { _, _ in
@@ -108,12 +242,57 @@
       }
     }
 
+    private func folderSharingView(_ setup: VaultFolderSharingSetup) -> some View {
+      VaultFolderSharingView(
+        setup: setup,
+        list: {
+          try await model.withFolderShares(
+            setup, presentation: presentation.id, ownerScene: sceneID, in: store
+          ) { client, credential, current in
+            try await client.list(credential: credential, requireCurrent: current)
+          }
+        },
+        search: { query in
+          try await model.withFolderShares(
+            setup, presentation: presentation.id, ownerScene: sceneID, in: store
+          ) { client, credential, current in
+            try await client.search(query: query, credential: credential, requireCurrent: current)
+          }
+        },
+        grant: { recipient, page in
+          try await model.withFolderShares(
+            setup, presentation: presentation.id, ownerScene: sceneID, in: store
+          ) { client, credential, current in
+            try await client.grant(
+              recipient, from: page, credential: credential, requireCurrent: current)
+          }
+        },
+        revoke: { row in
+          try await model.withFolderShares(
+            setup, presentation: presentation.id, ownerScene: sceneID, in: store
+          ) { client, credential, current in
+            try await client.revoke(row, credential: credential, requireCurrent: current)
+          }
+        })
+    }
+
     @ViewBuilder private var content: some View {
       switch model.state(for: presentation.id, in: store) {
       case .closed:
         Text("Vault closed")
       case .loading:
-        ProgressView("Reading vault")
+        VaultFileActivityView(activity: model.fileActivity)
+      case .offlinePassword(let enabled, let rejected, let failed):
+        offlinePassword(enabled: enabled, rejected: rejected, failed: failed)
+      case .noOfflineSnapshot:
+        ContentUnavailableView(
+          "No snapshot enabled", systemImage: "lock.doc",
+          description: Text("Open a vault online, save a snapshot and choose Allow offline unlock.")
+        )
+      case .offlineFailure:
+        ContentUnavailableView(
+          "Vault unavailable", systemImage: "lock",
+          description: Text("This snapshot could not be opened. Check your saved copy online."))
       case .unavailable:
         VStack(spacing: 16) {
           ContentUnavailableView("Vault unavailable", systemImage: "lock")
@@ -154,35 +333,140 @@
           onForgetBiometrics: biometric ? { confirmation = .forget } : nil
         )
       case .directory(let rows, let nested):
-        let visible = rows.filter { display.options.includes(name: $0.name) }
+        let picking = model.copySelection != nil || model.locationChange != nil
+        let browsing = model.copySelection?.review == nil && model.canBrowseLocation
+        let visible = rows.filter {
+          display.options.includes(name: $0.name) && (!picking || $0.isFolder)
+        }
         let page = EncryptedSpaceBrowser.directoryPage(
           visible, index: model.directoryPageIndex)
         let offlinePageRevision = model.offlinePageRevision
         List {
-          if !nested {
-            biometricDirectoryActions
+          if let change = model.locationChange {
+            VaultLocationControls(model: model, presentation: presentation.id, change: change)
+          } else if let selection = model.copySelection {
+            copyActions(selection)
+          } else {
+            copyOutcome
+            if exportPickerFailed {
+              Text("Couldn’t open the selection in Files. Check access and try again.")
+            } else if let result = model.exportResult {
+              switch result {
+              case .saved: Label("Copy saved in Files.", systemImage: "checkmark.circle")
+              case .occupied: Text("A file or folder already uses this name.")
+              case .failed:
+                Text("Couldn’t save the copy. Check the file and choose a writable folder.")
+              case .uncertain:
+                Text(
+                  "Check the destination folder for a complete or partial copy before trying again."
+                )
+              }
+            }
+            if let outcome = model.locationResult { VaultLocationNotice(outcome: outcome) }
           }
-          if nested {
+          if !nested, !picking {
+            if let context = model.memberContext(presentation.id, in: store) {
+              Menu {
+                Button("Space members", systemImage: "person.2") {
+                  memberAccess = model.memberContext(presentation.id, in: store)
+                }
+                .accessibilityIdentifier("vault.members")
+                if context.space.id.utf8.elementsEqual(context.space.rootItemID.utf8) {
+                  Button("Rename Space", systemImage: "pencil") {
+                    projectEdit = store.encryptedProjectEditAccess(
+                      for: context, field: .name, in: sceneID)
+                  }
+                  Button("Edit description", systemImage: "text.alignleft") {
+                    projectEdit = store.encryptedProjectEditAccess(
+                      for: context, field: .description, in: sceneID)
+                  }
+                  if context.space.presentation?.totalBytes != nil {
+                    Button("Edit storage limit", systemImage: "externaldrive") {
+                      projectEdit = store.encryptedProjectEditAccess(
+                        for: context, field: .quota, in: sceneID)
+                    }
+                  }
+                }
+              } label: {
+                Label("Manage encrypted Space", systemImage: "lock.shield")
+              }
+            }
+            if model.folderSharingSetup(presentation.id, ownerScene: sceneID, in: store) != nil {
+              Button("Share encrypted folder", systemImage: "person.badge.plus") {
+                folderSharing = model.folderSharingSetup(
+                  presentation.id, ownerScene: sceneID, in: store)
+              }
+              .accessibilityIdentifier("vault.folder-share.open")
+            }
+            if model.folderRootRenameSetup(presentation.id, ownerScene: sceneID, in: store) != nil {
+              Button("Rename encrypted folder", systemImage: "pencil") {
+                rootRename = model.folderRootRenameSetup(
+                  presentation.id, ownerScene: sceneID, in: store)
+              }
+              .accessibilityIdentifier("vault.root-rename.open")
+            }
+            biometricDirectoryActions.disabled(model.snapshotProgress != nil)
+          }
+          if nested, browsing {
             Button("Parent folder", systemImage: "arrow.up") {
               model.up(presentation.id, in: store)
             }
+            .disabled(model.snapshotProgress != nil)
           }
-          offlineStatus
-          if visible.isEmpty {
+          if nested, !picking {
+            Button("Camera backup review", systemImage: "photo.stack") {
+              model.openCameraBackupReview(presentation.id, ownerScene: sceneID, in: store)
+            }
+            .disabled(model.snapshotProgress != nil)
+            .accessibilityIdentifier("vault.camera-backup.open")
+          }
+          if !picking {
+            VaultSnapshotControls(model: model, presentation: presentation.id, nested: nested)
+            offlineStatus
+          }
+          if visible.isEmpty && !picking {
             Text(rows.isEmpty ? "This folder is empty" : "No matching files")
           }
-          ForEach(page.rows) { row in
-            directoryRow(row)
+          if browsing {
+            ForEach(page.rows) { row in
+              if let change = model.locationChange {
+                Button {
+                  model.enter(row.id, presentation: presentation.id, in: store)
+                } label: {
+                  Label {
+                    rowLabel(row)
+                  } icon: {
+                    Image(systemName: "folder")
+                  }
+                }
+                .disabled(!model.canEnterDestination(row.id, selection: change.id))
+              } else {
+                directoryRow(row).disabled(model.snapshotProgress != nil)
+              }
+            }
           }
         }
         .id(page.index)
+        .fileImporter(isPresented: $pickingExportFolder, allowedContentTypes: [.folder]) { result in
+          defer { selectedExport = nil }
+          guard let id = selectedExport else { return }
+          switch result {
+          case .success(let url):
+            model.exportVaultFile(
+              id, to: url, presentation: presentation.id, ownerScene: sceneID, in: store)
+          case .failure(let error):
+            exportPickerFailed = VaultFileExport.isPickerFailure(error)
+          }
+        }
         .task(id: offlinePageRevision) {
           await model.refreshOfflineAvailability(
             for: page.rows.map(\.id), pageIndex: page.index, pageRevision: offlinePageRevision,
             presentation: presentation.id, ownerScene: sceneID, in: store)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-          if page.total > EncryptedSpaceBrowser.directoryPageSize {
+          if browsing,
+            page.total > EncryptedSpaceBrowser.directoryPageSize
+          {
             HStack(spacing: 8) {
               Button {
                 model.showDirectoryPage(
@@ -195,7 +479,7 @@
               }
               .accessibilityLabel("Previous page")
               .accessibilityIdentifier("vault.directory.previous-page")
-              .disabled(!page.hasPrevious)
+              .disabled(!page.hasPrevious || model.snapshotProgress != nil)
 
               Spacer(minLength: 4)
               Text("Items \(page.firstItem)–\(page.lastItem) of \(page.total)")
@@ -217,7 +501,7 @@
               }
               .accessibilityLabel("Next page")
               .accessibilityIdentifier("vault.directory.next-page")
-              .disabled(!page.hasNext)
+              .disabled(!page.hasNext || model.snapshotProgress != nil)
             }
             .buttonStyle(.borderless)
             .font(.body)
@@ -251,23 +535,135 @@
         } else {
           Text("Vault closed")
         }
+      case .savedSnapshot(let listing):
+        snapshotList(listing)
+      case .vaultTransfers:
+        if let review = model.transferReview {
+          VaultTransferView(model: model, presentation: presentation.id, review: review)
+        }
+      case .cameraBackupReview:
+        VaultCameraBackupReviewView(model: model, presentation: presentation.id)
+      case .documentScan:
+        if let scan = model.vaultScan {
+          VaultDocumentScanView(model: model, presentation: presentation.id, scan: scan)
+            .id(scan.id)
+        }
+      case .editing:
+        if let edit = model.editor(presentation.id, in: store) {
+          VaultTextEditorView(model: model, presentation: presentation.id, id: edit.id)
+            .id(edit.id)
+        }
       case .preview(let name, let preview):
-        ScrollView {
-          LazyVStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: name).font(.headline).accessibilityAddTraits(.isHeader)
-            switch preview {
-            case .some(.plain(let text)):
-              Text(verbatim: text)
-            case .some(.markdown(let blocks)):
-              MarkdownEditorPreview(blocks: blocks)
-            case .none:
-              Text("This encrypted text file could not be previewed.")
+        VStack(alignment: .leading, spacing: 12) {
+          Text(verbatim: name).font(.headline).accessibilityAddTraits(.isHeader)
+          switch preview {
+          case .some(.plain(let text)):
+            ScrollView {
+              Text(verbatim: text).frame(maxWidth: .infinity, alignment: .leading)
+            }
+          case .some(.markdown(let pages)):
+            VaultMarkdownPreview(pages: pages, identifier: "vault.reader.preview")
+          case .none:
+            Text("This encrypted text file could not be previewed.")
+          }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding()
+        .safeAreaInset(edge: .bottom) { backToFolder }
+      }
+    }
+
+    private func offlinePassword(enabled: Date, rejected: Bool, failed: Bool) -> some View {
+      Form {
+        Section {
+          LabeledContent("Offline unlock enabled") {
+            Text(enabled, format: .dateTime.year().month().day().hour().minute())
+          }
+          Text(
+            "You can save encrypted drafts offline. Changes to cloud access or the password can’t be checked offline."
+          )
+          SecureField(
+            "Vault password",
+            text: Binding(
+              get: { model.enteredPassword(for: presentation.id, in: store) },
+              set: { model.editPassword($0, presentation: presentation.id, in: store) })
+          )
+          .autocorrectionDisabled()
+          .textInputAutocapitalization(.never)
+          .privacySensitive()
+          .accessibilityIdentifier("vault.offline.password")
+          if rejected { Text("The password or vault proof could not be verified.") }
+          Button("Unlock") { model.unlockOffline(presentation.id, in: store) }
+            .disabled(model.enteredPassword(for: presentation.id, in: store).isEmpty)
+            .accessibilityIdentifier("vault.offline.unlock")
+        }
+        Section {
+          Button("Turn off offline unlock", role: .destructive) { confirmation = .disableOffline }
+          if failed { Text("Couldn’t turn off offline unlock.") }
+        } footer: {
+          Text(
+            "The snapshot stays on this device. You’ll need to unlock the vault online to use it.")
+        }
+      }
+    }
+
+    private func snapshotList(_ listing: VaultSnapshotListing) -> some View {
+      let visible = listing.rows.filter { row in
+        display.options.includes(name: row.name)
+          && row.folders.allSatisfy { display.options.includes(name: $0) }
+      }
+      return List {
+        Section("Saved snapshot") {
+          if !presentation.offlineOnly {
+            Button("Back to folder", systemImage: "arrow.left") {
+              model.closeSnapshot(presentation.id, in: store)
             }
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding()
+          Text(
+            "Only the saved versions are shown. Changes in the vault appear after you replace the snapshot."
+          )
+          .font(.footnote).foregroundStyle(.secondary)
         }
-        .safeAreaInset(edge: .bottom) { backToFolder }
+        Section("Files in this snapshot") {
+          if visible.isEmpty { Text("No matching files") }
+          if visible.contains(where: {
+            !$0.entry.supportsDraft && EncryptedSpaceBrowser.TextPreview.supports(name: $0.name)
+          }) {
+            Text("Save this snapshot again while online to edit these files offline.")
+              .font(.footnote).foregroundStyle(.secondary)
+          }
+          ForEach(visible) { row in
+            HStack {
+              Button {
+                model.previewSnapshot(
+                  row.id, presentation: presentation.id, ownerScene: sceneID, in: store)
+              } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                  Text(verbatim: row.name)
+                  if !row.folders.isEmpty {
+                    Text(verbatim: row.folders.joined(separator: " / ")).font(.caption)
+                      .foregroundStyle(.secondary)
+                  }
+                }
+              }
+              .accessibilityIdentifier("vault.snapshot.file")
+              Spacer()
+              if row.entry.supportsDraft,
+                EncryptedSpaceBrowser.TextPreview.supports(name: row.name)
+              {
+                Button("Edit saved text", systemImage: "pencil") {
+                  model.editSavedText(
+                    row.id, presentation: presentation.id, ownerScene: sceneID, in: store)
+                }
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+                .accessibilityValue(Text(verbatim: row.name))
+                .accessibilityIdentifier("vault.snapshot.edit")
+              }
+            }
+            .buttonStyle(.borderless)
+          }
+        }
       }
     }
 
@@ -305,6 +701,51 @@
               .font(.footnote).foregroundStyle(.secondary)
               .fixedSize(horizontal: false, vertical: true)
           }
+        }
+      }
+    }
+
+    @ViewBuilder private func copyActions(_ selection: EncryptedSpaceBrowser.CopySelection)
+      -> some View
+    {
+      Section {
+        Label {
+          Text(verbatim: selection.name)
+        } icon: {
+          Image(systemName: "doc.on.doc")
+        }
+        LabeledContent("Destination") { Text(verbatim: model.copyPath) }
+        if let review = selection.review {
+          LabeledContent("New name") { Text(verbatim: review.target.name) }
+          Text(
+            "This creates a separate copy. A concurrent upload with the same unique name could still be overwritten."
+          )
+          .font(.footnote)
+          Button("Confirm copy") {
+            model.applyCopy(review.id, presentation: presentation.id, in: store)
+          }
+          .accessibilityIdentifier("vault.copy.confirm")
+        } else {
+          Button("Copy here") {
+            model.reviewCopy(selection.id, presentation: presentation.id, in: store)
+          }
+          .accessibilityIdentifier("vault.copy.here")
+        }
+        Button("Cancel", role: .cancel) {
+          model.cancelCopy(selection.id, presentation: presentation.id, in: store)
+        }
+      } header: {
+        Text("Copy within vault")
+      }
+    }
+
+    @ViewBuilder private var copyOutcome: some View {
+      if let result = model.copyResult {
+        switch result {
+        case .saved: Label("Encrypted copy saved.", systemImage: "checkmark.circle")
+        case .failed: Text("Couldn’t copy this file. Check the source and destination.")
+        case .unconfirmed:
+          Text("Couldn’t verify the copy. Check the destination before trying again.")
         }
       }
     }
@@ -347,10 +788,12 @@
         }
         .buttonStyle(.plain)
 
-        if row.offlineAvailable == true {
+        if row.hasSavedCopy {
           Image(systemName: "arrow.down.circle.fill")
             .foregroundStyle(.secondary)
-            .accessibilityLabel("Saved offline")
+            .accessibilityLabel(
+              row.inSnapshot ? LocalizedStringKey("In vault snapshot") : "Saved offline"
+            )
             .accessibilityIdentifier("vault.entry.offline-status")
         }
 
@@ -367,23 +810,96 @@
         .accessibilityIdentifier("vault.entry.details")
       }
       .contextMenu {
+        if row.canExport && model.copySelection == nil {
+          Button("Save to Files", systemImage: "square.and.arrow.down") {
+            confirmation = .exportFile(row.id)
+          }
+          .accessibilityIdentifier("vault.entry.export")
+        }
+        if row.canRelocate && !row.draftAvailable && !row.onlineTextDraftAvailable
+          && model.copySelection == nil
+        {
+          Button("Move within vault", systemImage: "folder") {
+            model.startLocationChange(
+              .move, row: row.id, presentation: presentation.id,
+              ownerScene: sceneID, in: store)
+          }
+          .accessibilityIdentifier("vault.entry.move")
+          Button("Rename", systemImage: "pencil") {
+            model.startLocationChange(
+              .rename, row: row.id, presentation: presentation.id,
+              ownerScene: sceneID, in: store)
+          }
+          .accessibilityIdentifier("vault.entry.rename")
+        }
+        if row.canCopy && model.copySelection == nil {
+          Button("Copy within vault", systemImage: "doc.on.doc") {
+            model.selectCopy(row.id, presentation: presentation.id, ownerScene: sceneID, in: store)
+          }
+          .accessibilityIdentifier("vault.entry.copy")
+        }
+        if model.canEditOnlineText(row, in: store) {
+          Button(
+            row.onlineTextDraftAvailable
+              ? LocalizedStringKey("Open encrypted online draft") : "Edit text online",
+            systemImage: "pencil"
+          ) {
+            model.editOnlineText(
+              row.id, presentation: presentation.id, ownerScene: sceneID, in: store)
+          }
+          .accessibilityIdentifier("vault.entry.edit-online")
+        }
         if row.canPreview {
-          if row.offlineAvailable == true {
-            Button("Open saved copy", systemImage: "doc") {
-              model.preview(
-                row.id, presentation: presentation.id, in: store, ownerScene: sceneID,
-                savedCopy: true)
+          if EncryptedSpaceBrowser.TextPreview.supports(name: row.name),
+            row.hasSavedCopy || row.draftAvailable
+          {
+            Button(
+              row.draftAvailable ? LocalizedStringKey("Edit encrypted draft") : "Edit saved text",
+              systemImage: "pencil"
+            ) {
+              model.editSavedText(
+                row.id, presentation: presentation.id, ownerScene: sceneID, in: store)
             }
-          } else {
+            .accessibilityIdentifier("vault.entry.edit")
+          }
+          if !row.hasSavedCopy {
             Button("Keep offline", systemImage: "arrow.down.circle") {
               model.manageOfflineCopy(
                 of: row.id, remove: false, presentation: presentation.id, ownerScene: sceneID,
                 in: store)
             }
           }
-          Button("Remove download", systemImage: "trash", role: .destructive) {
-            confirmation = .removeSavedCopy(row.id)
+          if row.individualDownload {
+            Button("Remove download", systemImage: "trash", role: .destructive) {
+              confirmation = .removeSavedCopy(row.id)
+            }
           }
+        }
+        if row.hasSavedCopy {
+          Button("Open saved copy", systemImage: "doc") {
+            model.preview(
+              row.id, presentation: presentation.id, in: store, ownerScene: sceneID,
+              savedCopy: true)
+          }
+        }
+        if model.snapshotReady, row.canSnapshot, !row.inSnapshot {
+          let editing = EncryptedSpaceBrowser.TextPreview.supports(name: row.name)
+          Button(
+            editing ? LocalizedStringKey("Snapshot for offline editing") : "Save snapshot",
+            systemImage: "doc.badge.clock"
+          ) {
+            confirmation = .saveFileSnapshot(
+              row.id, model.snapshot?.generation, model.offlinePageRevision)
+          }
+          .accessibilityIdentifier(editing ? "vault.entry.edit-offline" : "vault.entry.snapshot")
+        }
+        if model.canTrash(row) {
+          Button("Move to Raiun Trash", systemImage: "trash", role: .destructive) {
+            model.startLocationChange(
+              .trash, row: row.id, presentation: presentation.id,
+              ownerScene: sceneID, in: store)
+          }
+          .accessibilityIdentifier("vault.entry.trash")
         }
       }
     }

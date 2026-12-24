@@ -23,8 +23,25 @@ enum TrashMultistatus {
         }
       }
     }
-    // Reuse the existing entity/DTD, node/depth/text and cancellation protections.
-    let document = try SearchXML.document(data)
+    // Reva’s trash serializer emits the literal namespace as an undeclared
+    // prefix for a missing property. Bind it only on that exact envelope.
+    // The property must still be empty and have a 404 status.
+    let header = """
+      <?xml version="1.0" encoding="utf-8"?><d:multistatus xmlns:d="DAV:" \
+      xmlns:s="http://sabredav.org/ns" xmlns:oc="http://owncloud.org/ns">
+      """
+    let revaMissingMarker =
+      text.hasPrefix(header)
+      && text.contains("<ocrclone:integrity-id></ocrclone:integrity-id>")
+      && !text.contains("xmlns:ocrclone")
+    let document: SearchXMLNode
+    if revaMissingMarker {
+      let root = header.dropLast() + " xmlns:ocrclone=\"ocrclone\">"
+      let bound = Data((root + text.dropFirst(header.count)).utf8)
+      document = try SearchXML.document(bound)
+    } else {
+      document = try SearchXML.document(data)
+    }
     try document.requireWhitespace()
     guard document.name == "multistatus", document.namespace == "DAV:",
       document.children.allSatisfy({ $0.name == "response" && $0.namespace == "DAV:" })
@@ -56,7 +73,7 @@ enum TrashMultistatus {
       guard paths.insert(TrashEndpoint.exactPath(url)).inserted else {
         throw CloudError.invalidResponse
       }
-      let properties = try TrashProperties(response)
+      let properties = try TrashProperties(response, revaMissingMarker: revaMissingMarker)
       if TrashEndpoint.exactPath(url) == TrashEndpoint.exactPath(endpoint.url) { continue }
       let type = try properties.required("resourcetype")
       try type.requireWhitespace()
@@ -69,30 +86,39 @@ enum TrashMultistatus {
       let id = url.lastPathComponent
       try safeComponent(id)
       guard identities.insert(Data(id.utf8)).inserted else { throw CloudError.invalidResponse }
-      let name =
-        try properties.text(
-          "trashbin-original-filename", namespace: ownCloud, preservingWhitespace: true) ?? id
+      let reportedName = try properties.text(
+        "trashbin-original-filename", namespace: ownCloud, preservingWhitespace: true)
+      let name = reportedName ?? id
       try safeComponent(name)
-      let path = try originalPath(
-        properties.text(
-          "trashbin-original-location", namespace: ownCloud, preservingWhitespace: true))
-      let mime = try properties.text("getcontenttype")
+      let reportedPath = try properties.text(
+        "trashbin-original-location", namespace: ownCloud, preservingWhitespace: true)
+      let path = try originalPath(reportedPath)
+      let mime = try properties.text("getcontenttype")?.split(separator: ";", maxSplits: 1)
+        .first?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       let marker = try properties.text("integrity-id", namespace: "ocrclone")
       let encrypted =
         name.lowercased().hasSuffix(".vault")
         || path?.split(separator: "/").contains(where: { $0.lowercased().hasSuffix(".vault") })
           == true
-        || mime?.caseInsensitiveCompare("application/vnd.opencloud.vault") == .orderedSame
+        || mime == "application/vnd.opencloud.vault"
         || marker?.isEmpty == false
       let folder = !type.children.isEmpty
       let size = try size(properties, folder: folder)
       let date = try properties.text("trashbin-delete-datetime", namespace: ownCloud)
+        .flatMap { deletedDate($0, rfc1123: rfc1123Dates) }
+      let directLength = nonnegativeSize(try properties.text("getcontentlength"))
+      let regularMIME =
+        mime.map {
+          !$0.hasPrefix("httpd/") && !$0.hasPrefix("inode/") && $0 != "application/x-symlink"
+        } ?? true
       entries.append(
         TrashEntry(
           accountID: endpoint.account.id, spaceID: endpoint.space.id, id: id, name: name,
-          originalPath: path, isFolder: folder,
-          deletedAt: date.flatMap { deletedDate($0, rfc1123: rfc1123Dates) }, size: size,
-          encryption: encrypted ? .encrypted : .unknown))
+          originalPath: path, isFolder: folder, deletedAt: date, size: size,
+          encryption: encrypted ? .encrypted : .unknown,
+          restoreFileEvidence: !folder && !encrypted && regularMIME && reportedName != nil
+            && reportedPath?.hasSuffix("/") == false && path != nil && directLength != nil
+            && date != nil))
       guard entries.count <= maximumEntries else { throw TrashInventoryError.listingTooLarge }
     }
     try Task.checkCancellation()
@@ -147,7 +173,7 @@ enum TrashMultistatus {
 private struct TrashProperties {
   private var values: [String: SearchXMLNode] = [:]
 
-  init(_ response: SearchXMLNode) throws {
+  init(_ response: SearchXMLNode, revaMissingMarker: Bool) throws {
     let statuses = response.direct("status")
     guard statuses.count <= 1 else { throw CloudError.invalidResponse }
     if let status = statuses.first {
@@ -164,6 +190,9 @@ private struct TrashProperties {
       try prop.requireWhitespace()
       guard !prop.children.isEmpty else { throw CloudError.invalidResponse }
       for node in prop.children {
+        if revaMissingMarker && node.namespace == "ocrclone" {
+          guard node.name == "integrity-id", code == 404 else { throw CloudError.invalidResponse }
+        }
         let key = node.namespace + "|" + node.name
         guard seen.insert(key).inserted else { throw CloudError.invalidResponse }
         if code == 404 {

@@ -12,6 +12,93 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
     id: "space", name: "Space", davRoot: URL(string: "https://cloud.example.test/dav/spaces/id")!,
     rootItemID: "root")
 
+  func testScheduledCheckRejectsLimitedAccessWithoutPromptsOrReads() async throws {
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: { .limited },
+        request: { XCTFail("Scheduled checks must not request permission") },
+        fetch: { _, _, _ in
+          XCTFail("Scheduled checks must not invoke a manual read")
+          return []
+        },
+        fetchScheduledPage: { _, _, _, _ in
+          XCTFail("Scheduled checks must not enumerate a partial library")
+          return []
+        }))
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let setup = PhotoBackupSetup(from: day, through: day, timeZoneIdentifier: "UTC")
+    do {
+      _ = try await reader.reviewScheduledPage(
+        setup, account: account, space: space, destination: space.davRoot, after: nil,
+        current: { true })
+      XCTFail("Scheduled check used limited permission")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+  }
+
+  func testScheduledCameraCheckUsesSavedBaselineWithoutPrompting() async throws {
+    let baseline = try PhotoBackupBaseline(identifiers: ["before"], mediaType: .photos)
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: { .full },
+        request: { XCTFail("Scheduled checks must not request permission") },
+        fetch: { _, _, _ in
+          XCTFail("New files only must use its saved baseline")
+          return []
+        },
+        fetchScheduledPage: { window, received, mediaType, cursor in
+          XCTAssertNil(window)
+          XCTAssertEqual(received, baseline)
+          XCTAssertEqual(mediaType, .photos)
+          XCTAssertNil(cursor)
+          return []
+        }))
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let setup = PhotoBackupSetup(
+      from: day, through: day, timeZoneIdentifier: "UTC", mediaType: .photos,
+      initialBackup: .newFilesOnly, baseline: baseline)
+    let result = try await reader.reviewScheduledPage(
+      setup, account: account, space: space, destination: space.davRoot, after: nil,
+      current: { true })
+    XCTAssertEqual(result.review.examinedAssets, 0)
+  }
+
+  func testScheduledPageUsesExactWindowAndRejectsPermissionLostDuringFetch() async throws {
+    let day = Date(timeIntervalSince1970: 1_767_225_600)
+    let savedCursor = try PhotoBackupPageCursor(identifier: "checkpoint")
+    let expectedEnd = day.addingTimeInterval(86_400)
+    var reads = 0
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: {
+          defer { reads += 1 }
+          return reads == 0 ? .full : .limited
+        },
+        request: { XCTFail("Scheduled checks must not request permission") },
+        fetch: { _, _, _ in
+          XCTFail("A scheduled page must not use the manual fetch")
+          return []
+        },
+        fetchScheduledPage: { window, baseline, kind, cursor in
+          XCTAssertEqual(window?.interval, DateInterval(start: day, end: expectedEnd))
+          XCTAssertNil(baseline)
+          XCTAssertEqual(kind, .videos)
+          XCTAssertEqual(cursor, savedCursor)
+          return []
+        }))
+    let setup = PhotoBackupSetup(
+      from: day, through: day, timeZoneIdentifier: "UTC", mediaType: .videos)
+    do {
+      _ = try await reader.reviewScheduledPage(
+        setup, account: account, space: space, destination: space.davRoot, after: savedCursor,
+        current: { true })
+      XCTFail("Scheduled Photos page used a revoked grant")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+  }
+
   func testDeniedReviewDoesNotPromptOrFetch() async throws {
     let reader = PhotoBackupMetadataReader(
       services: PhotoBackupMetadataServices(
@@ -139,6 +226,166 @@ final class PhotoBackupMetadataReaderTests: XCTestCase {
     XCTAssertEqual(result.candidates.map(\.assetIdentifier), ["selected-photo"])
     XCTAssertEqual(
       result.candidates.first?.destination, space.davRoot.appendingPathComponent("photo.jpg"))
+  }
+
+  func testBaselineCaptureUsesInjectedProviderAndRejectsChangedAccess() async throws {
+    var statusReads = 0
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: {
+          statusReads += 1
+          return statusReads == 1 ? .full : .limited
+        },
+        request: { XCTFail("Capture must not request Photos permission") },
+        fetch: { _, _, _ in
+          XCTFail("Capture must not use date fetch")
+          return []
+        },
+        captureBaseline: { mediaType in
+          XCTAssertEqual(mediaType, .photos)
+          return try PhotoBackupBaseline(identifiers: ["existing"], mediaType: mediaType)
+        }
+      )
+    )
+    do {
+      _ = try await reader.captureBaselineFromUserAction(mediaType: .photos) { true }
+      XCTFail("Capture returned a baseline after access changed")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+  }
+
+  func testBaselineCaptureAndNewReviewIncludeOlderImportsWithoutDateFetch() async throws {
+    let oldDate = Date(timeIntervalSince1970: 1)
+    let assets = ["existing", "old-import"].map {
+      PhotoBackupAsset(
+        identifier: $0, media: .photo, created: oldDate,
+        resources: [
+          PhotoBackupResource(kind: .photo, filename: "\($0).jpg", typeIdentifier: "public.jpeg")
+        ])
+    }
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: { .full },
+        request: { XCTFail("Review must not request Photos permission") },
+        fetch: { _, _, _ in
+          XCTFail("New imports must not use a date window")
+          return []
+        },
+        captureBaseline: { mediaType in
+          try PhotoBackupBaseline(identifiers: ["existing"], mediaType: mediaType)
+        },
+        fetchNew: { baseline, mediaType in
+          XCTAssertEqual(baseline.mediaType, mediaType)
+          XCTAssertEqual(baseline.count, 1)
+          return assets
+        }
+      )
+    )
+    let baseline = try await reader.captureBaselineFromUserAction(mediaType: .photos) { true }
+    let result = try await reader.reviewFromUserAction(
+      account: account, space: space, destination: space.davRoot, window: makeWindow(),
+      timeZone: .gmt, mediaType: .photos, dateOrganization: "NONE",
+      initialBackup: .newFilesOnly, baseline: baseline
+    ) { true }
+    XCTAssertEqual(result.initialBackup, .newFilesOnly)
+    XCTAssertEqual(result.candidates.map(\.assetIdentifier), ["old-import"])
+  }
+
+  func testNewModeRequiresFullAccessAndMatchingBaselineBeforeFetch() async throws {
+    let baseline = try PhotoBackupBaseline(identifiers: [], mediaType: .photos)
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: { .limited },
+        request: { XCTFail("Review must not request Photos permission") },
+        fetch: { _, _, _ in
+          XCTFail("Unexpected date fetch")
+          return []
+        },
+        captureBaseline: { _ in
+          XCTFail("Limited access must not capture a baseline")
+          throw PhotoBackupReviewError.permission
+        },
+        fetchNew: { _, _ in
+          XCTFail("Limited access must not enumerate")
+          return []
+        }
+      )
+    )
+    do {
+      _ = try await reader.captureBaselineFromUserAction(mediaType: .photos) { true }
+      XCTFail("Limited access captured a baseline")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+    do {
+      _ = try await reader.reviewFromUserAction(
+        account: account, space: space, destination: space.davRoot, window: makeWindow(),
+        timeZone: .gmt, mediaType: .photos, initialBackup: .newFilesOnly, baseline: baseline
+      ) { true }
+      XCTFail("Limited access enumerated new files")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+  }
+
+  func testOmittedNewHandlersFailClosed() async throws {
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: { .full }, request: {}, fetch: { _, _, _ in [] }))
+    do {
+      _ = try await reader.captureBaselineFromUserAction(mediaType: .photos) { true }
+      XCTFail("Missing provider must not capture from live Photos")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+    let baseline = try PhotoBackupBaseline(identifiers: [], mediaType: .photos)
+    do {
+      _ = try await reader.reviewFromUserAction(
+        account: account, space: space, destination: space.davRoot, window: makeWindow(),
+        timeZone: .gmt, mediaType: .photos, initialBackup: .newFilesOnly, baseline: baseline
+      ) { true }
+      XCTFail("Missing provider must not enumerate live Photos")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+  }
+
+  func testNewReviewRejectsChangedAccessAndMismatchedMedia() async throws {
+    let baseline = try PhotoBackupBaseline(identifiers: [], mediaType: .photos)
+    var statusReads = 0
+    let reader = PhotoBackupMetadataReader(
+      services: PhotoBackupMetadataServices(
+        status: {
+          statusReads += 1
+          return statusReads <= 2 ? .full : .limited
+        },
+        request: { XCTFail("Review must not request Photos permission") },
+        fetch: { _, _, _ in
+          XCTFail("Unexpected date fetch")
+          return []
+        },
+        fetchNew: { _, _ in [] }
+      )
+    )
+    do {
+      _ = try await reader.reviewFromUserAction(
+        account: account, space: space, destination: space.davRoot, window: makeWindow(),
+        timeZone: .gmt, mediaType: .videos, initialBackup: .newFilesOnly, baseline: baseline
+      ) { true }
+      XCTFail("Mismatched baseline was accepted")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupReviewError, .permission)
+    }
+    do {
+      _ = try await reader.reviewFromUserAction(
+        account: account, space: space, destination: space.davRoot, window: makeWindow(),
+        timeZone: .gmt, mediaType: .photos, initialBackup: .newFilesOnly, baseline: baseline
+      ) { true }
+      XCTFail("Review returned results after Photos access changed")
+    } catch {
+      XCTAssertEqual(error as? PhotoBackupMetadataReader.Failure, .unavailable)
+    }
   }
 
   func testInclusiveCalendarDaysAcrossDaylightSavingAndWindowLimit() throws {

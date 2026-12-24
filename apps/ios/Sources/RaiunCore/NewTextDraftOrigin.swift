@@ -1,7 +1,7 @@
 import Foundation
 
 /// Records the verified destination at creation. It grants no server access.
-public struct NewTextDraftOrigin: Codable, Sendable {
+public struct NewTextDraftOrigin: Codable, Hashable, Sendable {
   public let accountID: String
   public let server: URL
   public let spaceID: String
@@ -34,6 +34,17 @@ public struct NewTextDraftOrigin: Codable, Sendable {
     spaceName = space.name
     self.folderName = folderName
     try validate(for: account)
+  }
+
+  /// Display labels can change. Opaque location identifiers must match byte for byte.
+  public func matchesLocation(_ other: Self) -> Bool {
+    accountID.utf8.elementsEqual(other.accountID.utf8)
+      && server.absoluteString.utf8.elementsEqual(other.server.absoluteString.utf8)
+      && spaceID.utf8.elementsEqual(other.spaceID.utf8)
+      && rootID.utf8.elementsEqual(other.rootID.utf8)
+      && rootURL.absoluteString.utf8.elementsEqual(other.rootURL.absoluteString.utf8)
+      && folderID.utf8.elementsEqual(other.folderID.utf8)
+      && folderURL.absoluteString.utf8.elementsEqual(other.folderURL.absoluteString.utf8)
   }
 
   func validate(for account: CloudAccount) throws {

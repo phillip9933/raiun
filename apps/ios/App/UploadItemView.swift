@@ -367,6 +367,7 @@ struct UploadItemView: View {
         : problem.localizedDescription
     case let problem as UploadAdmissionError: selection.message = problem.localizedDescription
     case is CancellationError:
+      conflict = nil
       selection.message = String(localized: "The destination check was cancelled.")
     default:
       selection.message = String(

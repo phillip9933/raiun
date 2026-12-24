@@ -1,6 +1,7 @@
 import AVFoundation
 import Observation
 import Photos
+import RaiunCore
 import SwiftUI
 import UIKit
 
@@ -131,6 +132,14 @@ struct SettingsView: View {
           .raiunSettingsRowSurface()
         }
         if !store.isUITest {
+          Button(action: openOfflineSnapshot) {
+            entry(
+              "Offline vault snapshot", detail: "Open a saved copy with the vault password",
+              icon: "lock.doc")
+          }
+          .disabled(!canOpenEncryptedSpaces)
+          .accessibilityIdentifier("settings.offline-vault-snapshot")
+          .raiunSettingsRowSurface()
           settingsLink(
             "Encrypted preferences", detail: "Manage saved vault biometric unlocks",
             icon: "touchid", identifier: "settings.encrypted-preferences"
@@ -179,6 +188,13 @@ struct SettingsView: View {
       ) {
         TemporaryFilesSettingsView(previews: store.onlinePreview)
       }
+      settingsLink(
+        "Photo gallery", detail: "Choose Spaces and media",
+        icon: "photo.on.rectangle", identifier: "settings.photo-gallery-link"
+      ) {
+        GallerySettingsView(preferences: store.galleryPreferences)
+      }
+      .disabled(store.searchContext() == nil)
     } header: {
       sectionHeading("Data")
     }
@@ -342,6 +358,17 @@ struct SettingsView: View {
       #endif
       guard let presentation = store.encryptedSpaceBrowser.start(in: store, ownerScene: sceneID)
       else { return }
+      showVault(presentation)
+    }
+
+    private func openOfflineSnapshot() {
+      guard canOpenEncryptedSpaces, let sceneID,
+        let presentation = store.encryptedSpaceBrowser.startOffline(in: store, ownerScene: sceneID)
+      else { return }
+      showVault(presentation)
+    }
+
+    private func showVault(_ presentation: EncryptedSpaceBrowser.Presentation) {
       if let settingsVaultRoute {
         settingsVaultRoute.wrappedValue = presentation
       } else {
@@ -390,6 +417,134 @@ struct SettingsView: View {
     }
   }
 
+}
+
+struct GallerySettingsView: View {
+  @EnvironmentObject private var store: AppStore
+  @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.raiunSceneID) private var sceneID
+  @ObservedObject var preferences: GalleryPreferences
+  @State private var session: AccountSearchContext?
+
+  var body: some View {
+    Form {
+      if let session, isCurrent(session), !preferences.unavailable {
+        galleryOptions(for: session)
+        if preferences.failed {
+          Text("Gallery preferences couldn’t be saved.").foregroundStyle(.secondary)
+        }
+      } else {
+        Text("Photo gallery settings are unavailable.")
+      }
+    }
+    .navigationTitle("Photo gallery")
+    .accessibilityIdentifier("settings.photo-gallery")
+    .onAppear {
+      if session == nil { session = store.searchContext() }
+    }
+  }
+
+  @ViewBuilder private func galleryOptions(for session: AccountSearchContext) -> some View {
+    Section {
+      Picker("Gallery source", selection: preference(\.mode, session: session)) {
+        Text("All Spaces").tag(GalleryMode.all)
+        Text("Current folder").tag(GalleryMode.current)
+        Text("Selected Spaces").tag(GalleryMode.selected)
+      }
+      .pickerStyle(.inline)
+      .accessibilityIdentifier("settings.photo-gallery.source")
+    } footer: {
+      Text(sourceDescription)
+    }
+    if preferences.mode == .selected {
+      selectedSpaces(for: session)
+    }
+    Section {
+      Toggle("Include videos", isOn: preference(\.includeVideos, session: session))
+        .accessibilityIdentifier("settings.photo-gallery.include-videos")
+    } footer: {
+      Text("The gallery uses Raiun files only. It never scans your photo library.")
+    }
+  }
+
+  private var sourceDescription: LocalizedStringKey {
+    switch preferences.mode {
+    case .all:
+      "Show media from ordinary Personal and project folders browsed during this sign-in."
+    case .current:
+      "Show media from the folder where you open the gallery and its cached subfolders."
+    case .selected:
+      "Show media from ordinary folders browsed during this sign-in in the Spaces you select."
+    }
+  }
+
+  private var ordinarySpaces: [CloudSpace] {
+    let spaces = store.spaces
+    let byID = Dictionary(grouping: spaces, by: \.gallerySettingsID)
+    return spaces.filter { space in
+      !space.id.isEmpty && ((space.isPersonal == true) != (space.isProject == true))
+        && byID[space.gallerySettingsID]?.count == 1
+    }
+  }
+
+  private func selectedSpaces(for session: AccountSearchContext) -> some View {
+    let spaces = ordinarySpaces
+    let hasSelection = spaces.contains { preferences.selectedIDs.contains($0.gallerySettingsID) }
+    return Section {
+      if spaces.isEmpty {
+        Text("No Spaces are available.")
+      }
+      ForEach(spaces, id: \.gallerySettingsID) { space in
+        Toggle(isOn: selection(for: space.gallerySettingsID, session: session)) {
+          if space.isPersonal == true && space.isProject != true {
+            Text("Personal")
+          } else {
+            Text(verbatim: space.name)
+          }
+        }
+      }
+    } header: {
+      Text("Selected Spaces")
+    } footer: {
+      if !hasSelection { Text("Select at least one Space to show media.") }
+    }
+  }
+
+  private func isCurrent(_ session: AccountSearchContext) -> Bool {
+    store.galleryPreferences === preferences && scenePhase == .active
+      && sceneID.map { store.appLock.sceneIsActive($0) } == true
+      && store.searchContextIsCurrent(session) && store.searchContext() != nil
+  }
+
+  private func preference<Value>(
+    _ keyPath: ReferenceWritableKeyPath<GalleryPreferences, Value>, session: AccountSearchContext
+  ) -> Binding<Value> {
+    Binding(
+      get: { preferences[keyPath: keyPath] },
+      set: { value in
+        guard isCurrent(session) else { return }
+        preferences[keyPath: keyPath] = value
+      })
+  }
+
+  private func selection(for id: Data, session: AccountSearchContext) -> Binding<Bool> {
+    Binding(
+      get: { preferences.selectedIDs.contains(id) },
+      set: { selected in
+        guard isCurrent(session), preferences.mode == .selected,
+          ordinarySpaces.contains(where: { $0.gallerySettingsID == id })
+        else { return }
+        if selected {
+          preferences.selectedIDs.insert(id)
+        } else {
+          preferences.selectedIDs.remove(id)
+        }
+      })
+  }
+}
+
+extension CloudSpace {
+  fileprivate var gallerySettingsID: Data { Data(id.utf8) }
 }
 
 /// A temporary interruption hides the controls but must not turn a root

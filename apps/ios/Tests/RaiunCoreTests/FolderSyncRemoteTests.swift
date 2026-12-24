@@ -6,6 +6,65 @@ import XCTest
 final class FolderSyncRemoteTests: XCTestCase {
   private let fixture = FolderSyncFixture()
 
+  private let handoffName = "Raiun-0dc2756b-ec5a-4208-9c62-a86a1df92ca1.raiundraft"
+
+  private var handoffStart: [HTTPResponse] {
+    let path = fixture.root.appendingPathComponent(handoffName).path
+    return Array(fixture.verification.prefix(2)) + [
+      fixture.xml([fixture.file(handoffName, href: path)])
+    ]
+  }
+
+  private func checkHandoff(_ transport: FolderSyncTransport) async throws {
+    let account = CloudAccount(id: "account", server: fixture.server, displayName: "Example")
+    try await OpenCloudClient(account: account, transport: transport).verifyDraftHandoffCopy(
+      named: handoffName, expected: fixture.bytes, in: fixture.space,
+      credential: fixture.credential,
+      requireCurrent: { try await transport.requireCurrent() })
+  }
+
+  func testHandoffReadsExactPersonalVersionWithBoundedConditionalGET() async throws {
+    let transport = FolderSyncTransport(handoffStart + [fixture.content()])
+    try await checkHandoff(transport)
+    let requests = await transport.requests
+    XCTAssertEqual(requests.map { $0.httpMethod }, ["GET", "PROPFIND", "PROPFIND", "GET"])
+    XCTAssertEqual(requests.last?.url, fixture.root.appendingPathComponent(handoffName))
+    XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "If-Match"), fixture.etag)
+    let limits = await transport.limits
+    XCTAssertEqual(limits.last, fixture.bytes.count)
+  }
+
+  func testHandoffRejectsDifferentBytesVersionsAndPartialOrRedirectedCopies() async throws {
+    for reply in [
+      fixture.content(bytes: fixture.editedBytes), fixture.content(etag: fixture.editedETag),
+      fixture.content(contentRange: "bytes 0-3/4"), fixture.content(url: fixture.fileURL),
+      fixture.content(bytes: Data()), fixture.content(encoding: "gzip"),
+    ] {
+      let transport = FolderSyncTransport(handoffStart + [reply])
+      do {
+        try await checkHandoff(transport)
+        XCTFail("Unverified handoff accepted")
+      } catch {}
+      let count = await transport.requests.count
+      XCTAssertEqual(count, 4)
+    }
+  }
+
+  func testHandoffStopsBeforeReadingAfterRevocationOrChangedPersonalDrive() async throws {
+    for transport in [
+      FolderSyncTransport(handoffStart, stopAfterCount: 3),
+      FolderSyncTransport([fixture.graph(type: "project")]),
+      FolderSyncTransport(Array(handoffStart.prefix(2)) + [fixture.xml([fixture.file("other")])]),
+    ] {
+      do {
+        try await checkHandoff(transport)
+        XCTFail("Stale source accepted")
+      } catch {}
+      let count = await transport.requests.count
+      XCTAssertLessThanOrEqual(count, 3)
+    }
+  }
+
   func testCloudDuplicateTreeGroupsAcrossFoldersAndSkipsHiddenAndVaults() async throws {
     let shared = String(repeating: "ab", count: 32)
     let root = fixture.listing([

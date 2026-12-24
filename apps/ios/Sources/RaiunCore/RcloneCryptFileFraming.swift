@@ -14,6 +14,13 @@ public enum RcloneCryptFileFraming {
   public static let payloadBlockSize = 65_536
   public static let tagSize = 16
   public static let ciphertextBlockSize = payloadBlockSize + tagSize
+
+  /// Largest payload whose framed length fits in a signed file offset.
+  public static let maximumFilePlaintextSize: Int64 = {
+    let body = Int64.max - Int64(headerSize)
+    let block = Int64(ciphertextBlockSize)
+    return body / block * Int64(payloadBlockSize) + max(0, body % block - Int64(tagSize))
+  }()
   private static let magic: [UInt8] = [0x52, 0x43, 0x4c, 0x4f, 0x4e, 0x45, 0, 0]
 
   /// An admitted header shape, not a verified key or password proof.
@@ -27,10 +34,14 @@ public enum RcloneCryptFileFraming {
   /// All 24-byte nonce values are structurally possible; no randomness is proved here.
   public static func parseHeader(_ bytes: Data) throws -> Header {
     guard bytes.count == headerSize else { throw RcloneCryptFramingError.invalidHeaderLength }
-    guard bytes.prefix(magic.count).elementsEqual(magic) else {
+    guard isHeaderPrefix(bytes) else {
       throw RcloneCryptFramingError.badMagic
     }
     return Header(nonce: Data(bytes.dropFirst(magic.count)))
+  }
+
+  static func isHeaderPrefix(_ bytes: Data) -> Bool {
+    bytes.count <= headerSize && bytes.prefix(magic.count).elementsEqual(magic.prefix(bytes.count))
   }
 
   /// Canonical encoded length. An empty file has only its 32-byte header, with no tag.

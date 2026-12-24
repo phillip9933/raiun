@@ -185,7 +185,7 @@ struct UploadRequest {
   let length: Int64
   let createOnly: Bool
 
-  init(_ request: URLRequest) throws {
+  init(_ request: URLRequest, encryptedCreate: EncryptedVaultCreateTarget? = nil) throws {
     guard let destination = request.url, request.httpMethod == "PUT",
       request.httpBody == nil, request.httpBodyStream == nil,
       let rawLength = request.value(forHTTPHeaderField: "Content-Length"),
@@ -202,7 +202,11 @@ struct UploadRequest {
       ].allSatisfy({ request.value(forHTTPHeaderField: $0) == nil })
     else { throw FileUploadError.invalidRequest }
     let policy = try EndpointPolicy(server: destination)
-    try policy.refuseVault(destination)
+    if let encryptedCreate {
+      try encryptedCreate.validate(request)
+    } else {
+      try policy.refuseVault(destination)
+    }
     let match = request.value(forHTTPHeaderField: "If-Match")
     let absent = request.value(forHTTPHeaderField: "If-None-Match")
     if absent == "*", match == nil {
@@ -304,19 +308,29 @@ struct SingleUseUploadBody {
 /// The delegate counts and discards response chunks; it never buffers an entire response body.
 public struct URLSessionFileUploadTransport: FileUploadTransport {
   private let syncAdmission: (@Sendable () async throws -> Void)?
+  private let routedConfiguration: URLSessionConfiguration?
   #if DEBUG
     private let testProtocolClasses: [AnyClass]
   #endif
 
   public init() {
     syncAdmission = nil
+    routedConfiguration = nil
     #if DEBUG
       testProtocolClasses = []
     #endif
   }
 
   init(syncAdmission: @escaping @Sendable () async throws -> Void) {
-    self.syncAdmission = syncAdmission
+    self.init(singleUseAdmission: syncAdmission)
+  }
+
+  init(
+    singleUseAdmission: @escaping @Sendable () async throws -> Void,
+    routedConfiguration: URLSessionConfiguration? = nil
+  ) {
+    syncAdmission = singleUseAdmission
+    self.routedConfiguration = routedConfiguration
     #if DEBUG
       testProtocolClasses = []
     #endif
@@ -326,6 +340,7 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     // DEV-LIMIT(IOS-006): Native adapter fixtures; absent from Release.
     init(testProtocolClass: AnyClass) {
       syncAdmission = nil
+      routedConfiguration = nil
       testProtocolClasses = [testProtocolClass]
     }
   #endif
@@ -350,9 +365,29 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
     start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void
   ) async throws -> FileUploadResponse {
-    let validated = try UploadRequest(request)
+    try await upload(
+      request, from: source, maximumResponseBytes: maximumResponseBytes, start: start,
+      progress: progress, encryptedCreate: nil)
+  }
+
+  func uploadEncryptedVaultCreate(
+    _ request: URLRequest, from source: URL, target: EncryptedVaultCreateTarget,
+    maximumResponseBytes: Int
+  ) async throws -> FileUploadResponse {
+    guard syncAdmission != nil else { throw FileUploadError.invalidRequest }
+    return try await upload(
+      request, from: source, maximumResponseBytes: maximumResponseBytes, start: nil,
+      progress: { _ in }, encryptedCreate: target)
+  }
+
+  private func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void,
+    encryptedCreate: EncryptedVaultCreateTarget?
+  ) async throws -> FileUploadResponse {
+    let validated = try UploadRequest(request, encryptedCreate: encryptedCreate)
     let original = try UploadSource(source, expectedLength: validated.length)
-    guard maximumResponseBytes > 0, syncAdmission == nil || start == nil else {
+    guard maximumResponseBytes > 0 else {
       throw FileUploadError.invalidRequest
     }
     let (updates, pending) = AsyncStream<FileUploadProgress>.makeStream(
@@ -373,7 +408,7 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
       delegate = UploadDelegate(
         maximumResponseBytes: maximumResponseBytes, total: validated.length, progress: report)
     }
-    let configuration = URLSessionConfiguration.ephemeral
+    let configuration = routedConfiguration ?? URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
     configuration.urlCredentialStorage = nil
@@ -396,12 +431,12 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
     }
     let response = try await withTaskCancellationHandler {
       try Task.checkCancellation()
+      try await syncAdmission?()
       if let start {
         return try await Self.submit(
           session: session, request: request, source: original.url, delegate: delegate,
-          start: start)
+          useStream: syncAdmission != nil, start: start)
       }
-      try await syncAdmission?()
       try Task.checkCancellation()
       return try await withCheckedThrowingContinuation { continuation in
         let task =
@@ -426,14 +461,17 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
   @MainActor
   private static func submit(
     session: URLSession, request: URLRequest, source: URL, delegate: UploadDelegate,
-    start: FileUploadStart
+    useStream: Bool, start: FileUploadStart
   ) async throws -> FileUploadResponse {
     try await withCheckedThrowingContinuation { continuation in
       do {
         try Task.checkCancellation()
         try start()
-        delegate.start(
-          session.uploadTask(with: request, fromFile: source), continuation: continuation)
+        let task =
+          useStream
+          ? session.uploadTask(withStreamedRequest: request)
+          : session.uploadTask(with: request, fromFile: source)
+        delegate.start(task, continuation: continuation)
       } catch {
         continuation.resume(throwing: error)
       }

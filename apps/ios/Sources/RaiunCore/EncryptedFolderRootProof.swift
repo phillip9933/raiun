@@ -22,6 +22,18 @@ public struct EncryptedFolderLocator: Sendable {
     self.target = target
     self.targetID = targetID
   }
+
+  public func hasSameLocation(as current: Self) -> Bool {
+    accountID.utf8.elementsEqual(current.accountID.utf8)
+      && server.absoluteString.utf8.elementsEqual(current.server.absoluteString.utf8)
+      && space.id.utf8.elementsEqual(current.space.id.utf8)
+      && space.rootItemID.utf8.elementsEqual(current.space.rootItemID.utf8)
+      && space.davRoot.absoluteString.utf8.elementsEqual(current.space.davRoot.absoluteString.utf8)
+      && parent.absoluteString.utf8.elementsEqual(current.parent.absoluteString.utf8)
+      && parentID.utf8.elementsEqual(current.parentID.utf8)
+      && target.absoluteString.utf8.elementsEqual(current.target.absoluteString.utf8)
+      && targetID.utf8.elementsEqual(current.targetID.utf8)
+  }
 }
 
 /// Wire-validated evidence. The current vault owner must authenticate the opaque proof.

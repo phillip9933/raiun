@@ -26,6 +26,44 @@ extension AppStore {
     }
   }
 
+  func saveVersionAsLocalDraft(
+    _ selection: FileVersionPreviewSelection, scene: AppLockSceneState.ID?,
+    current: @escaping @MainActor @Sendable () -> Bool
+  ) async throws {
+    try requireVersionPreview(selection, current: current)
+    let historical = selection.target.item
+    guard let kind = FileVersionDraftRecovery.kind(for: historical),
+      let destination = folderDestination(),
+      FileVersionsContext.sameSpace(destination.space, selection.context.space),
+      FileVersionsContext.sameURL(destination.folder, selection.context.folder)
+    else { throw OnlinePreviewError.unavailable }
+    let session = try await prepareNewTextDraft(in: destination, ownerScene: scene, kind: kind)
+    let allowed: @MainActor @Sendable () -> Bool = {
+      current() && self.isLocalTextDraftSessionCurrent(session)
+    }
+    try requireVersionPreview(selection, current: allowed)
+    let account = selection.context.session.account
+    let cloud = CloudAccount(
+      id: account.id, server: account.server, displayName: account.displayName)
+    let credential = try await credential(account)
+    let content = FileVersionContentClient(account: cloud)
+    let captured = selection.listing
+    let version = selection.version
+    let request = try await checkedVersionPreviewRequest(
+      selection, credential: credential, current: allowed,
+      prepare: { try await content.prepare(version, from: captured, credential: $0) })
+    let document = try await network {
+      guard await allowed() else { throw CancellationError() }
+      return try await TextEditorReader(account: cloud).readPreparedVersion(
+        request, for: historical)
+    }
+    try requireVersionPreview(selection, current: allowed)
+    let basename = try FileVersionDraftRecovery.basename(
+      original: historical.name, kind: kind,
+      label: String(localized: "Recovered version"))
+    try saveRecoveredLocalDraft(document, basename: basename, in: session)
+  }
+
   private func versionPreviewServices(
     _ selection: FileVersionPreviewSelection, current: @escaping @MainActor () -> Bool
   ) throws -> OnlinePreviewServices {

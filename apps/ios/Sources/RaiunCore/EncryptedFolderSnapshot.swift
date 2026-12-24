@@ -8,14 +8,19 @@ public struct EncryptedFolderSnapshot: Sendable {
     case changed, empty, unsupported, tooLarge, invalid
   }
 
-  // DEV-LIMIT(IOS-020): hold one bounded set of verified ciphertext in memory.
+  // DEV-LIMIT(IOS-020): bound one foreground capture and each in-memory media read.
   static let maximumFiles = 128
   static let maximumDirectories = 64
-  static let maximumBytes = 8 * 1_024 * 1_024
+  static let maximumBytes = 512 * 1_024 * 1_024
+  public static let maximumMediaCiphertextBytes = Int(EncryptedFile.maximumCiphertextBytes)
+  private static let maximumLegacyBytes = 8 * 1_024 * 1_024
   // The listing client admits at most 16 KiB per resource path.
   private static let maximumPathBytes = 16 * 1_024
   public static let maximumStoredBytes =
-    maximumBytes + maximumFiles * maximumPathBytes + 128 * 1_024
+    maximumLegacyBytes + maximumFiles * maximumPathBytes + 128 * 1_024
+  private static let maximumManifestBytes = maximumStoredBytes - maximumLegacyBytes
+
+  public typealias ReadMember = @Sendable (UUID, String, Int) throws -> Data
 
   public struct Scope: Sendable, Equatable {
     fileprivate let binding: Data
@@ -129,56 +134,131 @@ public struct EncryptedFolderSnapshot: Sendable {
     public let encodedPath: [String]
     fileprivate let generation: UUID
     fileprivate let revision: String
+    public let supportsDraft: Bool
   }
 
   private struct StoredFile: Codable, Sendable {
+    struct Member: Codable, Sendable {
+      let ciphertextBytes: Int
+      let digest: Data
+    }
+
     let path: String
-    let bytes: Data
+    // Version 1 snapshots kept their ciphertext inline.
+    let bytes: Data?
+    let member: Member?
+    // Older manifests have no draft binding and remain previewable.
+    let draftAddress: Data?
+    let draftVersion: Data?
 
     var components: [String] {
       path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
     }
 
-    var isValid: Bool {
-      guard (1...maximumPathBytes).contains(path.utf8.count),
-        (1...EncryptedOfflineFileEnvelope.maximumCiphertextBytes).contains(bytes.count)
+    func validDraftBinding(revision: String) -> Bool {
+      if draftAddress == nil && draftVersion == nil { return true }
+      guard ciphertextBytes <= EncryptedOfflineFileEnvelope.maximumCiphertextBytes,
+        let draftAddress, draftAddress.count == 32,
+        let draftVersion, draftVersion.count == 32
       else { return false }
+      return draftVersion.map { String(format: "%02x", $0) }.joined() == revision
+    }
+
+    var ciphertextBytes: Int { member?.ciphertextBytes ?? bytes?.count ?? 0 }
+
+    func isValid(external: Bool) -> Bool {
+      guard (1...maximumPathBytes).contains(path.utf8.count),
+        (1...(external ? maximumMediaCiphertextBytes : maximumLegacyBytes)).contains(
+          ciphertextBytes)
+      else { return false }
+      if external {
+        guard bytes == nil, member?.digest.count == 32 else { return false }
+      } else {
+        guard member == nil, bytes != nil else { return false }
+      }
       let parts = components
       return (1...32).contains(parts.count)
         && parts.allSatisfy(EncryptedSpaceDirectoryClient.isEncodedName)
     }
+
+    func content(bytes: Data) throws -> EncryptedFileCiphertext {
+      let length = try RcloneCryptFileFraming.plaintextSize(forCiphertextSize: Int64(bytes.count))
+      guard length > 0 else { throw Failure.invalid }
+      _ = try RcloneCryptFileFraming.parseHeader(
+        Data(bytes.prefix(RcloneCryptFileFraming.headerSize)))
+      return EncryptedFileCiphertext(bytes: bytes, expectedPlaintextBytes: Int(length))
+    }
   }
 
   private struct Manifest: Codable, Sendable {
+    let version: Int?
     let generation: UUID
     let files: [String: StoredFile]
   }
 
   private let manifest: Manifest
+  private let readMember: ReadMember?
   public let scope: Scope
   public var generation: UUID { manifest.generation }
   public var count: Int { manifest.files.count }
 
   public var entries: [Entry] {
     manifest.files.map {
-      Entry(encodedPath: $0.value.components, generation: generation, revision: $0.key)
+      Entry(
+        encodedPath: $0.value.components, generation: generation, revision: $0.key,
+        supportsDraft: $0.value.draftAddress != nil)
     }
+  }
+
+  public func draftTarget(for entry: Entry) throws -> EncryptedDraftTarget {
+    guard entry.generation == generation, let stored = manifest.files[entry.revision],
+      stored.components == entry.encodedPath,
+      let address = stored.draftAddress, let version = stored.draftVersion
+    else { throw Failure.changed }
+    return try EncryptedDraftTarget(snapshotAddress: address, version: version)
   }
 
   public func content(for entry: Entry) throws -> EncryptedFileCiphertext {
     guard generation == entry.generation, let stored = manifest.files[entry.revision],
       stored.components == entry.encodedPath
     else { throw Failure.changed }
-    let length = try RcloneCryptFileFraming.plaintextSize(
-      forCiphertextSize: Int64(stored.bytes.count))
-    return try EncryptedVaultDraftEnvelope.ciphertext(
-      stored.bytes, expectedPlaintextBytes: Int(length))
+    return try stored.content(bytes: verifiedBytes(stored, revision: entry.revision))
   }
 
   public func content(for identity: EncryptedOfflineFileIdentity) throws -> EncryptedFileCiphertext?
   {
-    guard let bytes = manifest.files[identity.snapshotRevision]?.bytes else { return nil }
-    return try identity.snapshotContent(bytes)
+    let revision = identity.snapshotRevision
+    guard let stored = manifest.files[revision] else { return nil }
+    return try identity.snapshotContent(verifiedBytes(stored, revision: revision))
+  }
+
+  private func verifiedBytes(_ stored: StoredFile, revision: String) throws -> Data {
+    if let bytes = stored.bytes { return bytes }
+    guard let member = stored.member, let readMember else { throw Failure.invalid }
+    let bytes = try readMember(generation, revision, member.ciphertextBytes)
+    guard bytes.count == member.ciphertextBytes, Data(SHA256.hash(data: bytes)) == member.digest
+    else { throw Failure.changed }
+    return bytes
+  }
+
+  public func contains(
+    _ file: EncryptedFile, in directory: EncryptedDirectory,
+    account: CloudAccount, sessionEpoch: UUID
+  ) throws -> Bool {
+    guard scope.belongs(to: account.id) else { throw Failure.changed }
+    let identity = try Self.snapshotIdentity(
+      file, in: directory, account: account, sessionEpoch: sessionEpoch)
+    return manifest.files[identity.snapshotRevision] != nil
+  }
+
+  public func content(
+    _ file: EncryptedFile, in directory: EncryptedDirectory,
+    account: CloudAccount, sessionEpoch: UUID
+  ) throws -> EncryptedFileCiphertext? {
+    guard scope.belongs(to: account.id) else { throw Failure.changed }
+    let identity = try Self.snapshotIdentity(
+      file, in: directory, account: account, sessionEpoch: sessionEpoch)
+    return try content(for: identity)
   }
 
   public func seal(using key: SymmetricKey) throws -> Data {
@@ -187,29 +267,48 @@ public struct EncryptedFolderSnapshot: Sendable {
     encoder.outputFormat = .binary
     let payload = try encoder.encode(manifest)
     let box = try AES.GCM.seal(payload, using: key, authenticating: scope.binding)
-    guard let bytes = box.combined, bytes.count <= Self.maximumStoredBytes else {
+    let limit = manifest.version == nil ? Self.maximumStoredBytes : Self.maximumManifestBytes
+    guard let bytes = box.combined, bytes.count <= limit else {
       throw Failure.tooLarge
     }
     return bytes
   }
 
-  public static func open(_ bytes: Data, in scope: Scope, using key: SymmetricKey) throws -> Self {
+  public static func open(
+    _ bytes: Data, in scope: Scope, using key: SymmetricKey, readMember: ReadMember? = nil
+  ) throws -> Self {
     guard key.bitCount == 256, bytes.count <= maximumStoredBytes else { throw Failure.invalid }
     let box = try AES.GCM.SealedBox(combined: bytes)
     let payload = try AES.GCM.open(box, using: key, authenticating: scope.binding)
     let manifest = try PropertyListDecoder().decode(Manifest.self, from: payload)
+    let external = manifest.version == 2
+    let maximum = external ? maximumBytes : maximumLegacyBytes
+    guard
+      manifest.version == nil
+        || (external && bytes.count <= maximumManifestBytes && readMember != nil)
+    else {
+      throw Failure.invalid
+    }
     guard (1...maximumFiles).contains(manifest.files.count),
-      manifest.files.allSatisfy({ $0.key.utf8.count == 64 && $0.value.isValid }),
+      manifest.files.allSatisfy({
+        $0.key.utf8.count == 64 && $0.key.utf8.allSatisfy(Self.isLowerHex)
+          && $0.value.isValid(external: external) && $0.value.validDraftBinding(revision: $0.key)
+      }),
       Set(manifest.files.values.map { $0.path.lowercased() }).count == manifest.files.count,
-      manifest.files.values.reduce(0, { $0 + $1.bytes.count }) <= maximumBytes
+      manifest.files.values.reduce(0, { $0 + $1.ciphertextBytes }) <= maximum
     else { throw Failure.invalid }
-    return Self(manifest: manifest, scope: scope)
+    return Self(manifest: manifest, readMember: readMember, scope: scope)
+  }
+
+  private static func isLowerHex(_ byte: UInt8) -> Bool {
+    (48...57).contains(byte) || (97...102).contains(byte)
   }
 
   private struct Member {
     let directory: EncryptedDirectory
     let file: EncryptedFile
     let identity: EncryptedOfflineFileIdentity
+    let supportsDraft: Bool
   }
 
   private struct Inventory {
@@ -221,17 +320,30 @@ public struct EncryptedFolderSnapshot: Sendable {
     }
   }
 
+  private static func snapshotIdentity(
+    _ file: EncryptedFile, in directory: EncryptedDirectory, account: CloudAccount,
+    sessionEpoch: UUID
+  ) throws -> EncryptedOfflineFileIdentity {
+    guard file.ciphertextBytes <= maximumMediaCiphertextBytes else { throw Failure.tooLarge }
+    return try EncryptedOfflineFileIdentity(
+      file: file, in: directory, account: account, sessionEpoch: sessionEpoch,
+      maximumCiphertextBytes: maximumMediaCiphertextBytes)
+  }
+
   /// The caller reopens the complete route before each pass, verifies names
   /// and authenticates every file with the current unlocked codec.
   @MainActor
   public static func capture(
     root: EncryptedDirectory, proof: Data, account: CloudAccount, epoch: UUID,
+    only selectedFile: EncryptedFile? = nil, generation: UUID,
     requireAccess: @MainActor () throws -> Void,
     resolve: @MainActor () async throws -> EncryptedDirectory,
     list: @MainActor (EncryptedDirectory) async throws -> [EncryptedDirectoryEntry],
-    validateName: @MainActor (EncryptedDirectoryEntry) async throws -> Void,
+    decodeName: @MainActor (EncryptedDirectoryEntry) async throws -> String,
     readAuthenticated: @MainActor (EncryptedFile, EncryptedDirectory) async throws ->
       EncryptedFileCiphertext,
+    writeMember: @MainActor (String, Data) throws -> Void,
+    readMember: @escaping ReadMember,
     progress: @MainActor (Int, Int) -> Void
   ) async throws -> Self {
     func check() throws {
@@ -247,6 +359,9 @@ public struct EncryptedFolderSnapshot: Sendable {
       try check()
       guard start.scope.hasSameIdentity(as: root.scope), start.lineage.starts(with: root.lineage)
       else { throw Failure.changed }
+      let requested = try selectedFile.map {
+        try snapshotIdentity($0, in: start, account: account, sessionEpoch: epoch)
+      }
       var result = Inventory()
       var identifiers = Set(start.lineage)
       var queue = [start]
@@ -263,7 +378,11 @@ public struct EncryptedFolderSnapshot: Sendable {
         for entry in entries {
           try check()
           guard identifiers.insert(entry.id).inserted else { throw Failure.changed }
-          try await validateName(entry)
+          if let selectedFile {
+            guard entry.id == selectedFile.id else { continue }
+            guard entry.folder == nil else { throw Failure.changed }
+          }
+          let name = try await decodeName(entry)
           try check()
           if let child = entry.folder {
             guard queue.count < maximumDirectories else { throw Failure.tooLarge }
@@ -272,17 +391,32 @@ public struct EncryptedFolderSnapshot: Sendable {
             else { throw Failure.changed }
             queue.append(child)
           } else {
-            guard let file = entry.file, file.id == entry.id else { throw Failure.unsupported }
-            let identity = try EncryptedOfflineFileIdentity(
-              file: file, in: directory, account: account, sessionEpoch: epoch)
+            if EncryptedDirectoryEntry.supportsMediaPreview(named: name),
+              (entry.ciphertextBytes ?? 0) > maximumMediaCiphertextBytes
+            {
+              throw requested == nil ? Failure.tooLarge : Failure.changed
+            }
+            let media = entry.onlineMediaFile(named: name)
+            guard let file = media ?? entry.file,
+              file.id == entry.id
+            else {
+              throw requested == nil ? Failure.unsupported : Failure.changed
+            }
+            let identity = try snapshotIdentity(
+              file, in: directory, account: account, sessionEpoch: epoch)
+            if let requested, identity != requested { throw Failure.changed }
             bytes += file.ciphertextBytes
             guard result.files.count < maximumFiles, bytes <= maximumBytes else {
               throw Failure.tooLarge
             }
-            result.files.append(Member(directory: directory, file: file, identity: identity))
+            result.files.append(
+              Member(
+                directory: directory, file: file, identity: identity,
+                supportsDraft: media == nil))
           }
         }
       }
+      if requested != nil, result.files.count != 1 { throw Failure.changed }
       return result
     }
 
@@ -300,14 +434,27 @@ public struct EncryptedFolderSnapshot: Sendable {
       }
       let path = member.file.url.pathComponents.dropFirst(root.url.pathComponents.count)
         .joined(separator: "/")
-      let stored = StoredFile(path: path, bytes: content.bytes)
-      guard stored.isValid else { throw Failure.invalid }
-      files[member.identity.snapshotRevision] = stored
+      let target = member.supportsDraft ? member.identity.draftTarget : nil
+      let stored = StoredFile(
+        path: path, bytes: nil,
+        member: StoredFile.Member(
+          ciphertextBytes: content.bytes.count, digest: Data(SHA256.hash(data: content.bytes))),
+        draftAddress: target?.address, draftVersion: target?.version)
+      guard stored.isValid(external: true) else { throw Failure.invalid }
+      let revision = member.identity.snapshotRevision
+      guard files[revision] == nil else { throw Failure.changed }
+      try writeMember(revision, content.bytes)
+      files[revision] = stored
       progress(files.count, first.files.count)
     }
     let second = try await inventory()
     try check()
     guard first.matches(second), files.count == first.files.count else { throw Failure.changed }
-    return Self(manifest: Manifest(generation: UUID(), files: files), scope: scope)
+    guard Set(files.values.map { $0.path.lowercased() }).count == files.count else {
+      throw Failure.invalid
+    }
+    return Self(
+      manifest: Manifest(version: 2, generation: generation, files: files),
+      readMember: readMember, scope: scope)
   }
 }

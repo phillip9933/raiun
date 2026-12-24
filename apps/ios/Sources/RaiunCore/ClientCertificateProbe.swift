@@ -57,12 +57,8 @@ public struct ClientCertificateProbe: Sendable {
     try Task.checkCancellation()
     try await requireCurrent()
     try requireCurrentTicket(ticket)
-    guard !pkcs12.isEmpty, pkcs12.count <= Self.maximumPKCS12Bytes,
-      passphrase.utf8.count <= Self.maximumPassphraseBytes
-    else { throw CloudError.invalidCredential }
+    let credential = try Self.importCredential(pkcs12: pkcs12, passphrase: passphrase)
     guard scope.systemRouteIsDirect() else { throw CloudError.network }
-
-    let identity = try Self.importIdentity(pkcs12: pkcs12, passphrase: passphrase)
     try Task.checkCancellation()
     try await requireCurrent()
     try requireCurrentTicket(ticket)
@@ -80,8 +76,6 @@ public struct ClientCertificateProbe: Sendable {
     configuration.httpMaximumConnectionsPerHost = 1
     configuration.connectionProxyDictionary = [:]
 
-    let credential = URLCredential(
-      identity: identity, certificates: nil, persistence: .forSession)
     let delegate = ClientCertificateProbeDelegate(
       scope: scope, credential: credential, requireCurrent: requireCurrent, ticket: ticket)
     let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
@@ -157,7 +151,10 @@ public struct ClientCertificateProbe: Sendable {
     return .noClientCertificateChallenge(statusCode: http.statusCode)
   }
 
-  private static func importIdentity(pkcs12: Data, passphrase: String) throws -> SecIdentity {
+  static func importCredential(pkcs12: Data, passphrase: String) throws -> URLCredential {
+    guard !pkcs12.isEmpty, pkcs12.count <= Self.maximumPKCS12Bytes,
+      passphrase.utf8.count <= Self.maximumPassphraseBytes
+    else { throw CloudError.invalidCredential }
     guard #available(iOS 18.0, macOS 15.0, *) else {
       // Never retry a failed memory-only import with a persistent Keychain import.
       throw CloudError.invalidCredential
@@ -183,7 +180,7 @@ public struct ClientCertificateProbe: Sendable {
       guard identities.count == 1 else { throw CloudError.invalidCredential }
     }
     guard let identity = identities.first else { throw CloudError.invalidCredential }
-    return identity
+    return URLCredential(identity: identity, certificates: nil, persistence: .forSession)
   }
 }
 
@@ -227,11 +224,12 @@ struct ClientCertificateProbeScope: Sendable {
       }
   }
 
-  func systemRouteIsDirect() -> Bool {
+  func systemRouteIsDirect(to url: URL? = nil) -> Bool {
     guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() else {
       return false
     }
-    let proxies = CFNetworkCopyProxiesForURL(endpoint.server as CFURL, settings).takeRetainedValue()
+    let proxies = CFNetworkCopyProxiesForURL((url ?? endpoint.server) as CFURL, settings)
+      .takeRetainedValue()
     guard let entries = proxies as? [[String: Any]], entries.count == 1,
       let kind = entries[0][kCFProxyTypeKey as String] as? String
     else { return false }
@@ -239,7 +237,7 @@ struct ClientCertificateProbeScope: Sendable {
   }
 }
 
-private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @unchecked
+final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @unchecked
   Sendable
 {
   private enum Handshake: Equatable, Sendable {
@@ -260,6 +258,8 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
   private let credential: URLCredential
   private let requireCurrent: @MainActor @Sendable () throws -> Void
   private let ticket: ClientCertificateProbeTicket
+  private let requestMatcher: @Sendable (URLRequest?) -> Bool
+  private let routeURL: URL?
   private let handshake = Mutex(Handshake.awaitingTrust)
 
   var systemTrustAccepted: Bool {
@@ -282,12 +282,16 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
   init(
     scope: ClientCertificateProbeScope, credential: URLCredential,
     requireCurrent: @escaping @MainActor @Sendable () throws -> Void,
-    ticket: ClientCertificateProbeTicket
+    ticket: ClientCertificateProbeTicket,
+    routeURL: URL? = nil,
+    requestMatcher: (@Sendable (URLRequest?) -> Bool)? = nil
   ) {
     self.scope = scope
     self.credential = credential
     self.requireCurrent = requireCurrent
     self.ticket = ticket
+    self.routeURL = routeURL
+    self.requestMatcher = requestMatcher ?? { scope.admitsTaskRequest($0) }
   }
 
   func urlSession(
@@ -303,9 +307,7 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
     completionHandler: @escaping @Sendable (URLSession.AuthChallengeDisposition, URLCredential?) ->
       Void
   ) {
-    let scoped =
-      scope.admitsTaskRequest(task.originalRequest)
-      && scope.admitsTaskRequest(task.currentRequest)
+    let scoped = requestMatcher(task.originalRequest) && requestMatcher(task.currentRequest)
     respond(to: challenge, taskIsScoped: scoped, completionHandler: completionHandler)
   }
 
@@ -350,7 +352,7 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
         }
         return .performDefaultHandling
       case (.trustAccepted(let leaf), NSURLAuthenticationMethodClientCertificate):
-        guard scope.systemRouteIsDirect() else {
+        guard scope.systemRouteIsDirect(to: routeURL) else {
           state = .refused
           return .cancel
         }
@@ -379,6 +381,7 @@ private final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDele
             return true
           }
           guard offered else { throw CancellationError() }
+          guard scope.systemRouteIsDirect(to: routeURL) else { throw CloudError.network }
           completeChallenge(.useCredential, handler: completionHandler)
         } catch {
           completeChallenge(.cancelAuthenticationChallenge, handler: completionHandler)

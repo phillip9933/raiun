@@ -34,6 +34,7 @@ struct OfflineView: View {
   }
   private let itemActionsSize: CGFloat = 44
 
+  @State private var savedDraftHandoff: SavedDraftHandoff?
   @State private var textDraftAccess: NewTextDraftAccess?
   @State private var showTextDraftError = false
   @State private var noteAccess: LocalOCNoteAccess?
@@ -156,6 +157,7 @@ struct OfflineView: View {
 
   private var libraryEditorSheets: some View {
     libraryNavigation
+      .sheet(item: $savedDraftHandoff) { ReceiveDraftView(saved: $0) }
       .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
       .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
       .sheet(item: $folderPinsContext) { OfflineFolderPinsView(context: $0) }
@@ -324,6 +326,17 @@ struct OfflineView: View {
         }
         selection.selection.toggle(record, accountID: selection.accountID)
         review = selection
+        return
+      }
+      if record.item.name.lowercased().hasSuffix(".raiundraft") {
+        guard canUseOfflineActions, savedDraftHandoff == nil else { return }
+        if let selection = SavedDraftHandoff(record: record, scene: sceneID, store: store) {
+          savedDraftHandoff = selection
+        } else {
+          library.message = String(
+            localized:
+              "Open this encrypted draft from the top level of Personal on the original account.")
+        }
         return
       }
       do {

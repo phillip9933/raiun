@@ -57,6 +57,7 @@
 
     func encryptedSpaceChildren(
       _ directory: EncryptedDirectory, context: AccountSearchContext, sessionEpoch: UUID,
+      requireCompleteResponse: Bool = false,
       require: @escaping @MainActor @Sendable () throws -> Void
     ) async throws -> [EncryptedDirectoryEntry] {
       try require()
@@ -65,7 +66,8 @@
       let client = EncryptedSpaceDirectoryClient(account: encryptedSpaceAccount(context))
       return try await checkedSearchResult(context: context) {
         try await client.children(
-          of: directory, credential: access, sessionEpoch: sessionEpoch
+          of: directory, credential: access, sessionEpoch: sessionEpoch,
+          requireCompleteResponse: requireCompleteResponse
         ) { try await require() }
       }
     }
@@ -83,6 +85,25 @@
         try await client.read(
           file, in: vault, sessionEpoch: sessionEpoch, credential: access
         ) { try await require() }
+      }
+    }
+
+    func replaceEncryptedText(
+      _ file: EncryptedFile, in directory: EncryptedDirectory,
+      context: AccountSearchContext, sessionEpoch: UUID, originalDigest: Data, ciphertext: Data,
+      format: EncryptedVaultDraftEnvelope.Format = .offline,
+      require: @escaping @MainActor @Sendable () throws -> Void
+    ) async throws {
+      guard !isUITest else { throw CancellationError() }
+      try require()
+      let access = try await credential(context.account)
+      try require()
+      let client = EncryptedFileWriteClient(account: encryptedSpaceAccount(context))
+      try await checkedSearchResult(context: context) {
+        try await client.replace(
+          file, in: directory, sessionEpoch: sessionEpoch, expectedOriginalDigest: originalDigest,
+          ciphertext: ciphertext, credential: access, format: format,
+          requireSession: { try await require() })
       }
     }
 

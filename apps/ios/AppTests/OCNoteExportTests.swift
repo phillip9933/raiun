@@ -242,6 +242,68 @@ final class OCNoteExportTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("Copy.ocnote")), bytes)
   }
 
+  #if RAIUN_VAULT_LINKED
+    func testPickerSeparatesFailuresFromCancellation() {
+      XCTAssertFalse(VaultFileExport.isPickerFailure(CancellationError()))
+      XCTAssertFalse(VaultFileExport.isPickerFailure(CocoaError(.userCancelled)))
+      XCTAssertTrue(VaultFileExport.isPickerFailure(CocoaError(.fileReadNoPermission)))
+    }
+
+    func testVaultExportOffersOnlySupportedFileNames() {
+      XCTAssertTrue(OCNoteExport.VaultDestination.supports("Receipt 01.pdf"))
+      for name in [".hidden", "a:b", "a/b", " ", "trailing ", "a\\b"] {
+        XCTAssertFalse(OCNoteExport.VaultDestination.supports(name))
+      }
+    }
+
+    func testVaultDestinationRequiresAnonymousInputExactLengthAndExclusivePublication() throws {
+      let folder = try fixtureDirectory()
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let provider = fixtureProvider()
+      let destination = try OCNoteExport.VaultDestination(
+        folder: folder, name: "Photo.bin", provider: provider)
+      let input = folder.appendingPathComponent("input")
+      let data = Data((0..<142_873).map { UInt8(truncatingIfNeeded: $0) })
+      try data.write(to: input)
+      try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: input.path)
+      let reader = try FileHandle(forReadingFrom: input)
+      defer { try? reader.close() }
+      let length = Int64(data.count)
+      XCTAssertThrowsError(
+        try destination.save(reader, length: length, provider: provider, check: {}))
+      try FileManager.default.removeItem(at: input)
+      XCTAssertThrowsError(
+        try destination.save(reader, length: length - 1, provider: provider, check: {}))
+      let outside = try fixtureDirectory()
+      defer { try? FileManager.default.removeItem(at: outside) }
+      XCTAssertThrowsError(
+        try destination.save(
+          reader, length: length, provider: fixtureProvider(replacement: outside), check: {}))
+      XCTAssertTrue(try names(in: outside).isEmpty)
+      XCTAssertThrowsError(
+        try destination.save(
+          reader, length: length, provider: provider,
+          check: {
+            if let name = try FileManager.default.contentsOfDirectory(atPath: folder.path).first,
+              let size = try FileManager.default.attributesOfItem(
+                atPath: folder.appendingPathComponent(name).path)[.size] as? NSNumber,
+              size.intValue > 0
+            {
+              throw CancellationError()
+            }
+          }))
+      XCTAssertTrue(try names(in: folder).isEmpty)
+      try destination.save(reader, length: length, provider: provider, check: {})
+      XCTAssertThrowsError(
+        try destination.save(reader, length: length, provider: provider, check: {})
+      ) {
+        XCTAssertEqual($0 as? OCNoteExportError, .destinationExists)
+      }
+      XCTAssertEqual(try names(in: folder), ["Photo.bin"])
+      XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("Photo.bin")), data)
+    }
+  #endif
+
   private func fixtureDirectory() throws -> URL {
     let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
       .appendingPathComponent(UUID().uuidString, isDirectory: true)

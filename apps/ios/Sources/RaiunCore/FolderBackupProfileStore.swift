@@ -38,6 +38,13 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   private var pendingReview: Bool? = nil
 
   public var needsReview: Bool { pendingReview == true }
+  public private(set) var scheduledCheckID: UUID?
+  public private(set) var automaticUploadID: UUID?
+  private var folderCreationUploadID: UUID?
+  public var allowsAutomaticFolderCreation: Bool {
+    automaticUploadID.map { $0 == folderCreationUploadID } ?? false
+  }
+  public var scheduledRunID: UUID? { automaticUploadID ?? scheduledCheckID }
 
   public init(
     id: UUID = UUID(), name: String, source: FolderBackupSource, space: CloudSpace,
@@ -64,7 +71,7 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     case id, name, source, space, destination, destinationItemID, exclusions
     case dateOrganization, timeZoneIdentifier, paused, pendingReview, mediaType, unmeteredOnly
     case initialBackupMode = "initialBackup"
-    case initialBackupBaseline
+    case initialBackupBaseline, scheduledCheckID, automaticUploadID, folderCreationUploadID
   }
 
   public init(from decoder: any Decoder) throws {
@@ -85,6 +92,9 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
       unmeteredOnly: values.contains(.unmeteredOnly)
         ? try values.decode(Bool.self, forKey: .unmeteredOnly) : false)
     pendingReview = try values.decodeIfPresent(Bool.self, forKey: .pendingReview)
+    scheduledCheckID = try values.decodeIfPresent(UUID.self, forKey: .scheduledCheckID)
+    automaticUploadID = try values.decodeIfPresent(UUID.self, forKey: .automaticUploadID)
+    folderCreationUploadID = try values.decodeIfPresent(UUID.self, forKey: .folderCreationUploadID)
     initialBackupMode =
       values.contains(.initialBackupMode)
       ? try values.decode(InitialBackup.self, forKey: .initialBackupMode) : nil
@@ -99,6 +109,9 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     try validate(for: account)
     guard mode != initialBackup else { return self }
     var result = self
+    result.scheduledCheckID = nil
+    result.automaticUploadID = nil
+    result.folderCreationUploadID = nil
     if mode == .newFilesOnly {
       let inventory = try source.inventory(account: account) { _, _ in false }
       result.initialBackupBaseline = try Self.baseline(for: inventory)
@@ -235,6 +248,25 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
     ).preservingInitialBackup(from: self).requiringReview(true)
   }
 
+  fileprivate func schedulingChecks(_ enabled: Bool) -> Self {
+    var result = self
+    result.scheduledCheckID = enabled ? UUID() : nil
+    return result
+  }
+
+  fileprivate func schedulingUploads(_ enabled: Bool) -> Self {
+    var result = self
+    result.automaticUploadID = enabled ? UUID() : nil
+    result.folderCreationUploadID = nil
+    return result
+  }
+
+  fileprivate func allowingAutomaticFolderCreation(_ enabled: Bool) -> Self {
+    var result = schedulingUploads(true)
+    result.folderCreationUploadID = enabled ? result.automaticUploadID : nil
+    return result
+  }
+
   fileprivate func requiringReview(_ required: Bool) -> Self {
     var profile = self
     profile.pendingReview = required ? true : nil
@@ -244,7 +276,8 @@ public struct FolderBackupProfile: Codable, Identifiable, Sendable {
   func validate(for account: CloudAccount) throws {
     do {
       try validateInitialBackup()
-      guard Self.label(name, maximum: 255), Self.label(space.id, maximum: 4_096),
+      guard scheduledRunID == nil || (!paused && destinationItemID != nil),
+        Self.label(name, maximum: 255), Self.label(space.id, maximum: 4_096),
         Self.label(space.rootItemID, maximum: 4_096), Self.label(space.name, maximum: 4_096),
         destinationItemID.map({ Self.label($0, maximum: 4_096) }) ?? true,
         destination.absoluteString.utf8.count <= 16_384,
@@ -354,12 +387,38 @@ public struct PhotoBackupSetup: Codable, Equatable, Sendable {
   }
 }
 
+public struct ScheduledPhotoBackupCheck: Codable, Equatable, Sendable {
+  public let id: UUID
+  public let space: CloudSpace
+  public let folder: URL
+  public let itemID: String
+  public let automaticUploadID: UUID?
+  fileprivate let sourceChecksEnabled: Bool?
+  fileprivate let folderCreationUploadID: UUID?
+
+  // An older schedule record explicitly opted into source checks only.
+  public var checkOnlyID: UUID? { sourceChecksEnabled == false ? nil : id }
+  public var runID: UUID? { automaticUploadID ?? checkOnlyID }
+  public var allowsAutomaticFolderCreation: Bool {
+    automaticUploadID.map { $0 == folderCreationUploadID } ?? false
+  }
+}
+
+public struct SavedPhotoBackupCursor: Codable, Equatable, Sendable {
+  public let marker: PhotoBackupPageCursor
+  fileprivate let consentID: UUID
+  fileprivate let revision: UUID
+}
+
 private struct BoundPhotoBackupSetup: Codable, Sendable {
   let destination: Data
   let setup: PhotoBackupSetup
+  let scheduledCheck: ScheduledPhotoBackupCheck?
+  let cursor: SavedPhotoBackupCursor?
 
   func validate() throws {
-    guard destination.count == 32, setup.from.timeIntervalSinceReferenceDate.isFinite,
+    guard cursor == nil || cursor?.consentID == scheduledCheck?.runID,
+      destination.count == 32, setup.from.timeIntervalSinceReferenceDate.isFinite,
       setup.through.timeIntervalSinceReferenceDate.isFinite,
       (0...TimeInterval(32 * 86_400)).contains(setup.through.timeIntervalSince(setup.from)),
       setup.timeZoneIdentifier.utf8.count <= 128,
@@ -369,10 +428,27 @@ private struct BoundPhotoBackupSetup: Codable, Sendable {
   }
 }
 
+public struct BackupScheduleDeadline: Codable, Equatable, Sendable {
+  public static let interval: TimeInterval = 900
+  public static let interruptionDelay: TimeInterval = 120
+  public let consentID: UUID
+  public let due: Date
+  private let revision: UUID
+
+  public init(consentID: UUID, due: Date) {
+    self.consentID = consentID
+    self.due = due
+    revision = UUID()
+  }
+}
+
 public struct SavedFolderBackupProfiles: Sendable {
   public let revision: UUID?
   public let profiles: [FolderBackupProfile]
+  public let schedule: [BackupScheduleDeadline]
   fileprivate let photoBackup: BoundPhotoBackupSetup?
+  public var scheduledPhotoBackup: ScheduledPhotoBackupCheck? { photoBackup?.scheduledCheck }
+  public var scheduledPhotoCursor: SavedPhotoBackupCursor? { photoBackup?.cursor }
 }
 
 /// The caller supplies Raiun's private Library and serializes operations on the
@@ -391,6 +467,7 @@ public struct FolderBackupProfileStore {
     let revision: UUID
     let profiles: [FolderBackupProfile]
     let photoBackup: BoundPhotoBackupSetup?
+    let schedule: [BackupScheduleDeadline]?
   }
 
   public init(library: URL) { self.library = library }
@@ -399,7 +476,7 @@ public struct FolderBackupProfileStore {
     try EndpointPolicy.validate(account.server)
     let leaf = try path(for: account.id, create: false)
     guard let attributes = try attributes(leaf) else {
-      return SavedFolderBackupProfiles(revision: nil, profiles: [], photoBackup: nil)
+      return SavedFolderBackupProfiles(revision: nil, profiles: [], schedule: [], photoBackup: nil)
     }
     guard attributes[.type] as? FileAttributeType == .typeRegular,
       let length = (attributes[.size] as? NSNumber)?.intValue,
@@ -420,9 +497,59 @@ public struct FolderBackupProfileStore {
       else { throw FolderBackupProfileError.invalidProfile }
       try validate(record.profiles, account: account)
       try record.photoBackup?.validate()
+      if let photo = record.photoBackup, let check = photo.scheduledCheck {
+        let consentIDs = [check.checkOnlyID, check.automaticUploadID].compactMap { $0 }
+        let folderIDs = record.profiles.flatMap {
+          [$0.scheduledCheckID, $0.automaticUploadID].compactMap { $0 }
+        }
+        guard !consentIDs.isEmpty, Set(consentIDs).count == consentIDs.count,
+          Set(consentIDs).isDisjoint(with: folderIDs),
+          photo.destination
+            == (try photoBackupBinding(
+              account, space: check.space, folder: check.folder, itemID: check.itemID))
+        else { throw FolderBackupProfileError.invalidProfile }
+      }
+      let schedule = record.schedule ?? []
+      let consentIDs = Set(Self.activeScheduleIDs(record.profiles, record.photoBackup))
+      guard Set(schedule.map(\.consentID)).count == schedule.count,
+        schedule.allSatisfy({
+          consentIDs.contains($0.consentID) && Self.validScheduleDate($0.due)
+        })
+      else { throw FolderBackupProfileError.invalidProfile }
       return SavedFolderBackupProfiles(
-        revision: record.revision, profiles: record.profiles, photoBackup: record.photoBackup)
+        revision: record.revision, profiles: record.profiles, schedule: schedule,
+        photoBackup: record.photoBackup)
     } catch { throw FolderBackupProfileError.invalidProfile }
+  }
+
+  /// Older protected profile records receive a deadline only for their existing opt-ins.
+  public func prepareBackupSchedule(for account: CloudAccount, now: Date = .now) throws
+    -> SavedFolderBackupProfiles
+  {
+    let snapshot = try read(for: account)
+    let active = Self.activeScheduleIDs(snapshot.profiles, snapshot.photoBackup)
+    guard active.count != snapshot.schedule.count, let revision = snapshot.revision
+    else { return snapshot }
+    return try persist(
+      snapshot.profiles, photoBackup: snapshot.photoBackup, schedule: snapshot.schedule,
+      for: account, revision: revision, now: now)
+  }
+
+  /// Move one deadline only while its protected record and consent still match.
+  /// Timing updates do not change the profile revision used by backup review.
+  public func moveBackupDeadline(
+    _ expected: BackupScheduleDeadline, to due: Date, for account: CloudAccount
+  ) throws -> BackupScheduleDeadline {
+    guard Self.validScheduleDate(due) else { throw FolderBackupProfileError.invalidProfile }
+    let snapshot = try read(for: account)
+    guard let revision = snapshot.revision, snapshot.schedule.contains(expected)
+    else { throw FolderBackupProfileError.changed }
+    let moved = BackupScheduleDeadline(consentID: expected.consentID, due: due)
+    _ = try persist(
+      snapshot.profiles, photoBackup: snapshot.photoBackup,
+      schedule: snapshot.schedule.map { $0.consentID == moved.consentID ? moved : $0 },
+      for: account, revision: revision)
+    return moved
   }
 
   @discardableResult
@@ -439,8 +566,17 @@ public struct FolderBackupProfileStore {
         throw FolderBackupProfileError.changed
       }
     }
+    for profile in profiles where profile.allowsAutomaticFolderCreation {
+      guard
+        current.profiles.contains(where: {
+          $0.id == profile.id && $0.allowsAutomaticFolderCreation
+            && $0.automaticUploadID == profile.automaticUploadID
+        })
+      else { throw FolderBackupProfileError.changed }
+    }
     return try persist(
-      profiles, photoBackup: current.photoBackup, for: account, revision: UUID())
+      profiles, photoBackup: current.photoBackup, schedule: current.schedule,
+      for: account, revision: UUID())
   }
 
   public func updateExclusions(
@@ -499,6 +635,52 @@ public struct FolderBackupProfileStore {
       for: account, expectedRevision: expectedRevision)
   }
 
+  public func setFolderBackupScheduledCheck(
+    _ enabled: Bool, profileID: UUID, for account: CloudAccount, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let snapshot = try read(for: account)
+    guard snapshot.revision == expectedRevision,
+      let profile = snapshot.profiles.first(where: { $0.id == profileID }),
+      !enabled || (!profile.paused && profile.destinationItemID != nil)
+    else { throw FolderBackupProfileError.changed }
+    guard enabled != (profile.scheduledCheckID != nil) else { return snapshot }
+    return try write(
+      snapshot.profiles.map { $0.id == profileID ? $0.schedulingChecks(enabled) : $0 },
+      for: account, expectedRevision: expectedRevision)
+  }
+
+  public func setFolderBackupAutomaticUpload(
+    _ enabled: Bool, profileID: UUID, for account: CloudAccount, expectedRevision: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let snapshot = try read(for: account)
+    guard snapshot.revision == expectedRevision,
+      let profile = snapshot.profiles.first(where: { $0.id == profileID }),
+      !enabled || (!profile.paused && profile.destinationItemID != nil)
+    else { throw FolderBackupProfileError.changed }
+    guard enabled != (profile.automaticUploadID != nil) else { return snapshot }
+    return try write(
+      snapshot.profiles.map { $0.id == profileID ? $0.schedulingUploads(enabled) : $0 },
+      for: account, expectedRevision: expectedRevision)
+  }
+
+  public func setFolderBackupAutomaticFolderCreation(
+    _ enabled: Bool, profileID: UUID, for account: CloudAccount, expectedRevision: UUID,
+    expectedAutomaticUploadID: UUID
+  ) throws -> SavedFolderBackupProfiles {
+    let snapshot = try read(for: account)
+    guard snapshot.revision == expectedRevision,
+      let index = snapshot.profiles.firstIndex(where: { $0.id == profileID }),
+      snapshot.profiles[index].automaticUploadID == expectedAutomaticUploadID
+    else { throw FolderBackupProfileError.changed }
+    let profile = snapshot.profiles[index]
+    guard profile.allowsAutomaticFolderCreation != enabled else { return snapshot }
+    var profiles = snapshot.profiles
+    profiles[index] = profile.allowingAutomaticFolderCreation(enabled)
+    return try persist(
+      profiles, photoBackup: snapshot.photoBackup, schedule: snapshot.schedule,
+      for: account, revision: UUID())
+  }
+
   public func photoBackupSetup(
     for account: CloudAccount, space: CloudSpace, folder: URL, itemID: String
   ) throws -> PhotoBackupSetup? {
@@ -514,11 +696,96 @@ public struct FolderBackupProfileStore {
     let binding = try photoBackupBinding(account, space: space, folder: folder, itemID: itemID)
     let current = try read(for: account)
     guard setup != nil || current.photoBackup?.destination == binding else { return }
-    let saved = setup.map { BoundPhotoBackupSetup(destination: binding, setup: $0) }
+    let saved = setup.map {
+      BoundPhotoBackupSetup(destination: binding, setup: $0, scheduledCheck: nil, cursor: nil)
+    }
     try saved?.validate()
     // Camera settings do not change the folder profile revision.
     _ = try persist(
-      current.profiles, photoBackup: saved, for: account, revision: current.revision ?? UUID())
+      current.profiles, photoBackup: saved, schedule: current.schedule,
+      for: account, revision: current.revision ?? UUID())
+  }
+
+  public func setPhotoBackupScheduledCheck(
+    _ enabled: Bool, for account: CloudAccount, setup: PhotoBackupSetup,
+    space: CloudSpace, folder: URL, itemID: String
+  ) throws {
+    try setPhotoBackupSchedule(
+      checkOnly: enabled, automaticUpload: nil, for: account, setup: setup,
+      space: space, folder: folder, itemID: itemID)
+  }
+
+  public func setPhotoBackupAutomaticUpload(
+    _ enabled: Bool, for account: CloudAccount, setup: PhotoBackupSetup,
+    space: CloudSpace, folder: URL, itemID: String
+  ) throws {
+    try setPhotoBackupSchedule(
+      checkOnly: nil, automaticUpload: enabled, for: account, setup: setup,
+      space: space, folder: folder, itemID: itemID)
+  }
+
+  public func setPhotoBackupAutomaticFolderCreation(
+    _ enabled: Bool, for account: CloudAccount, setup: PhotoBackupSetup,
+    space: CloudSpace, folder: URL, itemID: String, expectedAutomaticUploadID: UUID
+  ) throws {
+    try setPhotoBackupSchedule(
+      checkOnly: nil, automaticUpload: nil, for: account, setup: setup,
+      space: space, folder: folder, itemID: itemID,
+      folderCreation: (enabled, expectedAutomaticUploadID))
+  }
+
+  public func advancePhotoBackupCursor(
+    _ mark: PhotoBackupPageCursor, after expected: SavedPhotoBackupCursor?,
+    target: ScheduledPhotoBackupCheck, for account: CloudAccount
+  ) throws {
+    let current = try read(for: account)
+    guard let revision = current.revision, let photo = current.photoBackup,
+      photo.scheduledCheck == target, let consent = target.runID, photo.cursor == expected
+    else { throw FolderBackupProfileError.changed }
+    let updated = BoundPhotoBackupSetup(
+      destination: photo.destination, setup: photo.setup, scheduledCheck: target,
+      cursor: SavedPhotoBackupCursor(marker: mark, consentID: consent, revision: UUID()))
+    _ = try persist(
+      current.profiles, photoBackup: updated, schedule: current.schedule,
+      for: account, revision: revision)
+  }
+
+  private func setPhotoBackupSchedule(
+    checkOnly: Bool?, automaticUpload: Bool?, for account: CloudAccount, setup: PhotoBackupSetup,
+    space: CloudSpace, folder: URL, itemID: String,
+    folderCreation: (enabled: Bool, expectedAutomaticUploadID: UUID)? = nil
+  ) throws {
+    let binding = try photoBackupBinding(account, space: space, folder: folder, itemID: itemID)
+    let current = try read(for: account)
+    guard let photo = current.photoBackup, photo.destination == binding, photo.setup == setup
+    else { throw FolderBackupProfileError.changed }
+    let previousChecks = photo.scheduledCheck?.checkOnlyID
+    let previousUploads = photo.scheduledCheck?.automaticUploadID
+    let checks = checkOnly.map { $0 ? previousChecks ?? UUID() : nil } ?? previousChecks
+    var uploads = automaticUpload.map { $0 ? previousUploads ?? UUID() : nil } ?? previousUploads
+    var allowsFolderCreation = photo.scheduledCheck?.allowsAutomaticFolderCreation == true
+    if let folderCreation {
+      guard previousUploads == folderCreation.expectedAutomaticUploadID else {
+        throw FolderBackupProfileError.changed
+      }
+      guard allowsFolderCreation != folderCreation.enabled else { return }
+      uploads = UUID()
+      allowsFolderCreation = folderCreation.enabled
+    }
+    guard checks != previousChecks || uploads != previousUploads else { return }
+    let check =
+      (checks != nil || uploads != nil)
+      ? ScheduledPhotoBackupCheck(
+        id: checks ?? UUID(), space: space, folder: folder, itemID: itemID,
+        automaticUploadID: uploads, sourceChecksEnabled: checks != nil,
+        folderCreationUploadID: allowsFolderCreation ? uploads : nil)
+      : nil
+    let cursor = photo.cursor?.consentID == check?.runID ? photo.cursor : nil
+    let updated = BoundPhotoBackupSetup(
+      destination: binding, setup: photo.setup, scheduledCheck: check, cursor: cursor)
+    _ = try persist(
+      current.profiles, photoBackup: updated, schedule: current.schedule,
+      for: account, revision: current.revision ?? UUID())
   }
 
   private func photoBackupBinding(
@@ -548,14 +815,36 @@ public struct FolderBackupProfileStore {
       || (photoBackup?.setup.initialBackup ?? .allFiles) != .allFiles
   }
 
+  private static func activeScheduleIDs(
+    _ profiles: [FolderBackupProfile], _ photoBackup: BoundPhotoBackupSetup?
+  ) -> [UUID] {
+    var ids = profiles.compactMap(\.scheduledRunID)
+    if let camera = photoBackup?.scheduledCheck?.runID { ids.append(camera) }
+    return ids
+  }
+
+  private static func validScheduleDate(_ date: Date) -> Bool {
+    (Date.distantPast...Date.distantFuture).contains(date)
+  }
+
   private func persist(
     _ profiles: [FolderBackupProfile], photoBackup: BoundPhotoBackupSetup?,
-    for account: CloudAccount, revision: UUID
+    schedule: [BackupScheduleDeadline], for account: CloudAccount, revision: UUID,
+    now: Date = .now
   ) throws -> SavedFolderBackupProfiles {
+    let deadlines = Self.activeScheduleIDs(profiles, photoBackup).map { id in
+      schedule.first { $0.consentID == id }
+        ?? BackupScheduleDeadline(
+          consentID: id, due: now.addingTimeInterval(BackupScheduleDeadline.interval))
+    }
+    guard Set(deadlines.map(\.consentID)).count == deadlines.count,
+      deadlines.allSatisfy({ Self.validScheduleDate($0.due) })
+    else { throw FolderBackupProfileError.invalidProfile }
     let record = Record(
       version: Self.requiresInitialBackupSupport(profiles, photoBackup) ? 3 : 2,
       accountID: account.id, server: account.server,
-      revision: revision, profiles: profiles, photoBackup: photoBackup)
+      revision: revision, profiles: profiles, photoBackup: photoBackup,
+      schedule: deadlines.isEmpty ? nil : deadlines)
     let bytes = try JSONEncoder().encode(record)
     guard bytes.count <= Self.maximumBytes else { throw FolderBackupProfileError.invalidProfile }
     do {
@@ -563,7 +852,7 @@ public struct FolderBackupProfileStore {
       try bytes.write(to: leaf, options: [.atomic, .completeFileProtection])
     } catch { throw FolderBackupProfileError.storage }
     return SavedFolderBackupProfiles(
-      revision: revision, profiles: profiles, photoBackup: photoBackup)
+      revision: revision, profiles: profiles, schedule: deadlines, photoBackup: photoBackup)
   }
 
   @discardableResult
@@ -598,8 +887,12 @@ public struct FolderBackupProfileStore {
   }
 
   private func validate(_ profiles: [FolderBackupProfile], account: CloudAccount) throws {
+    let scheduleIDs = profiles.flatMap {
+      [$0.scheduledCheckID, $0.automaticUploadID].compactMap { $0 }
+    }
     guard profiles.count <= Self.maximumProfiles,
-      Set(profiles.map(\.id)).count == profiles.count
+      Set(profiles.map(\.id)).count == profiles.count,
+      Set(scheduleIDs).count == scheduleIDs.count
     else { throw FolderBackupProfileError.invalidProfile }
     for profile in profiles {
       try profile.validate(for: account)

@@ -36,13 +36,30 @@ public struct OrdinaryFileCopyReader: Sendable {
 
   public func read(
     for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
-    requireCurrent: @Sendable () async throws -> Void
+    expectedParentID: String? = nil, requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> OrdinaryFileCopy {
     let (version, length) = try Self.versionAndLength(item)
     try await requireCurrent()
     try Task.checkCancellation()
-    let request = try await client.checkedDownloadRequest(
-      for: item, in: space, credential: credential)
+    let reader =
+      expectedParentID == nil
+      ? client : client.scoped(to: requireCurrent, requireExactResponseURL: true)
+    if let expectedParentID {
+      let children = try await reader.bulkMutationFolder(
+        item.url.deletingLastPathComponent(), expectedID: expectedParentID,
+        space: space, credential: credential)
+      guard
+        children.contains(where: {
+          !$0.isFolder && !$0.isEncryptedBoundary
+            && $0.id.utf8.elementsEqual(item.id.utf8)
+            && $0.url.absoluteString.utf8.elementsEqual(item.url.absoluteString.utf8)
+            && $0.name.utf8.elementsEqual(item.name.utf8)
+            && $0.etag?.utf8.elementsEqual(version.utf8) == true && $0.size == length
+        })
+      else { throw CloudError.preconditionRequired }
+    }
+    let request = try await reader.checkedDownloadRequest(
+      for: item, in: space, credential: credential, expectedParentID: expectedParentID)
     try await requireCurrent()
     try Task.checkCancellation()
     let originalURL = try FileDownloader.validateRequest(

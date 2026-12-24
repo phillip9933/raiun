@@ -172,11 +172,12 @@ extension OpenCloudClient {
   public func folderSyncUpload(
     name: String, stage: FolderSyncStage, space: CloudSpace, folder: URL, folderID: String,
     credential: AccessCredential, path: FolderSyncPath = .init(),
-    recheckSource: @Sendable () throws -> Void,
+    deadline: ContinuousClock.Instant? = nil, recheckSource: @Sendable () throws -> Void,
     requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> FolderSyncDecision.Remote {
     try await writeFolderSyncFile(
-      name: name, content: .stage(stage), space: space, folder: folder, folderID: folderID,
+      name: name, content: .stage(stage, deadline: deadline), space: space, folder: folder,
+      folderID: folderID,
       credential: credential, path: path, recheckSource: recheckSource,
       requireCurrent: requireCurrent)
   }
@@ -263,11 +264,12 @@ extension OpenCloudClient {
     name: String, stage: FolderSyncStage, previous: FolderSyncDecision.Baseline, space: CloudSpace,
     folder: URL, folderID: String, credential: AccessCredential,
     path: FolderSyncPath = .init(),
-    recheckSource: @Sendable () throws -> Void,
+    deadline: ContinuousClock.Instant? = nil, recheckSource: @Sendable () throws -> Void,
     requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> FolderSyncDecision.Remote {
     try await replaceFolderSyncFile(
-      name: name, content: .stage(stage), previous: previous, space: space, folder: folder,
+      name: name, content: .stage(stage, deadline: deadline), previous: previous, space: space,
+      folder: folder,
       folderID: folderID, credential: credential, path: path, recheckSource: recheckSource,
       requireCurrent: requireCurrent)
   }
@@ -510,9 +512,10 @@ extension OpenCloudClient {
       var put = request
       put.httpBody = bytes
       return try await scoped.execute(put, expected: expected, maximumResponseBytes: 64 * 1_024)
-    case .stage(let stage):
+    case .stage(let stage, let deadline):
       return try await sendSyncStage(
-        request, stage: stage, expected: expected, requireCurrent: requireCurrent)
+        request, stage: stage, expected: expected, deadline: deadline,
+        requireCurrent: requireCurrent)
     }
   }
 
@@ -643,12 +646,12 @@ extension OpenCloudClient {
 
 private enum FolderSyncContent: Sendable {
   case bytes(Data)
-  case stage(FolderSyncStage)
+  case stage(FolderSyncStage, deadline: ContinuousClock.Instant? = nil)
 
   var size: Int64 {
     switch self {
     case .bytes(let bytes): Int64(bytes.count)
-    case .stage(let stage): stage.size
+    case .stage(let stage, _): stage.size
     }
   }
 
@@ -660,7 +663,7 @@ private enum FolderSyncContent: Sendable {
   func digest() throws -> String {
     switch self {
     case .bytes(let bytes): SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
-    case .stage(let stage): try stage.fingerprint().sha256
+    case .stage(let stage, _): try stage.fingerprint().sha256
     }
   }
 
@@ -672,6 +675,6 @@ private enum FolderSyncContent: Sendable {
   }
 
   func discardStage() throws {
-    if case .stage(let stage) = self { try stage.discard() }
+    if case .stage(let stage, _) = self { try stage.discard() }
   }
 }

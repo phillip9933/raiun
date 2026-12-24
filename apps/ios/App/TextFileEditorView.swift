@@ -9,6 +9,9 @@ struct TextFileEditorView: View {
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
+  @Environment(\.isSceneCaptured) private var captured
+  @State private var handoff: EditorDraftHandoff?
+  @FocusState private var typing: Bool
   @State private var textSelection: TextSelection?
   @State private var history = DocumentEditorHistory()
   @State private var session: TextEditingSession?
@@ -84,16 +87,20 @@ struct TextFileEditorView: View {
             }
             .accessibilityIdentifier("text-editor.markdown-preview")
           } else {
-            editorContext
+            if !typing { editorContext }
             if session != nil {
-              if MarkdownPreviewBlock.supports(fileName: target.item.name) {
+              if !typing, MarkdownPreviewBlock.supports(fileName: target.item.name) {
                 markdownModeButton
               }
               textEntry
             } else if failure == nil {
               ProgressView("Opening text file…")
             }
-            editorFooter
+            if typing {
+              if let failure { Text(verbatim: failure).font(.footnote) }
+            } else {
+              editorFooter
+            }
           }
         }
       }
@@ -104,6 +111,10 @@ struct TextFileEditorView: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close", action: requestClose)
+        }
+        ToolbarItemGroup(placement: .keyboard) {
+          Spacer()
+          Button("Done") { typing = false }
         }
         ToolbarItem(placement: .confirmationAction) {
           Button("Save", action: save).disabled(!canSave)
@@ -133,6 +144,7 @@ struct TextFileEditorView: View {
         }
       }
     }
+    .sheet(item: $handoff) { SendDraftView(review: $0) }
     .sheet(item: $copyReview) { review in
       ServerDocumentCopySheet(
         originalName: review.originalName, kind: review.kind, destination: review.destination,
@@ -150,11 +162,11 @@ struct TextFileEditorView: View {
       history.updateSelection(
         text: value, selection: DocumentEditorHistory.selectionOffsets(selection, in: value))
     }
-    .task(id: inputRevision) {
-      guard ready, unsaved else { return }
+    .task(id: handoff == nil ? inputRevision : nil) {
+      guard handoff == nil, ready, unsaved else { return }
       do {
         try await Task.sleep(for: .milliseconds(450))
-        guard ready, unsaved else { return }
+        guard handoff == nil, ready, unsaved else { return }
         _ = try writeDraft()
       } catch is CancellationError {
         return
@@ -195,10 +207,38 @@ struct TextFileEditorView: View {
 
   @ViewBuilder
   private var editorFooter: some View {
+    if session != nil && (draft != nil || OCNoteExport.textSuffix(for: target.item.name) != nil) {
+      Menu {
+        fileActions
+      } label: {
+        Text("More editor actions").frame(minHeight: 44).contentShape(Rectangle())
+      }
+      .accessibilityIdentifier("text-editor.actions")
+    }
+    if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
+  }
+
+  @ViewBuilder private var fileActions: some View {
     if NewTextDraftKind(copyingTextNamed: target.item.name) != nil {
       Button("Save as", action: openCopy)
         .disabled(!ready || session == nil || needsDraftReview)
         .accessibilityIdentifier("text-editor.save-as")
+    }
+    if let personal = store.draftHandoffPersonal, store.folderDestination() != nil,
+      OCNoteExport.textSuffix(for: target.item.name) != nil
+    {
+      Button("Send draft") {
+        guard let session, ready, !needsDraftReview, !captured else { return }
+        do {
+          let document = try session.document.replacingText(
+            String(decoding: textBytes, as: UTF8.self))
+          handoff = try store.reviewEditorHandoff(
+            document, session: session, revision: draft?.revision, ownerScene: sceneID,
+            personal: personal)
+        } catch { failure = Self.userMessage(error) }
+      }
+      .disabled(!ready || session == nil || needsDraftReview || captured)
+      .accessibilityIdentifier("text-editor.send")
     }
     if OCNoteExport.textSuffix(for: target.item.name) != nil {
       Button("Save a copy to Files", action: openFilesCopy)
@@ -207,9 +247,6 @@ struct TextFileEditorView: View {
     }
     if draft != nil {
       Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
-    }
-    if let failure {
-      Text(verbatim: failure).fixedSize(horizontal: false, vertical: true)
     }
   }
 
@@ -369,6 +406,7 @@ struct TextFileEditorView: View {
       .font(.system(.body, design: .monospaced))
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
+      .focused($typing)
       .disabled(needsDraftReview)
       .accessibilityLabel("File text")
       .accessibilityIdentifier("text-editor.body")
@@ -400,8 +438,10 @@ struct TextFileEditorView: View {
   }
 
   private func clear() {
+    typing = false
     textSelection = nil
     history.reset()
+    handoff = nil
     copyReview = nil
     filesCopyReview = nil
     activeFilesPicker = nil

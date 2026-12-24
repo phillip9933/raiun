@@ -9,4 +9,6 @@ public struct EncryptedSpaceLocator: Identifiable, Sendable {
   public let name: String
   public let rootItemID: String
   let advertisedRoot: URL
+  var projectPresentation: CloudSpacePresentation? = nil
+  public internal(set) var isProject = false
 }

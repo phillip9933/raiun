@@ -14,6 +14,8 @@ public struct TrashEntry: Sendable {
   public let deletedAt: Date?
   public let size: Int64?
   public let encryption: TrashEncryptionEvidence
+  // A regular trash row must carry its own file length, original leaf, path and deletion time.
+  var restoreFileEvidence = false
 }
 
 public struct TrashListing: Sendable {
@@ -34,7 +36,7 @@ public enum TrashInventoryError: Error, Equatable, Sendable, LocalizedError {
   }
 }
 
-/// Lists one freshly discovered account-owned Space. No restore or delete API exists.
+/// Lists one freshly discovered account-owned Space. Permanent deletion uses TrashPurgeClient.
 public struct TrashClient: Sendable {
   private let account: CloudAccount
   private let transport: any HTTPTransport
@@ -88,6 +90,9 @@ public struct TrashClient: Sendable {
     try Task.checkCancellation()
     guard response.body.count <= TrashMultistatus.maximumBytes else {
       throw CloudError.responseTooLarge
+    }
+    guard response.contentRange == nil, response.link == nil else {
+      throw CloudError.invalidResponse
     }
     if [404, 405, 501].contains(response.status) { throw TrashInventoryError.unsupported }
     guard response.status == 207 else { throw CloudError.http(response.status) }

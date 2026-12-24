@@ -288,6 +288,9 @@ final class AppLockController: ObservableObject {
   ) {
     let event = scenes.revision
     let aggregate = scenes.aggregate
+    if previous == .background && aggregate != .background {
+      owner?.folderBackupRuns.stopBackgroundSync()
+    }
     var target = epoch
     if aggregate != previous {
       eligibility = UUID()

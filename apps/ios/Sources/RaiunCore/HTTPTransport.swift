@@ -113,7 +113,7 @@ public struct URLSessionTransport: HTTPTransport {
     #endif
   }
 
-  private func makeSession() -> URLSession {
+  static func ephemeralConfiguration() -> URLSessionConfiguration {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
@@ -122,6 +122,11 @@ public struct URLSessionTransport: HTTPTransport {
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
     configuration.timeoutIntervalForRequest = 30
     configuration.timeoutIntervalForResource = 90
+    return configuration
+  }
+
+  private func makeSession() -> URLSession {
+    let configuration = Self.ephemeralConfiguration()
     #if DEBUG
       if !testProtocolClasses.isEmpty { configuration.protocolClasses = testProtocolClasses }
     #endif
@@ -129,12 +134,18 @@ public struct URLSessionTransport: HTTPTransport {
   }
 
   public func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
-    guard let url = request.url, maximumResponseBytes > 0 else { throw CloudError.invalidEndpoint }
-    try EndpointPolicy.validate(url, allowQuery: true)
-    try Task.checkCancellation()
     // Explicit invalidation releases URLSession's retained delegate and cancels an unread body.
     let session = makeSession()
     defer { session.invalidateAndCancel() }
+    return try await Self.send(request, over: session, maximumResponseBytes: maximumResponseBytes)
+  }
+
+  static func send(
+    _ request: URLRequest, over session: URLSession, maximumResponseBytes: Int
+  ) async throws -> HTTPResponse {
+    guard let url = request.url, maximumResponseBytes > 0 else { throw CloudError.invalidEndpoint }
+    try EndpointPolicy.validate(url, allowQuery: true)
+    try Task.checkCancellation()
     do {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else { throw CloudError.invalidResponse }

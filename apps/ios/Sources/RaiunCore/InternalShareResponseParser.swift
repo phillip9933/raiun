@@ -5,10 +5,15 @@ enum InternalShareResponseParser {
   static let rejectionStatuses: Set<Int> = [400, 401, 403, 404, 405, 409, 412, 422]
 
   static func created(
-    _ response: HTTPResponse, item: CloudItem, recipient: ShareRecipient, permissions: Int
+    _ response: HTTPResponse, item: CloudItem, recipient: ShareRecipient, permissions: Int,
+    requireOrdinaryUser: Bool = false
   ) throws -> InternalShareAcknowledgement {
     let root = try object(response)
-    let row = try singleGrant(root, response: response, item: item)
+    let row = try singleGrant(
+      root, response: response, item: item, requireMatchingSources: requireOrdinaryUser)
+    if requireOrdinaryUser, row.kind != .user || !row.hasOrdinaryRecipient {
+      throw CloudError.invalidResponse
+    }
     guard row.kind == (recipient.kind == .user ? .user : .group),
       let returnedRecipient = row.recipientID,
       InternalSharePolicy.equal(returnedRecipient, recipient.id),
@@ -78,7 +83,7 @@ enum InternalShareResponseParser {
 
   private static func singleGrant(
     _ root: [String: Any], response: HTTPResponse, item: CloudItem,
-    confirmingUpdate: Bool = false
+    confirmingUpdate: Bool = false, requireMatchingSources: Bool = false
   ) throws -> ItemShareRow {
     try envelope(root, response: response)
     guard var ocs = root["ocs"] as? [String: Any], let value = ocs["data"] as? [String: Any]
@@ -105,7 +110,7 @@ enum InternalShareResponseParser {
     let rows = try ItemSharingParser.rows(
       HTTPResponse(
         status: response.status, body: JSONSerialization.data(withJSONObject: converted)),
-      resourceID: item.id)
+      resourceID: item.id, requireMatchingSources: requireMatchingSources)
     guard rows.count == 1, let row = rows.first else { throw CloudError.invalidResponse }
     try InternalSharePolicy.managed(row, item: item)
     return row

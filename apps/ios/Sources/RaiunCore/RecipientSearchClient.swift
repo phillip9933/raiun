@@ -15,13 +15,7 @@ public struct RecipientSearchClient: Sendable {
     query: String, for item: CloudItem, in space: CloudSpace, credential: AccessCredential
   ) async throws -> RecipientSearchPage {
     try Task.checkCancellation()
-    let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard normalized.utf16.count >= 2, query.utf8.count <= 4_096,
-      !query.unicodeScalars.contains(where: {
-        CharacterSet.controlCharacters.union(.newlines).contains($0)
-      })
-    else { throw RecipientSearchError.invalidQuery }
-    let policy = try EndpointPolicy(server: account.server)
+    let normalized = try Self.normalizedQuery(query)
     guard !account.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
       account.id.utf8.count <= 4_096,
       !account.id.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
@@ -35,6 +29,24 @@ public struct RecipientSearchClient: Sendable {
       id: UUID(), accountID: account.id, server: account.server, query: normalized,
       space: inspection.space, resourceID: inspection.item.id,
       itemURL: inspection.item.url, isFolder: inspection.item.isFolder)
+    return try await searchDirectory(context: context, credential: credential, membersOnly: false)
+  }
+
+  static func normalizedQuery(_ query: String) throws -> String {
+    let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard normalized.utf16.count >= 2, query.utf8.count <= 4_096,
+      !query.unicodeScalars.contains(where: {
+        CharacterSet.controlCharacters.union(.newlines).contains($0)
+      })
+    else { throw RecipientSearchError.invalidQuery }
+    return normalized
+  }
+
+  func searchDirectory(
+    context: RecipientSearchContext, credential: AccessCredential, membersOnly: Bool
+  ) async throws -> RecipientSearchPage {
+    let policy = try EndpointPolicy(server: account.server)
+    let normalized = try Self.normalizedQuery(context.query)
     guard
       var parts = URLComponents(
         url: account.server.appendingPathComponent("ocs/v2.php/apps/files_sharing/api/v1/sharees"),
@@ -69,6 +81,6 @@ public struct RecipientSearchClient: Sendable {
       throw CloudError.network
     }
     try Task.checkCancellation()
-    return try RecipientSearchParser.parse(response, context: context)
+    return try RecipientSearchParser.parse(response, context: context, membersOnly: membersOnly)
   }
 }
