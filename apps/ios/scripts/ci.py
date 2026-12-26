@@ -14,6 +14,10 @@ import tempfile
 import time
 
 APP_ROOT = Path(__file__).resolve().parents[1]
+# Unsigned local and CI archives use the source build number. Xcode Cloud
+# assigns its own monotonically increasing number when distributing a build.
+APP_VERSION = "2.0.0"
+SOURCE_BUILD = "1"
 SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests", "AppTests")
 RESOLVED_PACKAGES = APP_ROOT / "Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 SETTINGS_GEOMETRY_FILES = ["settingsAbout.json", "settingsAccounts.json", "settingsAppearance.json", "settingsFull.json"]
@@ -240,7 +244,7 @@ def main():
         "device_family": family,
         "requested_runtime": runtime_version,
         "requested_model": model,
-        "application": {"bundle_id": "app.raiun.ios", "version": "0.1.0", "build": "1"},
+        "application": {"bundle_id": "app.raiun.ios", "version": APP_VERSION, "build": SOURCE_BUILD},
         "data_mode": "Debug UI fixtures use --ui-testing; hosted tests use isolated synthetic services/files; default-launch capture has no account",
         "capture_variants": ["light", "dark", "light with system accessibility-extra-large text",
                              "Files and Search with system accessibility-extra-extra-extra-large text"],

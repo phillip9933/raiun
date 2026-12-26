@@ -16,6 +16,20 @@ import archive_check as check
 
 
 class ArchiveCheckTests(unittest.TestCase):
+    def test_archive_identity_matches_both_xcode_targets(self):
+        config = Path(__file__).resolve().parents[2] / "Config"
+        base = (config / "Base.xcconfig").read_text().splitlines()
+        for key, field in (("MARKETING_VERSION", "CFBundleShortVersionString"),
+                           ("CURRENT_PROJECT_VERSION", "CFBundleVersion")):
+            self.assertEqual([line for line in base if line.startswith(key)],
+                             [f"{key} = {check.EXPECTED[field]}"])
+        for target in ("App", "ShareExtension"):
+            lines = (config / f"{target}.xcconfig").read_text().splitlines()
+            self.assertIn('#include "Base.xcconfig"', lines)
+            self.assertFalse(any(line.startswith(("MARKETING_VERSION", "CURRENT_PROJECT_VERSION"))
+                                 for line in lines))
+
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="raiun-archive-check-")
         self.addCleanup(self.temp.cleanup)
