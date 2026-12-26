@@ -88,12 +88,14 @@ public struct EncryptedCameraCreateClient: Sendable {
     try await send(
       review, in: directory, encodedName: encodedName, stage: stage, credential: credential,
       requireSession: requireSession, requireOriginal: requireOriginal, requireCreateContract: true,
-      reserve: {})
+      start: nil)
   }
 
   /// Opt-in fallback. A fresh encrypted random leaf avoids normal collisions.
   /// If-None-Match is still sent, but only a verified server contract can
   /// exclude the remaining check-to-commit race.
+  /// Reserve synchronously at transport submission, after upload preflight.
+  /// A cancelled preflight leaves the original eligible for another pass.
   @discardableResult public func createUnique(
     _ review: EncryptedCameraSelection, name: EncryptedCameraUniqueName,
     in directory: EncryptedDirectory, stage: EncryptedCameraCiphertextStage,
@@ -101,7 +103,7 @@ public struct EncryptedCameraCreateClient: Sendable {
     encode: @Sendable (String) async throws -> String,
     requireSession: @escaping @Sendable () async throws -> Void,
     requireOriginal: @escaping @Sendable () async throws -> Void,
-    reserve: @Sendable (EncryptedCameraUploadReceipt) async throws -> Void
+    reserve: @escaping @MainActor @Sendable (EncryptedCameraUploadReceipt) throws -> Void
   ) async throws -> EncryptedCameraUploadReceipt {
     try await requireSession()
     let encoded = try await name.encode(for: review, using: encode)
@@ -114,7 +116,7 @@ public struct EncryptedCameraCreateClient: Sendable {
       review, in: directory, encodedName: encoded, stage: stage, credential: credential,
       requireSession: requireSession, requireOriginal: requireOriginal,
       requireCreateContract: false,
-      reserve: { try await reserve(receipt) })
+      start: { try reserve(receipt) })
     return receipt
   }
 
@@ -157,7 +159,7 @@ public struct EncryptedCameraCreateClient: Sendable {
     stage: EncryptedCameraCiphertextStage, credential: AccessCredential,
     requireSession: @escaping @Sendable () async throws -> Void,
     requireOriginal: @escaping @Sendable () async throws -> Void, requireCreateContract: Bool,
-    reserve: @Sendable () async throws -> Void
+    start: FileUploadStart?
   ) async throws {
     guard review.matchesDestination(directory), stage.isBound(to: review) else {
       throw EncryptedCameraCreateError.invalidStage
@@ -171,7 +173,7 @@ public struct EncryptedCameraCreateClient: Sendable {
           throw EncryptedCameraCreateError.unsupportedDestination
         }
       },
-      checkOriginal: { _ in }, reserve: reserve)
+      checkOriginal: { _ in }, reserve: {}, start: start)
   }
 
   func sendVaultCreate(
@@ -180,7 +182,7 @@ public struct EncryptedCameraCreateClient: Sendable {
     requireSession: @escaping @Sendable () async throws -> Void,
     requireSubmission: @escaping @Sendable () async throws -> Void,
     checkOriginal: @Sendable ([EncryptedDirectoryEntry]) throws -> Void,
-    reserve: @Sendable () async throws -> Void
+    reserve: @Sendable () async throws -> Void, start: FileUploadStart? = nil
   ) async throws {
     let target = try EncryptedVaultCreateTarget(
       reviewedDirectory: reviewedDirectory, directory: directory,
@@ -219,11 +221,12 @@ public struct EncryptedCameraCreateClient: Sendable {
       let limit = 64 * 1_024
       let response: FileUploadResponse
       if let upload {
-        response = try await upload.upload(request, from: stage.url, maximumResponseBytes: limit)
+        response = try await upload.upload(
+          request, from: stage.url, maximumResponseBytes: limit, start: start, progress: { _ in })
       } else {
         response = try await URLSessionFileUploadTransport(syncAdmission: requireUpload)
           .uploadEncryptedVaultCreate(
-            request, from: stage.url, target: target, maximumResponseBytes: limit)
+            request, from: stage.url, target: target, maximumResponseBytes: limit, start: start)
       }
       try await requireSession()
       guard response.status == 201, response.receivedBytes == 0, response.contentRange == nil,

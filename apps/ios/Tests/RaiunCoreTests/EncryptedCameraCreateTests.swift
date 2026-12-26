@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import RaiunCore
@@ -42,7 +43,7 @@ final class EncryptedCameraCreateTests: XCTestCase {
             encode: { await transport.encode($0) },
             requireSession: { try await transport.requireSession() },
             requireOriginal: { try await transport.requireOriginal() },
-            reserve: { try await transport.reserve($0) })
+            reserve: { try transport.reserve($0) })
           XCTAssertEqual(scenario, .accepted)
         } catch {
           XCTAssertNotEqual(scenario, .accepted)
@@ -129,6 +130,19 @@ final class EncryptedCameraCreateTests: XCTestCase {
       let requests = await fixture.transport.requestMethods
       XCTAssertEqual(requests.filter { $0 == "PUT" }.count, 1)
       if scenario != .incorrectReadback { XCTAssertFalse(requests.contains("GET")) }
+    }
+  }
+
+  func testPreflightInterruptionDoesNotReserveAnUnsentCameraFile() async throws {
+    let fixture = try await Fixture(.interruptedBeforeStart)
+    do {
+      try await fixture.runUnique()
+      XCTFail("Preflight interruption must stop the upload")
+    } catch {
+      let requests = await fixture.transport.requestMethods
+      let receipt = await fixture.transport.receipt
+      XCTAssertEqual(requests, ["PROPFIND"])
+      XCTAssertNil(receipt)
     }
   }
 
@@ -431,7 +445,7 @@ private struct Fixture {
       encode: { await transport.encode($0) },
       requireSession: { try await transport.requireSession() },
       requireOriginal: { try await transport.requireOriginal() },
-      reserve: { try await transport.reserve($0) })
+      reserve: { try transport.reserve($0) })
   }
 
   func recover(_ receipt: EncryptedCameraUploadReceipt) async throws {
@@ -479,7 +493,7 @@ private struct Fixture {
       credential: credential,
       encode: { _ in encoded }, requireSession: { try await transport.requireSession() },
       requireDraft: { try await transport.requireOriginal() },
-      reserve: { try await transport.reserve() })
+      reserve: { try transport.reserve() })
   }
 
   func scan(captureID: UUID = UUID()) throws -> EncryptedVaultScanProposal {
@@ -501,25 +515,31 @@ private struct Fixture {
       requireSession: {
         try await transport.requireSession()
         try await transport.requireOriginal()
-      }, reserve: { try await transport.reserve() })
+      }, reserve: { try transport.reserve() })
   }
 }
 
 private actor CameraCreateTransport: HTTPTransport, FileUploadTransport, FileDownloadTransport {
   enum Scenario {
     case accepted, changedSource, occupied, partialListing, lostReply, incorrectReadback, revoked
-    case lostReplyCommitted, changedAfterReadback
+    case lostReplyCommitted, changedAfterReadback, interruptedBeforeStart
   }
   let parent: URL
   let target: URL
   let bytes: Data
   let scenario: Scenario
-  private(set) var requestMethods: [String] = []
+  private struct Trace {
+    var requests: [String] = []
+    var receipt: EncryptedCameraUploadReceipt?
+    var reserved = false
+  }
+
+  private let trace = Mutex(Trace())
+  var requestMethods: [String] { trace.withLock { $0.requests } }
   private(set) var put: URLRequest?
   private(set) var get: URLRequest?
   private(set) var encodedInput: String?
-  private(set) var receipt: EncryptedCameraUploadReceipt?
-  private var reserved = false
+  var receipt: EncryptedCameraUploadReceipt? { trace.withLock { $0.receipt } }
   private var original: String?
 
   init(parent: URL, target: URL, bytes: Data, scenario: Scenario) {
@@ -533,7 +553,7 @@ private actor CameraCreateTransport: HTTPTransport, FileUploadTransport, FileDow
     guard request.httpMethod == "PROPFIND", request.url == parent else {
       throw CloudError.invalidResponse
     }
-    requestMethods.append("PROPFIND")
+    trace.withLock { $0.requests.append("PROPFIND") }
     let children: [String]
     if scenario == .occupied {
       let alias = parent.appendingPathComponent(target.lastPathComponent.uppercased())
@@ -551,10 +571,19 @@ private actor CameraCreateTransport: HTTPTransport, FileUploadTransport, FileDow
       partial: scenario == .partialListing)
   }
 
+  func upload(
+    _ request: URLRequest, from source: URL, maximumResponseBytes: Int,
+    start: FileUploadStart?, progress: @escaping @Sendable (FileUploadProgress) async -> Void
+  ) async throws -> FileUploadResponse {
+    if scenario == .interruptedBeforeStart { throw CancellationError() }
+    try await start?()
+    return try upload(request, from: source, maximumResponseBytes: maximumResponseBytes)
+  }
+
   func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int) throws
     -> FileUploadResponse
   {
-    requestMethods.append("PUT")
+    trace.withLock { $0.requests.append("PUT") }
     put = request
     guard try Data(contentsOf: source) == bytes else { throw FileUploadError.sourceChanged }
     if scenario == .lostReply || scenario == .lostReplyCommitted { throw CloudError.network }
@@ -565,7 +594,7 @@ private actor CameraCreateTransport: HTTPTransport, FileUploadTransport, FileDow
     _ request: URLRequest, validate: @Sendable (FileDownloadMetadata) async throws -> Void,
     consume: @Sendable (Data) async throws -> Void
   ) async throws {
-    requestMethods.append("GET")
+    trace.withLock { $0.requests.append("GET") }
     get = request
     try await validate(
       FileDownloadMetadata(
@@ -590,11 +619,13 @@ private actor CameraCreateTransport: HTTPTransport, FileUploadTransport, FileDow
     return target.lastPathComponent
   }
 
-  func reserve(_ receipt: EncryptedCameraUploadReceipt? = nil) throws {
-    guard !reserved else { throw EncryptedCameraCreateError.reviewRequired }
-    reserved = true
-    self.receipt = receipt
-    requestMethods.append("RESERVE")
+  nonisolated func reserve(_ receipt: EncryptedCameraUploadReceipt? = nil) throws {
+    try trace.withLock { log in
+      guard !log.reserved else { throw EncryptedCameraCreateError.reviewRequired }
+      log.reserved = true
+      log.receipt = receipt
+      log.requests.append("RESERVE")
+    }
   }
 
   func setOriginal(_ row: String) { original = row }

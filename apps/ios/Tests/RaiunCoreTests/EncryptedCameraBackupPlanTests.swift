@@ -467,6 +467,66 @@ final class EncryptedCameraBackupPlanTests: XCTestCase {
       observedAt: Date(timeIntervalSince1970: 1_200), moreAssets: more)
   }
 
+  func testScheduleRequiresOptInAndReopensOnlyWithOriginalVaultRoute() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let (root, folder) = try await directory()
+    let (_, replaced) = try await directory(childID: "replacement")
+    let proof = Data([3])
+    let initial = try Plan.Setup(
+      photosAfter: activated, account: account, destination: folder, proof: proof)
+    XCTAssertNil(initial.schedule)
+    XCTAssertThrowsError(try initial.scheduling(on: [root], proof: proof))
+    XCTAssertThrowsError(try initial.scheduling(on: [root, replaced], proof: proof))
+    XCTAssertThrowsError(try initial.scheduling(on: [root, folder], proof: Data([4])))
+    let enabled = try initial.scheduling(on: [root, folder], proof: proof)
+    let page = try photoPage([photoRow("one")], setup: enabled, in: folder, more: true)
+    let next = try enabled.advancing(after: page)
+    let key = SymmetricKey(data: Data(repeating: 8, count: 32))
+    let sealed = try next.seal(accountID: account.id, using: key)
+    XCTAssertThrowsError(try Plan.Setup(opening: sealed, accountID: "other", using: key))
+    let restored = try Plan.Setup(opening: sealed, accountID: account.id, using: key)
+    let schedule = try XCTUnwrap(restored.schedule)
+    XCTAssertEqual(schedule, enabled.schedule)
+    XCTAssertFalse(schedule.matches(root: root, proof: Data([4])))
+    let resolved = try await schedule.resolve(root: root, proof: proof) { _ in [replaced, folder] }
+    XCTAssertTrue(resolved.last?.sameVaultLocation(as: folder) == true)
+    for children in [[], [replaced], [folder, folder]] {
+      do {
+        _ = try await schedule.resolve(root: root, proof: proof) { _ in children }
+        XCTFail("Missing, replaced or ambiguous destination must stop the schedule")
+      } catch Plan.Failure.changedSelection {}
+    }
+    let disabled = restored.stoppingSchedule()
+    XCTAssertNil(disabled.schedule)
+    XCTAssertEqual(disabled.photoCursor, restored.photoCursor)
+    XCTAssertNotEqual(
+      try disabled.scheduling(on: [root, folder], proof: proof).schedule?.consentID,
+      schedule.consentID)
+    XCTAssertThrowsError(try disabled.advancing(after: page))
+    XCTAssertEqual(
+      try photoPage([photoRow("one")], setup: disabled, in: folder)
+        .items.first?.receipt.storageName, page.items.first?.receipt.storageName)
+  }
+
+  func testScheduledFilesStillRequireOriginalGrantAndExcludeLegacyApprovals() async throws {
+    let account = EncryptedSpaceFixtures.account
+    let (root, folder) = try await directory()
+    let proof = Data([3])
+    let legacy = try Plan.Setup(
+      sourceID: source, profileRevision: UUID(), activatedAt: activated,
+      account: account, destination: folder, proof: proof)
+    XCTAssertThrowsError(try legacy.scheduling(on: [root, folder], proof: proof))
+    let initial = try Plan.Setup(
+      grant: grant(account), folderDigest: Data(repeating: 1, count: 32),
+      activatedAt: activated, account: account, destination: folder, proof: proof)
+    let enabled = try initial.scheduling(on: [root, folder], proof: proof)
+    XCTAssertEqual(enabled.stoppingSchedule(), initial)
+    XCTAssertThrowsError(
+      try enabled.selection(
+        profileRevision: UUID(), grant: nil, account: account,
+        destination: folder, proof: proof))
+  }
+
   func testPhotosApprovalReopensOnlyAtBoundVaultWithoutFilesGrant() async throws {
     let account = EncryptedSpaceFixtures.account
     let (root, folder) = try await directory()

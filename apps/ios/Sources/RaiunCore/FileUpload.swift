@@ -372,11 +372,11 @@ public struct URLSessionFileUploadTransport: FileUploadTransport {
 
   func uploadEncryptedVaultCreate(
     _ request: URLRequest, from source: URL, target: EncryptedVaultCreateTarget,
-    maximumResponseBytes: Int
+    maximumResponseBytes: Int, start: FileUploadStart? = nil
   ) async throws -> FileUploadResponse {
     guard syncAdmission != nil else { throw FileUploadError.invalidRequest }
     return try await upload(
-      request, from: source, maximumResponseBytes: maximumResponseBytes, start: nil,
+      request, from: source, maximumResponseBytes: maximumResponseBytes, start: start,
       progress: { _ in }, encryptedCreate: target)
   }
 

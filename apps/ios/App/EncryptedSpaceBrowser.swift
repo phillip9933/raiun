@@ -248,7 +248,10 @@
     private var directories: [EncryptedDirectory] = []
     private var folderRows: [FolderRow] = []
     private var pdfCiphertext: EncryptedFileCiphertext?
-    private let cameraContinuation = VaultCameraContinuation()
+    private var cameraContinuation = VaultCameraContinuation()
+    @Published private(set) var cameraAutomation = VaultCameraAutomation()
+    private var scheduledCameraLoop: Task<Void, Never>?
+    private var scheduledCameraWork: Task<Void, Never>?
     private var folderSharesID: UUID?
     private var rootRenameID: UUID?
     private var rootCreationID: UUID?
@@ -665,8 +668,20 @@
         if keepsBiometricAttemptCovered(pending.request.presentationID, owner: scene) { return }
         revoke(pending.request.presentationID)
       } else if state != .active {
+        if let owner = admission?.imageScene?.id, owner != scene { return }
         revoke(leavingForeground: true)
       }
+    }
+
+    func sceneDisconnected(_ scene: AppLockSceneState.ID?) {
+      // A detached unrelated window must not retire a still-active owner.
+      // Missing identity or a pending authentication remains fail-closed.
+      if biometricPrompt == nil, let owner = admission?.imageScene?.id,
+        let scene, owner != scene
+      {
+        return
+      }
+      revoke()
     }
 
     func enrollBiometrics(_ id: UUID, in store: AppStore) {
@@ -1410,7 +1425,15 @@
       folderRows.removeAll()
       let pending = operation
       let pendingOfflineStatus = offlineStatusTask
+      let scheduled = scheduledCameraWork
+      scheduledCameraLoop?.cancel()
+      scheduledCameraLoop = nil
+      scheduledCameraWork = nil
+      cameraAutomation = VaultCameraAutomation()
       let finishingUpload = leavingForeground && cameraContinuation.leaveForeground()
+      if !finishingUpload { scheduled?.cancel() }
+      // A simultaneous browser request never inherits the camera assertion.
+      if scheduled != nil { pending?.cancel() }
       if !finishingUpload {
         cameraContinuation.cancel()
         pending?.cancel()
@@ -1429,6 +1452,7 @@
       retirement = Task { @MainActor in
         if finishingUpload { await owner?.seal() }
         await pending?.value
+        await scheduled?.value
         await pendingOfflineStatus?.value
         if !finishingUpload { await owner?.seal() }
         retirement = nil
@@ -1478,6 +1502,7 @@
       directoryPageIndex = 0
       offlinePageRevision = UUID()
       phase = .directory(folderRows.map(\.row), nested: route.count > 1)
+      startAutomaticCamera(permit, in: store)
     }
 
     private func directoryRows(
@@ -1519,6 +1544,7 @@
 
     private func failBrowse(_ permit: Admission, in store: AppStore) async {
       guard canUse(permit, in: store) else { return }
+      if let run = cameraAutomation.runID { cancelAutomaticCamera(run, status: .paused) }
       await session?.owner.seal()
       guard canUse(permit, in: store) else { return }
       session = nil
@@ -2200,7 +2226,7 @@
       var reservedCount = 0
       var uploadedCount = 0
 
-      // This approval is specific to one visible review and never enters saved settings.
+      // Manual continuation is temporary. A saved schedule has separate explicit consent.
       var finishCurrentUpload = false
       private(set) var watchID: UUID?
 
@@ -2260,45 +2286,200 @@
     ) {
       guard locationChange == nil, imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
         let permit = admitted(presentation, in: store), case .directory(_, true) = phase,
-        let directory = directories.last, let active = session, operation == nil
+        let directory = directories.last, let active = session, operation == nil,
+        cameraAutomation.status != .uploading
       else { return }
+      if let run = cameraAutomation.runID { cancelAutomaticCamera(run, status: .idle) }
       do {
-        let account = try store.folderBackupsAccount(permit.context)
         let saved = try AccountStorage().offlineVaultFileStore(account: permit.context.account)
           .cameraSetup()
-        // Profile-backed sources are optional. A damaged ordinary backup list
-        // must not prevent the user from forgetting a dedicated camera grant.
-        let profiles = try? store.folderBackupProfiles(session: permit.context)
-        var review = VaultCameraBackupReview(
-          sources: profiles?.profiles.map(VaultCameraBackupReview.Source.init) ?? [],
-          profileRevision: profiles?.revision, profilesUnavailable: profiles == nil, saved: saved)
-        if let saved, let picked = try saved.pickedFolder(account: account) {
-          guard !review.sources.contains(where: { $0.id == saved.sourceID }) else {
-            throw EncryptedCameraBackupPlan.Failure.duplicateIdentity
-          }
-          review.sources.append(.init(id: saved.sourceID, picked: picked))
-        }
-        if let saved, saved.usesPhotos {
-          review.selection = try? saved.photoSelection(
-            account: account, destination: directory, proof: active.proof.opaqueProof)
-          review.sourceID = review.selection?.sourceID
-        } else if let saved, let profile = review.sources.first(where: { $0.id == saved.sourceID })
-        {
-          // Rebinding a preference does not open Files. Check the resolved
-          // directory again inside each user-requested coordinated scan.
-          review.selection = try? saved.selection(
-            profileRevision: profiles?.revision,
-            grant: profile.source.cameraGrant(sourceID: profile.id, account: account),
-            account: account, destination: directory,
-            proof: active.proof.opaqueProof)
-          review.sourceID = review.selection?.sourceID
-          if review.selection == nil { review.sources.removeAll { $0.picked != nil } }
-        }
-        cameraReview = review
+        cameraReview = try cameraSetupReview(
+          saved, destination: directory, active: active, permit: permit, in: store)
       } catch {
         cameraReview = VaultCameraBackupReview(sources: [], profileRevision: nil, result: .failed)
       }
       phase = .cameraBackupReview
+    }
+
+    private func cameraSetupReview(
+      _ saved: EncryptedCameraBackupPlan.Setup?, destination directory: EncryptedDirectory,
+      active: Session, permit: Admission, in store: AppStore
+    ) throws -> VaultCameraBackupReview {
+      let account = try store.folderBackupsAccount(permit.context)
+      // Profile-backed sources are optional. A damaged ordinary backup list
+      // must not prevent the user from forgetting a dedicated camera grant.
+      let profiles = try? store.folderBackupProfiles(session: permit.context)
+      var review = VaultCameraBackupReview(
+        sources: profiles?.profiles.map(VaultCameraBackupReview.Source.init) ?? [],
+        profileRevision: profiles?.revision, profilesUnavailable: profiles == nil, saved: saved)
+      if let saved, let picked = try saved.pickedFolder(account: account) {
+        guard !review.sources.contains(where: { $0.id == saved.sourceID }) else {
+          throw EncryptedCameraBackupPlan.Failure.duplicateIdentity
+        }
+        review.sources.append(.init(id: saved.sourceID, picked: picked))
+      }
+      if let saved, saved.usesPhotos {
+        review.selection = try? saved.photoSelection(
+          account: account, destination: directory, proof: active.proof.opaqueProof)
+        review.sourceID = review.selection?.sourceID
+      } else if let saved, let profile = review.sources.first(where: { $0.id == saved.sourceID }) {
+        // Rebinding a preference does not open Files. Check the resolved
+        // directory again inside each user-requested coordinated scan.
+        review.selection = try? saved.selection(
+          profileRevision: profiles?.revision,
+          grant: profile.source.cameraGrant(sourceID: profile.id, account: account),
+          account: account, destination: directory,
+          proof: active.proof.opaqueProof)
+        review.sourceID = review.selection?.sourceID
+        if review.selection == nil { review.sources.removeAll { $0.picked != nil } }
+      }
+      return review
+    }
+
+    // A scheduled pass uses the same review, source checks, and journal as a
+    // manual pass. Its task and verified destination are independent of browsing.
+    private var cameraWork: Task<Void, Never>? {
+      get { cameraAutomation.runID == nil ? operation : scheduledCameraWork }
+      set {
+        if cameraAutomation.runID == nil {
+          operation = newValue
+        } else {
+          scheduledCameraWork = newValue
+        }
+      }
+    }
+
+    private var cameraRoute: [EncryptedDirectory] {
+      cameraAutomation.runID == nil ? directories : cameraAutomation.route
+    }
+
+    private func allowsCameraWork(_ watch: UUID?) -> Bool {
+      guard cameraWork == nil else { return false }
+      if cameraAutomation.runID != nil {
+        return watch != nil && cameraReview?.watchID == watch && automaticCameraIsCurrent
+      }
+      if case .cameraBackupReview = phase { return true }
+      return false
+    }
+
+    private var automaticCameraIsCurrent: Bool {
+      cameraAutomation.admits(
+        cameraReview?.saved, active: UIApplication.shared.applicationState == .active,
+        protected: UIApplication.shared.isProtectedDataAvailable)
+    }
+
+    private func finishCameraWork(_ permit: Admission, run: UUID?) {
+      if let run {
+        if cameraAutomation.runID == run { scheduledCameraWork = nil }
+      } else {
+        finish(permit)
+      }
+    }
+
+    func setAutomaticCamera(
+      _ enabled: Bool, presentation: UUID, reviewID: UUID, in store: AppStore
+    ) {
+      guard !store.isUITest, let permit = admitted(presentation, in: store),
+        canUseImage(permit, in: store), case .cameraBackupReview = phase, operation == nil,
+        let active = session, var review = cameraReview, review.id == reviewID,
+        !review.busy, let saved = review.saved, enabled != (saved.schedule != nil)
+      else { return }
+      do {
+        let storage = try AccountStorage().offlineVaultFileStore(account: permit.context.account)
+        let updated: EncryptedCameraBackupPlan.Setup
+        if enabled {
+          guard review.selection?.sourceID == saved.sourceID, review.sourceID == saved.sourceID,
+            UIApplication.shared.applicationState == .active,
+            UIApplication.shared.isProtectedDataAvailable
+          else { throw CancellationError() }
+          _ = try requireCameraSetup(review, permit: permit, in: store)
+          updated = try saved.scheduling(on: directories, proof: active.proof.opaqueProof)
+        } else {
+          // Revocation never requires Photos or Files permission.
+          updated = saved.stoppingSchedule()
+        }
+        try storage.replaceCameraSetup(saved, with: updated)
+        review.id = UUID()
+        review.saved = updated
+        cameraAutomation = VaultCameraAutomation()
+        review.result = .idle
+        review.uniqueCandidates = []
+        review.uploadable = []
+      } catch {
+        review.result = .failed
+      }
+      cameraReview = review
+    }
+
+    func pauseAutomaticCamera(_ presentation: UUID, in store: AppStore) {
+      guard admitted(presentation, in: store) != nil, let run = cameraAutomation.runID else {
+        return
+      }
+      cancelAutomaticCamera(run, status: .paused)
+    }
+
+    private func cancelAutomaticCamera(_ run: UUID, status: VaultCameraAutomation.Status) {
+      guard cameraAutomation.runID == run else { return }
+      cameraAutomation.end(run, status: status)
+      scheduledCameraLoop?.cancel()
+      scheduledCameraLoop = nil
+      scheduledCameraWork?.cancel()
+      scheduledCameraWork = nil
+      cameraContinuation.cancel()
+      cameraContinuation = VaultCameraContinuation()
+      cameraReview = nil
+    }
+
+    private func startAutomaticCamera(_ permit: Admission, in store: AppStore) {
+      guard !permit.offlineOnly, !store.isUITest, canUseImage(permit, in: store),
+        let active = session, case .directory = phase, cameraReview == nil,
+        UIApplication.shared.applicationState == .active,
+        UIApplication.shared.isProtectedDataAvailable,
+        cameraAutomation.status == .idle,
+        let setup = try? AccountStorage().offlineVaultFileStore(account: permit.context.account)
+          .cameraSetup(), let schedule = setup.schedule,
+        schedule.matches(root: active.root, proof: active.proof.opaqueProof),
+        let run = cameraAutomation.start(schedule.consentID)
+      else { return }
+      // A manual review may still be draining its final encrypted upload.
+      let previous = operation
+      scheduledCameraLoop = Task { @MainActor in
+        defer { cancelAutomaticCamera(run, status: .needsReview) }
+        await previous?.value
+        guard !Task.isCancelled, cameraAutomation.runID == run else { return }
+        do {
+          let require: @MainActor @Sendable () throws -> Void = {
+            try self.requireImage(permit, in: store)
+            guard self.cameraAutomation.runID == run,
+              UIApplication.shared.applicationState == .active,
+              UIApplication.shared.isProtectedDataAvailable,
+              try AccountStorage().offlineVaultFileStore(account: permit.context.account)
+                .cameraSetup() == setup
+            else { throw CancellationError() }
+          }
+          try require()
+          let route = try await schedule.resolve(
+            root: active.root, proof: active.proof.opaqueProof
+          ) { parent in
+            try await store.encryptedSpaceChildren(
+              parent, context: permit.context, sessionEpoch: permit.id,
+              requireCompleteResponse: true, require: require
+            ).compactMap(\.folder)
+          }
+          try require()
+          guard let destination = route.last else { return }
+          var review = try cameraSetupReview(
+            setup, destination: destination, active: active, permit: permit, in: store)
+          guard review.beginWatching(), let token = review.watchID else { return }
+          try cameraAutomation.bind(route, run: run)
+          review.finishCurrentUpload = true
+          cameraReview = review
+          await runCameraWatch(token, presentation: permit.id, in: store)
+        } catch {
+          // The deferred transition stops this run. Never retry an uncertain write.
+          return
+        }
+      }
     }
 
     func pickCameraFolder(
@@ -2397,6 +2578,7 @@
             destination: directory,
             proof: active.proof.opaqueProof)
           try storage.replaceCameraSetup(review.saved, with: setup)
+          cameraAutomation = VaultCameraAutomation()
           review.id = UUID()
           review.sources.removeAll { $0.picked != nil && $0.id != sourceID }
           review.saved = setup
@@ -2422,6 +2604,7 @@
         review.id = UUID()
         review.sources.removeAll { $0.picked != nil }
         review.saved = nil
+        cameraAutomation = VaultCameraAutomation()
         review.selection = nil
         review.sourceID = nil
         review.result = .idle
@@ -2435,7 +2618,9 @@
       _ review: VaultCameraBackupReview, permit: Admission, in store: AppStore
     ) throws -> OfflineVaultFileStore {
       try requireImage(permit, in: store)
-      guard cameraReview?.id == review.id else { throw FolderBackupProfileError.changed }
+      guard cameraReview?.id == review.id,
+        cameraAutomation.runID == nil || automaticCameraIsCurrent
+      else { throw FolderBackupProfileError.changed }
       if review.photosSelected {
         guard PhotoBackupMetadataServices.live.status() == .full else {
           throw PhotoBackupReviewError.permission
@@ -2506,6 +2691,7 @@
             proof: active.proof.opaqueProof)
           let storage = try AccountStorage().offlineVaultFileStore(account: permit.context.account)
           try storage.replaceCameraSetup(review.saved, with: setup)
+          cameraAutomation = VaultCameraAutomation()
           review.sources.removeAll { $0.picked != nil }
           review.id = UUID()
           review.sourceID = setup.sourceID
@@ -2527,18 +2713,19 @@
     ) {
       guard !store.isUITest, let permit = admitted(presentation, in: store),
         canUseImage(permit, in: store), let active = session, var review = cameraReview,
-        case .cameraBackupReview = phase, review.id == reviewID, operation == nil,
+        allowsCameraWork(watchID), review.id == reviewID,
         review.watchID == watchID, review.photosSelected, let saved = review.saved
       else { return }
-      let route = directories
+      let route = cameraRoute
       let previous = review.result
       review.id = UUID()
       review.result = .checking
       review.uploadedCount = 0
       review.skippedPhotos = 0
       cameraReview = review
-      operation = Task { @MainActor in
-        defer { finish(permit) }
+      let run = cameraAutomation.runID
+      cameraWork = Task { @MainActor in
+        defer { finishCameraWork(permit, run: run) }
         do {
           let storage = try requireCameraSetup(review, permit: permit, in: store)
           var setup = saved
@@ -2618,17 +2805,18 @@
     ) {
       guard !store.isUITest, let permit = admitted(presentation, in: store),
         canUseImage(permit, in: store), let active = session, var review = cameraReview,
-        case .cameraBackupReview = phase, review.id == reviewID, operation == nil,
+        allowsCameraWork(watchID), review.id == reviewID,
         review.watchID == watchID, review.photosSelected,
         case .photos(let page, let pending) = review.result, let first = pending.first
       else { return }
-      let route = directories
+      let route = cameraRoute
       review.id = UUID()
       review.result = .uploading(first.label)
       review.uploadedCount = 0
       cameraReview = review
-      operation = Task { @MainActor in
-        defer { finish(permit) }
+      let run = cameraAutomation.runID
+      cameraWork = Task { @MainActor in
+        defer { finishCameraWork(permit, run: run) }
         do {
           let account = try store.folderBackupsAccount(permit.context)
           let client = EncryptedCameraCreateClient(account: account)
@@ -2689,15 +2877,16 @@
           let access = try await store.credential(permit.context.account)
           let destination = try await recheckWriteRoute(
             route, session: active, permit: permit, in: store)
-          defer { cameraContinuation.finish() }
+          let assertion = cameraContinuation
+          defer { assertion.finish() }
           let submitted = try await client.createUnique(
             checked, name: unique, in: destination, stage: stage,
             credential: access,
             encode: { try await active.owner.encodeName($0, scope: active.scope) },
             requireSession: requireSession, requireOriginal: requireOriginal,
             reserve: { receipt in
-              try await self.reserveCameraDelivery(
-                receipt, id: item.receipt,
+              try self.reserveCameraDelivery(
+                receipt, id: item.receipt, assertion: assertion,
                 review: review, permit: permit, in: store)
             })
           try requireCameraUploadSource(review, permit: permit, in: store)
@@ -2725,7 +2914,7 @@
 
     func endCameraWatch(_ token: UUID) {
       guard var review = cameraReview, review.endWatching(token) else { return }
-      operation?.cancel()
+      cameraWork?.cancel()
       cameraReview = review
     }
 
@@ -2733,8 +2922,10 @@
       defer { endCameraWatch(token) }
       guard let permit = admitted(presentation, in: store) else { return }
       while canUseImage(permit, in: store), let review = cameraReview, review.watchID == token {
+        let run = cameraAutomation.runID
+        if let run { cameraAutomation.update(.checking, run: run) }
         compareCameraSource(presentation, reviewID: review.id, in: store, watchID: token)
-        guard let check = operation else { return }
+        guard let check = cameraWork else { return }
         await check.value
         guard canUseImage(permit, in: store), let ready = cameraReview, ready.watchID == token
         else { return }
@@ -2745,12 +2936,16 @@
         default: return
         }
         if needsDelivery {
+          if let run { cameraAutomation.update(.uploading, run: run) }
           startCameraDelivery(
             file: nil, presentation: presentation, reviewID: ready.id, in: store, watchID: token)
-          guard let delivery = operation else { return }
+          guard let delivery = cameraWork else { return }
           await delivery.value
           guard cameraReview?.watchID == token, case .backupFinished? = cameraReview?.result
           else { return }
+        }
+        if let run {
+          cameraAutomation.update(.waiting(cameraReview?.uploadedCount ?? 0), run: run)
         }
         do { try await Task.sleep(for: .seconds(900)) } catch { return }
       }
@@ -2768,13 +2963,13 @@
       guard cameraReview?.watchID == watchID, let permit = admitted(presentation, in: store),
         canUseImage(permit, in: store),
         let active = session, var review = cameraReview, let selection = review.selection,
-        case .cameraBackupReview = phase, operation == nil,
+        allowsCameraWork(watchID),
         review.id == reviewID, review.sourceID == selection.sourceID,
         review.saved != nil,
         let profile = review.sources.first(where: { $0.id == selection.sourceID })
       else { return }
       let id = review.id
-      let route = directories
+      let route = cameraRoute
       let retained: EncryptedCameraBackupPlan.ReviewPages?
       let clock: ContinuousClock.Instant
       if let page {
@@ -2790,8 +2985,9 @@
       review.result = .checking
       review.uploadedCount = 0
       cameraReview = review
-      operation = Task { @MainActor in
-        defer { finish(permit) }
+      let run = cameraAutomation.runID
+      cameraWork = Task { @MainActor in
+        defer { finishCameraWork(permit, run: run) }
         do {
           let account = try store.folderBackupsAccount(permit.context)
           _ = try requireCameraSetup(review, permit: permit, in: store)
@@ -2898,7 +3094,7 @@
       guard let permit = admitted(presentation, in: store), canUseImage(permit, in: store),
         case .uploading? = cameraReview?.result, let review = cameraReview, review.watchID == nil
       else { return }
-      operation?.cancel()
+      cameraWork?.cancel()
       cameraReview?.id = UUID()
       cameraReview?.result = .backupStopped(review.uploadedCount)
     }
@@ -2915,11 +3111,11 @@
         let permit = admitted(presentation, in: store),
         canUseImage(permit, in: store),
         let active = session, var review = cameraReview, review.id == reviewID,
-        case .cameraBackupReview = phase, operation == nil,
+        allowsCameraWork(watchID),
         case .candidates(_, _, let page, let pages, let clock) = review.result,
         let saved = review.saved, saved.canPrepareUpload,
         let source = review.sources.first(where: { $0.id == review.sourceID }),
-        let directory = directories.last,
+        let directory = cameraRoute.last,
         let account = try? store.folderBackupsAccount(permit.context)
       else { return }
       let client = EncryptedCameraCreateClient(account: account)
@@ -2932,7 +3128,7 @@
         files = review.uniqueCandidates
       }
       let admission = CameraDelivery(
-        page: page, pages: pages, clock: clock, route: directories,
+        page: page, pages: pages, clock: clock, route: cameraRoute,
         account: account, source: source.source, setup: saved,
         profileRevision: review.profileRevision)
       guard let label = files.first?.path.first else { return }
@@ -2942,8 +3138,9 @@
       review.uploadedCount = 0
       cameraReview = review
       let confirmedReview = review
-      operation = Task { @MainActor in
-        defer { finish(permit) }
+      let run = cameraAutomation.runID
+      cameraWork = Task { @MainActor in
+        defer { finishCameraWork(permit, run: run) }
         do {
           var count = 0
           for candidate in files {
@@ -3027,14 +3224,16 @@
           let destination = try await recheckWriteRoute(
             job.route, session: active, permit: permit, in: store)
           if let unique {
-            defer { cameraContinuation.finish() }
+            let assertion = cameraContinuation
+            defer { assertion.finish() }
             let submitted = try await client.createUnique(
               checked, name: unique, in: destination, stage: stage, credential: access,
               encode: { try await active.owner.encodeName($0, scope: active.scope) },
               requireSession: requireSession, requireOriginal: requireOriginal,
               reserve: { receipt in
-                try await self.reserveCameraDelivery(
-                  receipt, id: receiptID, review: review, permit: permit, in: store)
+                try self.reserveCameraDelivery(
+                  receipt, id: receiptID, assertion: assertion, review: review, permit: permit,
+                  in: store)
               })
             try requireCameraUploadSource(review, permit: permit, in: store)
             try storage.confirmIndexedCameraUpload(submitted, id: receiptID)
@@ -3049,21 +3248,27 @@
 
     private func reserveCameraDelivery(
       _ receipt: EncryptedCameraUploadReceipt, id: EncryptedCameraUploadID,
-      review: VaultCameraBackupReview, permit: Admission, in store: AppStore
+      assertion: VaultCameraContinuation, review: VaultCameraBackupReview, permit: Admission,
+      in store: AppStore
     ) throws {
+      guard assertion === cameraContinuation else { throw CancellationError() }
       try requireCameraUpload(review, permit: permit, in: store)
       let storage = try requireCameraSetup(review, permit: permit, in: store)
+      if review.finishCurrentUpload, let pending = cameraWork {
+        try assertion.begin(
+          eligible: { [weak store] in
+            guard let store else { return false }
+            return store.appLock.accepts(permit.lock)
+              && store.searchContextIsCurrent(permit.context)
+              && store.appLock.confirmedSettings?.enabled == false
+              && !store.appLock.settingsChangeInProgress
+              && UIApplication.shared.isProtectedDataAvailable
+          }, cancel: { pending.cancel() })
+      }
+      // Stay on the main actor from the final check through reservation and task start.
+      try requireCameraUpload(review, permit: permit, in: store)
       try storage.reserveCameraUpload(receipt, id: id)
       try storage.ensureUploadIndexed(receipt, id: id)
-      guard review.finishCurrentUpload, let pending = operation else { return }
-      try cameraContinuation.begin(
-        eligible: { [weak store] in
-          guard let store else { return false }
-          return store.appLock.accepts(permit.lock) && store.searchContextIsCurrent(permit.context)
-            && store.appLock.confirmedSettings?.enabled == false
-            && !store.appLock.settingsChangeInProgress
-            && UIApplication.shared.isProtectedDataAvailable
-        }, cancel: { pending.cancel() })
     }
 
     private func requireCameraUpload(
@@ -3075,7 +3280,9 @@
           throw PhotoBackupReviewError.permission
         }
       }
-      guard cameraReview?.id == review.id, case .uploading? = cameraReview?.result else {
+      guard cameraAutomation.runID == nil || automaticCameraIsCurrent,
+        cameraReview?.id == review.id, case .uploading? = cameraReview?.result
+      else {
         throw CancellationError()
       }
     }
@@ -3124,6 +3331,7 @@
       }
       operation?.cancel()
       phase = .directory(folderRows.map(\.row), nested: directories.count > 1)
+      startAutomaticCamera(permit, in: store)
     }
   }
 

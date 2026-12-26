@@ -7,6 +7,33 @@
 
   @MainActor
   final class VaultCameraBackupReviewTests: XCTestCase {
+    func testSavedRunCannotOutliveSessionOrUseReplacedApproval() async throws {
+      let (account, proof, _, _, folder) = try await vaultFixture()
+      let root = EncryptedDirectory(root: proof)
+      let route = [root, folder]
+      let saved = try EncryptedCameraBackupPlan.Setup(
+        photosAfter: Date(), account: account, destination: folder, proof: proof.opaqueProof)
+      let enabled = try saved.scheduling(on: route, proof: proof.opaqueProof)
+      let replacement = try saved.scheduling(on: route, proof: proof.opaqueProof)
+      var automation = VaultCameraAutomation()
+      let consent = try XCTUnwrap(enabled.schedule?.consentID)
+      let run = try XCTUnwrap(automation.start(consent))
+      XCTAssertNil(automation.start(consent))
+      XCTAssertFalse(automation.admits(enabled, active: true, protected: true))
+      XCTAssertThrowsError(try automation.bind(route, run: UUID()))
+      try automation.bind(route, run: run)
+      XCTAssertTrue(automation.admits(enabled, active: true, protected: true))
+      XCTAssertFalse(automation.admits(enabled, active: false, protected: true))
+      XCTAssertFalse(automation.admits(enabled, active: true, protected: false))
+      XCTAssertFalse(automation.admits(replacement, active: true, protected: true))
+      XCTAssertFalse(automation.admits(saved, active: true, protected: true))
+      automation.end(run, status: .paused)
+      XCTAssertTrue(automation.route.isEmpty)
+      XCTAssertNil(automation.start(consent))
+      automation.update(.uploading, run: run)
+      XCTAssertEqual(automation.status, .paused)
+    }
+
     func testStaleFilesSourceWithdrawsReviewAndPreservesSavedSetup() async throws {
       let initial = try await checkingReview()
       for error: any Error in [

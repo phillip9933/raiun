@@ -112,8 +112,12 @@ public enum EncryptedCameraBackupPlan {
 
       var picked: PickedFolder? = nil
       var photoCursor: PhotoBackupPageCursor? = nil
+      var schedule: EncryptedCameraSchedule? = nil
 
       var validSource: Bool {
+        if let schedule {
+          guard version != nil, schedule.valid(for: destinationDigest) else { return false }
+        }
         if version == 4 {
           return picked == nil && profileRevision == nil && grantDigest == nil
             && folderDigest == nil
@@ -144,6 +148,33 @@ public enum EncryptedCameraBackupPlan {
     public var canPrepareUpload: Bool { record.folderDigest != nil || usesPhotos }
     public var usesPhotos: Bool { record.version == 4 }
     public var photoCursor: PhotoBackupPageCursor? { record.photoCursor }
+
+    public var schedule: EncryptedCameraSchedule? { record.schedule }
+
+    /// A replacement setup starts with no consent, even for the same source.
+    public func scheduling(on route: [EncryptedDirectory], proof: Data) throws -> Self {
+      guard canPrepareUpload, schedule == nil else { throw Failure.invalidSelection }
+      var updated = record
+      updated.schedule = try EncryptedCameraSchedule(
+        route: route, proof: proof, destination: record.destinationDigest)
+      return Self(record: updated, binding: binding)
+    }
+
+    public func stoppingSchedule() -> Self {
+      var updated = record
+      updated.schedule = nil
+      return Self(record: updated, binding: binding)
+    }
+
+    private init(record: Record, binding: Data) {
+      self.record = record
+      self.binding = binding
+    }
+
+    private var storedLimit: Int {
+      // At most 32 authenticated path fingerprints. Keep legacy sizes unchanged.
+      record.picked != nil ? Self.maximumStoredBytes : (record.schedule == nil ? 1_024 : 4_096)
+    }
 
     /// Only the destination and cutoff are saved. Every review still requires
     /// full Photos authorization and a fresh unlocked vault session.
@@ -303,7 +334,7 @@ public enum EncryptedCameraBackupPlan {
       encoder.outputFormatting = [.withoutEscapingSlashes]
       let box = try AES.GCM.seal(
         encoder.encode(record), using: key, authenticating: binding)
-      guard let bytes = box.combined, bytes.count <= Self.maximumStoredBytes else {
+      guard let bytes = box.combined, bytes.count <= storedLimit else {
         throw Failure.invalidSelection
       }
       return bytes
@@ -317,7 +348,7 @@ public enum EncryptedCameraBackupPlan {
       let contents = try AES.GCM.open(
         AES.GCM.SealedBox(combined: bytes), using: key, authenticating: binding)
       record = try JSONDecoder().decode(Record.self, from: contents)
-      guard record.validSource, record.picked != nil || bytes.count <= 1_024,
+      guard record.validSource, bytes.count <= storedLimit,
         record.destinationDigest.count == 32,
         activatedAt.timeIntervalSinceReferenceDate.isFinite
       else { throw Failure.invalidSelection }

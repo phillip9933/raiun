@@ -53,6 +53,28 @@
       XCTAssertNil(browser.start(in: store))
     }
 
+    func testVaultStaysWithActiveOwnerWhenUnrelatedSceneCloses() async throws {
+      let store = AppStore()
+      store.adoptUITest(
+        account: UITestFiles.account, space: UITestFiles.space, items: [], sampleMode: false)
+      let browser = store.encryptedSpaceBrowser
+      let owner = store.appLock.registerScene(state: .active, at: 1)
+      let other = store.appLock.registerScene(state: .active, at: 1)
+      let view = try XCTUnwrap(browser.start(in: store, ownerScene: owner))
+      browser.biometricSceneChanged(.inactive, in: other)
+      store.appLock.sceneChanged(other, to: .inactive, at: 2)
+      browser.sceneDisconnected(other)
+      store.appLock.unregisterScene(other, at: 3)
+      XCTAssertTrue(browser.imageIsCurrent(view.id, ownerScene: owner, in: store))
+      browser.biometricSceneChanged(.inactive, in: owner)
+      assertClosed(browser.state(for: view.id, in: store))
+      await browser.drain()
+      let reopened = try XCTUnwrap(browser.start(in: store, ownerScene: owner))
+      browser.sceneDisconnected(owner)
+      assertClosed(browser.state(for: reopened.id, in: store))
+      await browser.drain()
+    }
+
     func testImagePreviewRequiresExactActiveOwnerSceneRevision() async throws {
       let store = AppStore()
       store.adoptUITest(

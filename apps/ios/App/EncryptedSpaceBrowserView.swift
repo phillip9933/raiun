@@ -413,11 +413,14 @@
             }
             .disabled(model.snapshotProgress != nil)
           }
+          if !picking && !presentation.offlineOnly {
+            VaultCameraStatusView(model: model, presentation: presentation.id)
+          }
           if nested, !picking {
             Button("Camera backup review", systemImage: "photo.stack") {
               model.openCameraBackupReview(presentation.id, ownerScene: sceneID, in: store)
             }
-            .disabled(model.snapshotProgress != nil)
+            .disabled(model.snapshotProgress != nil || model.cameraAutomation.status == .uploading)
             .accessibilityIdentifier("vault.camera-backup.open")
           }
           if !picking {

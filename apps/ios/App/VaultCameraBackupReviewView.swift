@@ -15,6 +15,7 @@
     @State private var confirmingRemoval = false
     @State private var confirmingUpload = false
     @State private var upload: CameraUpload?
+    @State private var scheduleApproval: UUID?
     @State private var confirmingWatch = false
     @State private var confirmingBackup = false
     @State private var backupReviewID: UUID?
@@ -38,6 +39,53 @@
       return category + " · " + source.name
     }
 
+    @ViewBuilder private func scheduleControl(
+      _ review: EncryptedSpaceBrowser.VaultCameraBackupReview
+    ) -> some View {
+      let enabled = review.saved?.schedule != nil
+      if enabled
+        || (review.saved?.canPrepareUpload == true && review.selection != nil
+          && review.sourceID == review.saved?.sourceID)
+      {
+        Toggle(
+          "Back up on vault unlock",
+          isOn: Binding(
+            get: { enabled },
+            set: { requested in
+              if requested {
+                scheduleApproval = review.id
+              } else {
+                model.setAutomaticCamera(
+                  false, presentation: presentation, reviewID: review.id, in: store)
+              }
+            })
+        )
+        .disabled(review.busy)
+        .accessibilityIdentifier("vault.camera.schedule")
+        .confirmationDialog(
+          "Enable automatic camera backup?",
+          isPresented: Binding(
+            get: { scheduleApproval != nil }, set: { if !$0 { scheduleApproval = nil } }),
+          presenting: scheduleApproval
+        ) { id in
+          Button("Enable automatic backup") {
+            model.setAutomaticCamera(true, presentation: presentation, reviewID: id, in: store)
+          }
+          Button("Cancel", role: .cancel) {}
+        } message: { _ in
+          Text(
+            "Raiun checks now and every 15 minutes while this vault is open. New photos and videos get unique encrypted names to reduce the risk of overwriting another upload. Mobile data may be used. With App Lock off, an encrypted upload in progress can finish in the background."
+          )
+        }
+        if enabled {
+          Text(
+            "Checks resume when you unlock the saved vault. Turning this off keeps your setup and previous backups."
+          )
+          .font(.footnote).foregroundStyle(.secondary)
+        }
+      }
+    }
+
     @ViewBuilder private func reviewActions(_ review: EncryptedSpaceBrowser.VaultCameraBackupReview)
       -> some View
     {
@@ -49,7 +97,7 @@
       }
       if review.saved?.canPrepareUpload == true {
         Toggle(
-          "Finish the current upload in the background",
+          "Finish manual uploads in the background",
           isOn: Binding(
             get: { review.finishCurrentUpload },
             set: {
@@ -66,29 +114,31 @@
           )
           .font(.footnote).foregroundStyle(.secondary)
         }
-        Button("Back up while open", systemImage: "clock.arrow.circlepath") {
-          backupReviewID = review.id
-          confirmingWatch = true
-        }
-        .disabled(review.busy)
-        .confirmationDialog(
-          "Start automatic encrypted backup?", isPresented: $confirmingWatch,
-          presenting: backupReviewID
-        ) { id in
-          Button("Start backup") {
-            model.beginCameraWatch(presentation, reviewID: id, in: store)
-            backupReviewID = nil
+        if review.saved?.schedule == nil {
+          Button("Back up while open", systemImage: "clock.arrow.circlepath") {
+            backupReviewID = review.id
+            confirmingWatch = true
           }
-          Button("Cancel", role: .cancel) { backupReviewID = nil }
-        } message: { _ in
-          if review.photosSelected {
-            Text(
-              "Check Photos now and every 15 minutes for up to eight files. Locking or leaving stops new uploads. Random names reduce the risk of overwriting a simultaneous upload."
-            )
-          } else {
-            Text(
-              "Check now and every 15 minutes. Upload up to 16 new photos or videos each time. Leaving this screen or locking stops new uploads. Random suffixes reduce the risk of overwriting a simultaneous upload."
-            )
+          .disabled(review.busy)
+          .confirmationDialog(
+            "Start automatic encrypted backup?", isPresented: $confirmingWatch,
+            presenting: backupReviewID
+          ) { id in
+            Button("Start backup") {
+              model.beginCameraWatch(presentation, reviewID: id, in: store)
+              backupReviewID = nil
+            }
+            Button("Cancel", role: .cancel) { backupReviewID = nil }
+          } message: { _ in
+            if review.photosSelected {
+              Text(
+                "Check Photos now and every 15 minutes for up to eight files. Locking or leaving stops new uploads. Random names reduce the risk of overwriting a simultaneous upload."
+              )
+            } else {
+              Text(
+                "Check now and every 15 minutes. Upload up to 16 new photos or videos each time. Leaving this screen or locking stops new uploads. Random suffixes reduce the risk of overwriting a simultaneous upload."
+              )
+            }
           }
         }
       }
@@ -145,6 +195,7 @@
             }
           } else {
             Section {
+              scheduleControl(review)
               if let saved = review.saved {
                 if review.selection != nil && review.sourceID == review.selection?.sourceID {
                   LabeledContent {

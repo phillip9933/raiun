@@ -1,6 +1,356 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Back up on vault unlock": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Tresorentsperrung sichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer copia al desbloquear la bóveda"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauvegarder au déverrouillage du coffre"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保管庫のロック解除時にバックアップ"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar cópia ao desbloquear o cofre"
+          }
+        }
+      }
+    },
+    "Enable automatic camera backup?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatische Kamerasicherung aktivieren?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Activar la copia de seguridad automática de la cámara?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer la sauvegarde automatique de l’appareil photo ?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラの自動バックアップを有効にしますか？"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar a cópia de segurança automática da câmara?"
+          }
+        }
+      }
+    },
+    "Enable automatic backup": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatische Sicherung aktivieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar copia de seguridad automática"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer la sauvegarde automatique"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動バックアップを有効にする"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ativar a cópia de segurança automática"
+          }
+        }
+      }
+    },
+    "Raiun checks now and every 15 minutes while this vault is open. New photos and videos get unique encrypted names to reduce the risk of overwriting another upload. Mobile data may be used. With App Lock off, an encrypted upload in progress can finish in the background.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun prüft jetzt und alle 15 Minuten, solange dieser Tresor geöffnet ist. Neue Fotos und Videos erhalten eindeutige verschlüsselte Namen, um das Risiko zu verringern, einen anderen Upload zu überschreiben. Es können mobile Daten verwendet werden. Bei deaktivierter App-Sperre kann ein laufender verschlüsselter Upload im Hintergrund abgeschlossen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun comprueba ahora y cada 15 minutos mientras esta bóveda esté abierta. Las fotos y los vídeos nuevos reciben nombres cifrados únicos para reducir el riesgo de sobrescribir otra subida. Se pueden usar datos móviles. Si el bloqueo de la aplicación está desactivado, una subida cifrada en curso puede finalizar en segundo plano."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun vérifie maintenant, puis toutes les 15 minutes tant que ce coffre est ouvert. Les nouvelles photos et vidéos reçoivent des noms chiffrés uniques afin de réduire le risque d’écraser un autre envoi. L’utilisation des données mobiles est possible. Si le verrouillage de l’app est désactivé, un envoi chiffré en cours peut se terminer en arrière-plan."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この保管庫を開いている間、Raiun は今すぐ、その後15分ごとに確認します。新しい写真や動画には、別のアップロードを上書きするリスクを減らすため、一意の暗号化名が付けられます。モバイルデータ通信を使用する場合があります。アプリロックがオフの場合、進行中の暗号化アップロードをバックグラウンドで完了できます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun verifica agora e a cada 15 minutos enquanto este cofre estiver aberto. As fotografias e os vídeos novos recebem nomes encriptados únicos para reduzir o risco de substituir outro envio. Poderão ser usados dados móveis. Com o bloqueio da aplicação desativado, um envio encriptado em curso pode terminar em segundo plano."
+          }
+        }
+      }
+    },
+    "Checks resume when you unlock the saved vault. Turning this off keeps your setup and previous backups.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Prüfungen werden fortgesetzt, wenn du den gespeicherten Tresor entsperrst. Wenn du diese Funktion ausschaltest, bleiben deine Einrichtung und bisherigen Sicherungen erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las comprobaciones se reanudan al desbloquear la bóveda guardada. Si desactivas esta opción, se conservarán la configuración y las copias anteriores."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les vérifications reprennent lorsque vous déverrouillez le coffre enregistré. La désactivation conserve votre configuration et les sauvegardes précédentes."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みの保管庫をロック解除すると確認が再開されます。オフにしても設定と以前のバックアップは保持されます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As verificações são retomadas quando desbloquear o cofre guardado. Ao desativar esta opção, a configuração e as cópias anteriores são mantidas."
+          }
+        }
+      }
+    },
+    "Finish manual uploads in the background": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manuelle Uploads im Hintergrund abschließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminar las subidas manuales en segundo plano"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminer les envois manuels en arrière-plan"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動アップロードをバックグラウンドで完了する"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir os envios manuais em segundo plano"
+          }
+        }
+      }
+    },
+    "Checking every 15 minutes while this vault is open.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfung alle 15 Minuten, solange dieser Tresor geöffnet ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se comprueba cada 15 minutos mientras esta bóveda esté abierta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification toutes les 15 minutes tant que ce coffre est ouvert."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この保管庫を開いている間、15分ごとに確認します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificação a cada 15 minutos enquanto este cofre estiver aberto."
+          }
+        }
+      }
+    },
+    "Camera backup stopped. Check the setup and interrupted uploads.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamerasicherung gestoppt. Prüfe die Einrichtung und unterbrochenen Uploads."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia de seguridad de la cámara detenida. Revisa la configuración y las subidas interrumpidas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauvegarde de l’appareil photo arrêtée. Vérifiez la configuration et les envois interrompus."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "カメラバックアップが停止しました。設定と中断されたアップロードを確認してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia de segurança da câmara interrompida. Verifique a configuração e os envios interrompidos."
+          }
+        }
+      }
+    },
+    "Camera backup paused until the next unlock.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamerasicherung bis zum nächsten Entsperren pausiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia de seguridad de la cámara en pausa hasta el próximo desbloqueo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauvegarde de l’appareil photo en pause jusqu’au prochain déverrouillage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次にロック解除するまでカメラバックアップを一時停止します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia de segurança da câmara pausada até ao próximo desbloqueio."
+          }
+        }
+      }
+    },
+    "Pause until next unlock": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bis zum nächsten Entsperren pausieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausar hasta el próximo desbloqueo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre en pause jusqu’au prochain déverrouillage"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次にロック解除するまで一時停止"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pausar até ao próximo desbloqueio"
+          }
+        }
+      }
+    },
     "Moved to Raiun Trash.": {
       "extractionState": "manual",
       "localizations": {

@@ -1074,7 +1074,7 @@ enum AppLockSceneHost {
       disconnected = true
       stopOwnedScanBatch()
       #if RAIUN_VAULT_LINKED
-        container.store.encryptedSpaceBrowser.revoke()
+        container.store.encryptedSpaceBrowser.sceneDisconnected(sceneID)
       #endif
       disposalRecheck?.cancel()
       disposalRecheck = nil
