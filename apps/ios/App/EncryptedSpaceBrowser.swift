@@ -2049,7 +2049,7 @@
           }
           let current = try textSaveAsEditor(approved, permit: permit, in: store)
           let (storage, _) = try draftAccess(current.location, permit: permit, in: store)
-          try storage.confirmIndexedCameraUpload(receipt, id: approved.target.receiptID)
+          try storage.verifyCameraUpload(approved.target.receipt, id: approved.target.receiptID)
           finishTextSaveAs(approved, result: .saved, presentation: presentation, in: store)
         } catch {
           guard canUseImage(permit, in: store) else { return }
@@ -2236,7 +2236,7 @@
 
         mutating func loaded(_ requested: [PhotoBackupPageCursor?], page: EncryptedPhotoPage) {
           cursors = requested
-          next = page.hasMore ? page.last : nil
+          next = page.nextReviewCursor
         }
       }
 
@@ -4008,7 +4008,7 @@
             })
           try requireVaultScanUpload(approved, permit: permit, in: store)
           let storage = try AccountStorage().offlineVaultFileStore(account: permit.context.account)
-          try storage.verifyCameraUpload(approved.target.receipt, id: approved.target.receiptID)
+          try storage.confirmIndexedCameraUpload(receipt, id: approved.target.receiptID)
           vaultScan?.status = .saved
         } catch {
           if canUseImage(permit, in: store), vaultScan?.id == scan.id {

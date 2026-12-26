@@ -43,6 +43,9 @@ public struct EncryptedPhotoPage: Sendable {
   public let items: [Item]
   public let skipped: Int
 
+  /// Browsing can continue without committing a new backup position.
+  public var nextReviewCursor: PhotoBackupPageCursor? { hasMore ? last : nil }
+
   public init(
     rows: [PhotoBackupSchedulePage.Asset], access: PhotoBackupAccess,
     setup: EncryptedCameraBackupPlan.Setup, account: CloudAccount,

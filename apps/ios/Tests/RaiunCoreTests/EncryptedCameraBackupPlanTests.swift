@@ -564,6 +564,7 @@ final class EncryptedCameraBackupPlanTests: XCTestCase {
     XCTAssertEqual(Set(receipts).count, 3)
     let next = try setup.advancing(after: page)
     XCTAssertNotNil(next.photoCursor)
+    XCTAssertEqual(page.nextReviewCursor, next.photoCursor)
     XCTAssertThrowsError(try next.advancing(after: page))
     let key = SymmetricKey(data: Data(repeating: 5, count: 32))
     let restored = try Plan.Setup(
@@ -571,6 +572,7 @@ final class EncryptedCameraBackupPlanTests: XCTestCase {
     XCTAssertEqual(restored, next)
     let reread = try photoPage(rows, setup: restored, in: folder)
     XCTAssertFalse(reread.hasMore)
+    XCTAssertNil(reread.nextReviewCursor)
     XCTAssertNil(try restored.advancing(after: reread).photoCursor)
     XCTAssertEqual(reread.items.map { $0.receipt.storageName }, receipts)
     for item in page.items {
