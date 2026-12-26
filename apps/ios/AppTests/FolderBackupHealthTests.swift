@@ -5,6 +5,22 @@ import XCTest
 @testable import Raiun
 
 final class FolderBackupHealthTests: XCTestCase {
+  func testInterruptedSelectionDistinguishesPreflightFromUnconfirmedChange() {
+    var progress = SyncReviewProgress(total: 5)
+    XCTAssertEqual(progress.untouched, 5)
+    XCTAssertFalse(progress.unconfirmed)
+    for index in 1...2 {
+      progress.started()
+      progress.confirmed(index)
+    }
+    XCTAssertEqual(progress.untouched, 3)
+    XCTAssertFalse(progress.unconfirmed)
+    progress.started()
+    XCTAssertEqual(progress.verified, 2)
+    XCTAssertTrue(progress.unconfirmed)
+    XCTAssertEqual(progress.untouched, 2)
+  }
+
   func testSyncReviewShowsEligibleActionsBeforeManualChecksAndCurrentFiles() throws {
     let local = try XCTUnwrap(FolderSyncDecision.Local(sha256: String(repeating: "a", count: 64)))
     let edited = try XCTUnwrap(FolderSyncDecision.Local(sha256: String(repeating: "b", count: 64)))

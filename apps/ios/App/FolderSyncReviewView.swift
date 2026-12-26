@@ -30,6 +30,21 @@ struct FolderSyncLabels: View {
   }
 }
 
+/// At most one operation can be in flight. Preflight failures never count as a write.
+struct SyncReviewProgress: Equatable {
+  let total: Int
+  private(set) var verified = 0
+  private(set) var unconfirmed = false
+  var untouched: Int { total - verified - (unconfirmed ? 1 : 0) }
+
+  mutating func started() { unconfirmed = true }
+
+  mutating func confirmed(_ count: Int) {
+    verified = count
+    unconfirmed = false
+  }
+}
+
 struct FolderSyncReviewView: View {
   let pair: FolderSyncPair
   let session: AccountSearchContext
@@ -60,7 +75,9 @@ struct FolderSyncReviewView: View {
   @State private var batchReviewID: UUID?
   @State private var checkingMatches = false
   @State private var matchPage = 0
-  @State private var batchProgress: (verified: Int, total: Int)?
+  @State private var batchProgress: SyncReviewProgress?
+  @State private var stoppedBatch: SyncReviewProgress?
+  @State private var showsAutomation = false
   @State private var removeRevision: UUID?
   @State private var task: Task<Void, Never>?
   @State private var status: LocalizedStringKey?
@@ -142,31 +159,54 @@ struct FolderSyncReviewView: View {
     )
   }
 
-  private var automaticConsentMessage: String {
-    var paragraphs: [String] = []
-    if includeMatchingSubfolders {
-      paragraphs.append(matchingSubfoldersScope)
-      paragraphs.append(createDeviceFolders ? deviceFoldersScope : manualFoldersScope)
-      paragraphs.append(
-        syncEdits
-          ? matchingSubfoldersEditsWarning
-          : String(
-            localized: "Only new cloud files download. Changes to existing files stay manual."))
-    } else {
-      paragraphs.append(syncEdits ? automaticEditsWarning : automaticDownloadsScope)
+  private func automationConsent(_ id: UUID) -> some View {
+    List {
+      Section("Downloads") {
+        Text("New cloud files download to this device.")
+        if includeMatchingSubfolders {
+          Text(matchingSubfoldersScope)
+          Text(createDeviceFolders ? deviceFoldersScope : manualFoldersScope)
+        } else {
+          Text("This folder only")
+        }
+      }
+      if syncEdits {
+        Section("Changes on this device") {
+          Text(
+            "Raiun can replace a previously synced cloud file after two matching device checks 1 minute to 24 hours apart, only if the cloud version is unchanged."
+          )
+          Text("Cloud edits are saved beside the original on this device.")
+        }
+      }
+      Section("What needs approval") {
+        Text("New uploads, restores, deletions and conflicts stay manual.")
+        if !syncEdits { Text("Changes to existing files stay manual.") }
+      }
+      Section("When it runs") {
+        Text(
+          "Every 15 minutes, Raiun checks while the app is active, unlocked and on an unmetered network."
+        )
+        if allowBackground { Text(backgroundExplanation) }
+        if requiresCharging { Text("Automatic transfers run only while charging.") }
+      }
+      Section {
+        Button(
+          syncEdits ? LocalizedStringKey("Turn on automatic sync") : "Turn on automatic downloads"
+        ) {
+          guard automaticDownloadsConfirmation == id else { return }
+          enableAutomaticDownloads(id)
+        }
+        .disabled(automaticDownloadsReview?.preview.id != id)
+        .accessibilityIdentifier("sync.confirmAutomation")
+      }
     }
-    if syncEdits || includeMatchingSubfolders {
-      paragraphs.append(
-        String(
-          localized:
-            "Every 15 minutes, Raiun checks while the app is active, unlocked and on an unmetered network."
-        ))
+    .navigationTitle("Review automatic sync")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar {
+      ToolbarItem(placement: .cancellationAction) {
+        Button("Cancel") { automaticDownloadsConfirmation = nil }
+      }
     }
-    if allowBackground { paragraphs.append(backgroundExplanation) }
-    if requiresCharging {
-      paragraphs.append(String(localized: "Automatic transfers run only while charging."))
-    }
-    return paragraphs.joined(separator: "\n\n")
   }
 
   private var automaticDownloadsReview: FolderSyncReviewSession? {
@@ -184,10 +224,22 @@ struct FolderSyncReviewView: View {
         if current {
           Section {
             FolderSyncLabels(pair: refreshedPair ?? pair, path: path).raiunSettingsRowSurface()
-            Button("Compare files", systemImage: "arrow.left.arrow.right") { compare() }
-              .accessibilityIdentifier("sync.compare")
-              .disabled(!ready)
-              .raiunSettingsRowSurface()
+            if let stoppedBatch {
+              VStack(alignment: .leading, spacing: 6) {
+                Text("Verified \(stoppedBatch.verified) of \(stoppedBatch.total)").font(.headline)
+                if stoppedBatch.unconfirmed {
+                  Text("One item started but wasn’t verified. Check both folders.")
+                }
+                Text("Not started: \(stoppedBatch.untouched)")
+              }.raiunSettingsRowSurface()
+            }
+            Button(
+              stoppedBatch == nil ? LocalizedStringKey("Compare files") : "Compare again",
+              systemImage: "arrow.left.arrow.right"
+            ) { compare() }
+            .accessibilityIdentifier("sync.compare")
+            .disabled(!ready)
+            .raiunSettingsRowSurface()
             if task != nil {
               HStack {
                 ProgressView()
@@ -212,15 +264,32 @@ struct FolderSyncReviewView: View {
             Text("Open a folder to review its files. Hidden files and encrypted items are skipped.")
           }
 
-          if path.steps.isEmpty {
-            automaticDownloadsSection
-          }
-
           if let review, review.sceneRevision == sceneRevision {
             results(review.preview).disabled(review.pair.hasPendingDeviceFolder)
           }
 
           if path.steps.isEmpty {
+            Section {
+              if automaticRunIsCurrentPair || runs.automaticReviewNeeded.contains(pair.id) {
+                automaticRunStatus
+              }
+              Button {
+                showsAutomation = true
+              } label: {
+                LabeledContent("Automatic sync") {
+                  if !automaticDownloadsAvailable {
+                    Text("Unavailable")
+                  } else if (refreshedPair ?? pair).hasPendingDeviceFolder {
+                    Text("Paused")
+                  } else {
+                    Text(automaticDownloadsEnabled ? LocalizedStringKey("On") : "Off")
+                  }
+                  Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+              }
+              .accessibilityIdentifier("sync.automation")
+              .raiunSettingsRowSurface()
+            }
             Section {
               Button("Remove sync pair", role: .destructive, action: requestRemoval)
                 .disabled(!ready).raiunSettingsRowSurface()
@@ -243,23 +312,28 @@ struct FolderSyncReviewView: View {
           "Create an empty folder at \(folderDestination(confirmation.proposal)). Files stay in place."
         )
       }
-      .alert(
-        syncEdits
-          ? LocalizedStringKey("Turn on automatic sync?") : "Turn on automatic downloads?",
-        isPresented: Binding(
-          get: { automaticDownloadsConfirmation != nil },
-          set: { if !$0 { automaticDownloadsConfirmation = nil } }),
-        presenting: automaticDownloadsConfirmation
-      ) { id in
-        Button(
-          syncEdits
-            ? LocalizedStringKey("Turn on automatic sync") : "Turn on automatic downloads"
-        ) {
-          enableAutomaticDownloads(id)
+      .sheet(isPresented: $showsAutomation) {
+        if current {
+          NavigationStack {
+            List { automaticDownloadsSection }
+              .navigationTitle("Automatic sync")
+              .navigationBarTitleDisplayMode(.inline)
+              .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                  Button("Done") { showsAutomation = false }
+                }
+              }
+              .navigationDestination(
+                isPresented: Binding(
+                  get: { automaticDownloadsConfirmation != nil },
+                  set: { if !$0 { automaticDownloadsConfirmation = nil } }
+                )
+              ) {
+                if let id = automaticDownloadsConfirmation { automationConsent(id) }
+              }
+          }
+          .privacySensitive()
         }
-        Button("Cancel", role: .cancel) {}
-      } message: { _ in
-        Text(automaticConsentMessage)
       }
       .scrollContentBackground(.hidden)
       .background { RaiunSettingsBackground() }
@@ -403,6 +477,27 @@ struct FolderSyncReviewView: View {
     }
   }
 
+  @ViewBuilder private var automaticRunStatus: some View {
+    if automaticRunIsCurrentPair {
+      HStack {
+        ProgressView()
+        Text(
+          automaticEditsEnabled
+            ? LocalizedStringKey("Running automatic sync…") : "Downloading new cloud files…")
+        Spacer()
+        Button("Stop", action: cancelAutomaticRun)
+          .accessibilityIdentifier("sync.stopAutomaticDownloads")
+          .disabled(stoppingAutomaticRun)
+      }
+      .raiunSettingsRowSurface()
+    }
+    if runs.automaticReviewNeeded.contains(pair.id) {
+      Text("Automatic transfers need review. Compare files to check both folders.")
+        .fixedSize(horizontal: false, vertical: true)
+        .raiunSettingsRowSurface()
+    }
+  }
+
   private var automaticDownloadsSection: some View {
     Section {
       if automaticDownloadsAvailable {
@@ -492,16 +587,17 @@ struct FolderSyncReviewView: View {
             .accessibilityIdentifier("sync.requiresCharging")
             .disabled(!ready || automaticDownloadsConfirmation != nil)
             .raiunSettingsRowSurface()
-          Button(
-            syncEdits
-              ? LocalizedStringKey("Turn on automatic sync") : "Turn on automatic downloads"
-          ) {
+          Button("Review automatic sync") {
             automaticDownloadsConfirmation = automaticDownloadsReview?.preview.id
           }
           .accessibilityIdentifier("sync.enableAutomaticDownloads")
           .disabled(automaticDownloadsReview == nil)
           .raiunSettingsRowSurface()
           if automaticDownloadsReview == nil {
+            Button("Compare files") {
+              showsAutomation = false
+              compare()
+            }.disabled(!ready)
             Text("Compare files before enabling automatic transfers.")
               .font(.footnote).foregroundStyle(theme.mutedText).raiunSettingsRowSurface()
           }
@@ -511,24 +607,7 @@ struct FolderSyncReviewView: View {
           .disabled(task != nil)
           .raiunSettingsRowSurface()
       }
-      if automaticRunIsCurrentPair {
-        HStack {
-          ProgressView()
-          Text(
-            automaticEditsEnabled
-              ? LocalizedStringKey("Running automatic sync…") : "Downloading new cloud files…")
-          Spacer()
-          Button("Stop", action: cancelAutomaticRun)
-            .accessibilityIdentifier("sync.stopAutomaticDownloads")
-            .disabled(stoppingAutomaticRun)
-        }
-        .raiunSettingsRowSurface()
-      }
-      if runs.automaticReviewNeeded.contains(pair.id) {
-        Text("Automatic transfers need review. Compare files to check both folders.")
-          .fixedSize(horizontal: false, vertical: true)
-          .raiunSettingsRowSurface()
-      }
+      automaticRunStatus
     } header: {
       Text(
         showsEditSettings
@@ -833,6 +912,8 @@ struct FolderSyncReviewView: View {
   }
 
   private func stop() {
+    showsAutomation = false
+    stoppedBatch = nil
     cancelTask()
     clearComparison()
     createDeviceFolders = false
@@ -859,6 +940,7 @@ struct FolderSyncReviewView: View {
     }
     clearComparison()
     status = nil
+    showsAutomation = false
     let background = allowBackground
     let charging = requiresCharging
     let edits = syncEdits
@@ -896,6 +978,7 @@ struct FolderSyncReviewView: View {
     includeMatchingSubfolders = false
     createDeviceFolders = false
     do {
+      showsAutomation = false
       refreshedPair = try store.disableAutomaticDownloads(pair.id, context: session)
     } catch {
       refreshSyncPair()
@@ -979,7 +1062,7 @@ struct FolderSyncReviewView: View {
     status = nil
     creatingFolder = true
     let many = selected.count > 1
-    if many { batchProgress = (0, selected.count) }
+    batchProgress = SyncReviewProgress(total: selected.count)
     task = Task {
       defer {
         task = nil
@@ -987,9 +1070,11 @@ struct FolderSyncReviewView: View {
         batchProgress = nil
       }
       do {
-        try await store.createMissingFolders(selected, review: review) { count in
-          if many { batchProgress = (count, selected.count) }
-        }
+        try await store.createMissingFolders(
+          selected, review: review,
+          didBegin: {
+            batchProgress?.started()
+          }, didVerify: { batchProgress?.confirmed($0) })
         guard current, sceneRevision == review.sceneRevision else { return }
         status =
           many
@@ -997,10 +1082,7 @@ struct FolderSyncReviewView: View {
           : "Empty folder created. Compare again to review its contents."
       } catch {
         if current, sceneRevision == review.sceneRevision {
-          status =
-            many
-            ? "Folder creation stopped. Some folders may have been created. Compare again before continuing."
-            : "Folder creation not confirmed. Check the destination and compare again."
+          stoppedBatch = batchProgress
         }
       }
     }
@@ -1013,6 +1095,7 @@ struct FolderSyncReviewView: View {
     if (child != nil || descendant != nil) && previous == nil { return }
     clearComparison()
     createDeviceFolders = false
+    stoppedBatch = nil
     status = nil
     comparing = true
     task = Task {
@@ -1123,27 +1206,24 @@ struct FolderSyncReviewView: View {
     let total = selected.count
     clearComparison()
     status = nil
-    batchProgress = (0, total)
+    batchProgress = SyncReviewProgress(total: total)
     task = Task {
       defer {
         task = nil
         batchProgress = nil
       }
       do {
-        try await store.applySelectedSyncChanges(review: review, batch: batch, selected: selected) {
-          count in
-          batchProgress = (count, total)
-        }
-        if current { status = "Changes verified. Compare again to see remaining changes." }
+        try await store.applySelectedSyncChanges(
+          review: review, batch: batch, selected: selected,
+          didBegin: { batchProgress?.started() },
+          didVerify: { batchProgress?.confirmed($0) })
+        guard current, sceneRevision == review.sceneRevision else { return }
+        status = "Changes verified. Compare again to see remaining changes."
       } catch {
-        if current {
-          status =
-            "Copy stopped. Some files may have been copied. Compare again before continuing."
-        }
+        guard current, sceneRevision == review.sceneRevision else { return }
+        stoppedBatch = batchProgress
       }
-      if current {
-        refreshedPair = try? store.syncPairs(session).pairs.first { $0.id == pair.id }
-      }
+      refreshedPair = try? store.syncPairs(session).pairs.first { $0.id == pair.id }
     }
   }
 

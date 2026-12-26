@@ -112,11 +112,15 @@ private struct AccountSharesContent: View {
         selectedScope = scope
         selected = choice
       } label: {
-        Text(choice.title)
-          .fixedSize(horizontal: false, vertical: true)
-          .font(.callout)
-          .frame(minHeight: 44)
-          .contentShape(Rectangle())
+        HStack(spacing: 4) {
+          if category == choice {
+            Image(systemName: "checkmark").accessibilityHidden(true)
+          }
+          Text(choice.title).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout.weight(category == choice ? .semibold : .regular))
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .foregroundStyle(category == choice ? theme.accent : theme.mutedText)

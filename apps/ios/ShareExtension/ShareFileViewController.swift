@@ -1,6 +1,9 @@
+import RaiunCore
 import UIKit
+import UniformTypeIdentifiers
 
 final class ShareFileViewController: UIViewController {
+  private let detailLabel = UILabel()
   private let titleLabel = UILabel()
   private let statusLabel = UILabel()
   private let saveButton = UIButton(type: .system)
@@ -18,7 +21,12 @@ final class ShareFileViewController: UIViewController {
     isModalInPresentation = true
     buildView()
     attachment = ShareFileAttachment(items: extensionContext?.inputItems ?? [])
-    if attachment != nil {
+    if let attachment {
+      let name = ShareHandoffStore.displayName(attachment.suggestedName)
+      let type = UTType(attachment.contentIdentifier)?.localizedDescription
+      let detail = [name, type].compactMap { $0 }.joined(separator: "\n")
+      detailLabel.text = detail
+      detailLabel.isHidden = detail.isEmpty
       statusLabel.text = String(localized: "Save one file on this device for review in Raiun.")
     } else {
       saveButton.isHidden = true
@@ -42,7 +50,9 @@ final class ShareFileViewController: UIViewController {
     titleLabel.font = .preferredFont(forTextStyle: .title2)
     titleLabel.accessibilityTraits.insert(.header)
     statusLabel.font = .preferredFont(forTextStyle: .body)
-    for label in [titleLabel, statusLabel] {
+    detailLabel.font = .preferredFont(forTextStyle: .headline)
+    detailLabel.isHidden = true
+    for label in [titleLabel, detailLabel, statusLabel] {
       label.adjustsFontForContentSizeCategory = true
       label.numberOfLines = 0
     }
@@ -51,7 +61,9 @@ final class ShareFileViewController: UIViewController {
     saveButton.addTarget(self, action: #selector(saveFile), for: .touchUpInside)
     dismissButton.addTarget(self, action: #selector(dismissRequest), for: .touchUpInside)
 
-    let stack = UIStackView(arrangedSubviews: [titleLabel, statusLabel, saveButton, dismissButton])
+    let stack = UIStackView(arrangedSubviews: [
+      titleLabel, detailLabel, statusLabel, saveButton, dismissButton,
+    ])
     stack.axis = .vertical
     stack.spacing = 16
     stack.isLayoutMarginsRelativeArrangement = true
@@ -148,7 +160,11 @@ final class ShareFileViewController: UIViewController {
     dismissButton.isEnabled = true
     let message: String
     switch result {
-    case .saved: message = String(localized: "File saved on this device for review in Raiun.")
+    case .saved:
+      message = String(
+        localized:
+          "Saved on this device. Open the destination folder in Raiun, then choose + → Shared with Raiun."
+      )
     case .stopped: message = String(localized: "Saving stopped before the file was added.")
     case .timedOut: message = String(localized: "Saving took too long. The file was not added.")
     case .tooLarge: message = String(localized: "This file exceeds the 64 MiB limit.")

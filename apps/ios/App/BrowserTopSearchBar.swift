@@ -129,12 +129,6 @@ struct BrowserTopSearchBar<AccountMenu: View, DestinationAction: View>: View {
     }
   }
 
-  private var folderSearchLabel: some View {
-    Text("Search this folder")
-      .font(.caption).foregroundStyle(theme.mutedText)
-      .fixedSize(horizontal: false, vertical: true)
-  }
-
   @ViewBuilder private var navigationMenu: some View {
     if let openMenu {
       BrowserNavigationMenuButton(tint: theme.accent, openMenu: openMenu)
@@ -144,7 +138,8 @@ struct BrowserTopSearchBar<AccountMenu: View, DestinationAction: View>: View {
 
   private var folderSearch: some View {
     VStack(alignment: .leading, spacing: 4) {
-      folderSearchLabel
+      BrowserSearchScope(account: false, change: openAccountSearch)
+        .disabled(!accountActionsEnabled)
       HStack(spacing: 4) {
         Image(systemName: "magnifyingglass")
           .font(.system(size: 18))
@@ -232,5 +227,42 @@ private struct BrowserNavigationMenuButton: UIViewRepresentable {
     init(openMenu: @escaping @MainActor () -> Void) { self.openMenu = openMenu }
 
     @objc func activate() { openMenu() }
+  }
+}
+
+/// Choosing account scope is the only way a local folder query crosses into server search.
+struct BrowserSearchScope: View {
+  let account: Bool
+  let change: @MainActor () -> Void
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 8) { choices }.fixedSize(horizontal: true, vertical: false)
+      VStack(alignment: .leading, spacing: 0) { choices }
+    }
+    .buttonStyle(.borderless)
+    .font(.subheadline)
+  }
+
+  @ViewBuilder private var choices: some View {
+    choice("This folder", selected: !account, identifier: "search.folder.scope")
+    choice("Account", selected: account, identifier: "files.search-account")
+  }
+
+  private func choice(_ title: LocalizedStringKey, selected: Bool, identifier: String) -> some View
+  {
+    Button {
+      if !selected { change() }
+    } label: {
+      HStack(spacing: 4) {
+        if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+        Text(title).fixedSize(horizontal: false, vertical: true)
+      }
+      .padding(.horizontal, 8)
+      .frame(minHeight: 44)
+      .contentShape(Rectangle())
+    }
+    .accessibilityAddTraits(selected ? .isSelected : [])
+    .accessibilityIdentifier(identifier)
   }
 }

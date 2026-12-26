@@ -44,6 +44,7 @@ final class OnlinePreviewModel: ObservableObject {
   @Published private(set) var cleanupRequired = false
   private(set) var accountID: String?
   private(set) var name = ""
+  private(set) var retryTarget: OnlinePreviewTarget?
   private var ticket: UUID?
   private var operationID: String?
   private weak var library: FileLibrary?
@@ -86,7 +87,7 @@ final class OnlinePreviewModel: ObservableObject {
   #endif
 
   func start(
-    target: OnlinePreviewTarget, library: FileLibrary, admission: UUID,
+    target: OnlinePreviewTarget, library: FileLibrary, admission: UUID, canRetry: Bool = false,
     current: @escaping @MainActor () -> Bool,
     accountCurrent: @escaping @MainActor () -> Bool,
     services: @escaping @MainActor () throws -> OnlinePreviewServices,
@@ -102,6 +103,7 @@ final class OnlinePreviewModel: ObservableObject {
     name = target.item.name
     length = target.item.size!
     received = 0
+    retryTarget = nil
     failure = nil
     accepted = false
     invalidated = false
@@ -114,7 +116,8 @@ final class OnlinePreviewModel: ObservableObject {
         onFinished: { self.finish(ticket: target.id) },
         operation: {
           await self.run(
-            target: target, admission: admission, current: current, accountCurrent: accountCurrent,
+            target: target, admission: admission, canRetry: canRetry, current: current,
+            accountCurrent: accountCurrent,
             services: services, onPresented: onPresented)
         })
     else {
@@ -136,11 +139,20 @@ final class OnlinePreviewModel: ObservableObject {
   }
 
   func report(_ error: Error, accountID: String?) {
-    if !busy { self.accountID = accountID }
+    guard !busy, !cleanupRequired else { return }
+    self.accountID = accountID
+    retryTarget = nil
     failure = Self.message(error)
   }
 
+  func dismissFailure() {
+    guard !cleanupRequired else { return }
+    retryTarget = nil
+    if failure != nil { failure = nil }
+  }
+
   func browserContextChanged() {
+    dismissFailure()
     if busy && !accepted { cancel() }
   }
 
@@ -197,7 +209,7 @@ final class OnlinePreviewModel: ObservableObject {
   }
 
   private func run(
-    target: OnlinePreviewTarget, admission: UUID,
+    target: OnlinePreviewTarget, admission: UUID, canRetry: Bool,
     current: @escaping @MainActor () -> Bool,
     accountCurrent: @escaping @MainActor () -> Bool,
     services factory: @MainActor () throws -> OnlinePreviewServices,
@@ -258,7 +270,10 @@ final class OnlinePreviewModel: ObservableObject {
         Task { @MainActor in owner.dismiss(handle) }
       }
     } catch {
-      if !(error is CancellationError), !invalidated, current() { failure = Self.message(error) }
+      if !(error is CancellationError), !invalidated, current() {
+        retryTarget = canRetry ? target : nil
+        failure = Self.message(error)
+      }
     }
     if let presentedLifetime, !presentedLifetime.isFinished, let services {
       services.presenter.dismiss(presentedLifetime)
@@ -266,6 +281,7 @@ final class OnlinePreviewModel: ObservableObject {
     }
     if let owned, let services {
       do { try owned.discard(using: services.files) } catch {
+        retryTarget = nil
         failedCleanup = (services.files, owned)
         cleanupRequired = true
         failure =

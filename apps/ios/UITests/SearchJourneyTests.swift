@@ -329,6 +329,7 @@ final class SearchJourneyTests: XCTestCase {
 
   @MainActor
   private func openSearch(_ app: XCUIApplication) -> XCUIElement {
+    if app.buttons["files.search.toggle"].exists { app.buttons["files.search.toggle"].tap() }
     let action = app.buttons["files.search-account"]
     XCTAssertTrue(action.waitForExistence(timeout: 10))
     action.tap()

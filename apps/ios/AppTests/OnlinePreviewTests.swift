@@ -140,9 +140,10 @@
             for: item, in: space, credential: credential)
         }, downloader: FileDownloader(transport: backend), presenter: presenter)
     }
-    func start() throws {
+    func start(canRetry: Bool = false) throws {
       try model.start(
-        target: target, library: library, admission: UUID(), current: { self.current },
+        target: target, library: library, admission: UUID(), canRetry: canRetry,
+        current: { self.current },
         accountCurrent: { self.accountCurrent }, services: { self.services },
         onPresented: { _ in self.receipts += 1 })
     }
@@ -312,7 +313,10 @@
       h.model.cancel()
       h.driver.finishDismissal()
       await h.model.drain()
+      h.model.dismissFailure()
+      h.model.browserContextChanged()
       XCTAssertTrue(h.model.cleanupRequired)
+      XCTAssertNotNil(h.model.failure)
       XCTAssertThrowsError(try h.start()) {
         XCTAssertEqual($0 as? OnlinePreviewError, .busy)
       }
@@ -355,6 +359,26 @@
       XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
       XCTAssertTrue(lock.store.contentIsReady)
       XCTAssertNoThrow(try lock.access.captureAdmission())
+      try h.noDurableSave()
+    }
+
+    func testRetryTargetExpiresWithBrowserAndNeverTurnsHistoricalFailureIntoCurrentFile()
+      async throws
+    {
+      let h = try OnlineHarness(test: self)
+      h.driver.supported = false
+      try h.start(canRetry: true)
+      try await wait { !h.model.busy }
+      XCTAssertEqual(h.model.retryTarget?.item, h.data.item)
+      h.model.browserContextChanged()
+      XCTAssertNil(h.model.retryTarget)
+      XCTAssertNil(h.model.failure)
+      try h.start()
+      try await wait { !h.model.busy }
+      XCTAssertNil(h.model.retryTarget)
+      XCTAssertNotNil(h.model.failure)
+      h.model.dismissFailure()
+      XCTAssertNil(h.model.failure)
       try h.noDurableSave()
     }
 

@@ -83,13 +83,15 @@ the privacy cover and app artwork retain their own Storm colors. The palette
 applies once saved, across windows and app launches.
 
 On iPhone, **Settings → Appearance → Glass** has independent switches for
-the dock, top bar and menus. Turning one on starts at 50%. A slider runs from
+the dock, top bar and menus. Turning one on starts at 50%. The **Blur** slider runs from
 Clear at 0% to Blurred at 100%. Tap Clear, Blurred or a quarter stop for
 an exact value. Changes save when the drag ends. The location, sort and
 filter rows below the glass header use a solid surface for legibility. Existing
 Opaque, Clear, Glass and Blurred preferences map to off, 0%, 50% and 100%.
 Raiun uses the Android landscape when no other image is selected. The custom
-surfaces use a continuous blur and a contrast-protected tint. Native navigation
+surfaces use a continuous blur over the same contrast-protected image as the
+canvas. Glass has no outline. At zero blur, the dock blends into the wallpaper.
+The production list still ends above the dock so its final row stays reachable. Native navigation
 bars use the closest available material. Reduce Transparency keeps the
 surfaces opaque without changing the stored preferences. The native Photos picker can supply a background image for
 Files, Favorites, Recents, Shares and Offline. The app stores one protected,
@@ -101,34 +103,45 @@ collection rows. Layout settings apply to received shares, shared folder
 contents, outgoing shares and public links. Native appearance and capture
 checks for the updated collections are pending.
 
-In **Transfers**, **Cancel active transfers** opens a confirmation when the
-selected account has uploads or downloads in progress. The confirmation warns
-that the server may have saved an upload. The action keeps the transfer history
-so users can check each result. **Cancel upload conflicts** asks for confirmation
-when an existing file blocked at least one upload before it was sent. The action
-marks those uploads as cancelled and keeps them in history. **Clear transfers**
-asks for separate confirmation.
-It waits for the selected account's captured transfers to stop, then removes
-eligible history. Uncertain uploads and entries that need attention stay visible.
-A running backup or pending local cleanup prevents the clear. Native layout
-and accessibility checks remain pending.
+In **Transfers**, open **Transfer actions** to manage the selected account.
+The menu shows applicable actions. Each confirmation names the account
+and counts affected entries across all filters.
 
-Planned screen groups from Android source:
+- **Stop active transfers** keeps history. An upload might already have
+  reached its destination. Check there before trying again.
+- **Cancel upload conflicts** marks confirmed conflicts as cancelled.
+- **Clear finished history** removes reviewed, eligible records only.
+  Active work continues. Uncertain uploads and unresolved records stay visible.
+
+In **Drafts**, **Recover edits** opens an encrypted checkpoint on this device.
+Text, Markdown and OpenCloud notes can have a checkpoint before they have a name.
+Save and upload stay separate. When the original has changed, **Recover as
+a separate draft** preserves the newer saved version. Only changes that reached
+a successful checkpoint can be recovered after an interruption.
+
+In encrypted locations, let people review scanned pages again after a
+preparation failure while access is current. After a possible upload,
+offer verification and keep any receipt. **Check interrupted uploads**
+from camera backup opens recovery first and returns to the same review.
+Browsing earlier Photos pages does not advance the saved backup position.
+
+Planned screen groups from Android source:Planned screen groups from Android source:
 
 - On iPhone, the profile button opens Accounts. On iPad, use Accounts in the sidebar. Add account appears first. Each card shows an initial, identity and server. Tap the initial to set a color. A filled circle identifies the selected account. Removal requires confirmation.
 - Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. Choose **Local address on Wi-Fi** while connected to your preferred network. Enter a private IPv4 address, choose **Test and enable on current Wi-Fi** and grant the requested permissions. Repeat the test after granting permission if needed. The selection lasts for this sign-in. Choose **Use local address for file changes** separately for picker uploads, folder creation, rename, copy, move and single-file deletion. Refresh after an uncertain result. The local route and Files client certificate cannot be active together. Permissions explains that original media can include GPS data.
 - On compact screens, Encrypted Spaces replaces the Settings stack in the same window. Closing revokes the vault before returning to Settings. The privacy window still covers inactive scenes.
 - In **Bottom navigation**, each pinned row has an outline around the entire row and handle during drag editing. **Use arrows** switches to inline move controls.
-- Open **Backup & sync** from the drawer or iPad sidebar. **Backups** shows the folder profiles and camera backup. Use **+** for a new folder backup or **Manage** to reveal a saved profile’s controls.
-- **Initial backup** offers **All files**, **New files only**, **Skip identical files** and **Only upload missing files**. The explanation changes with the selection. A folder profile can **Start paused**. For camera backup, **Set starting point** confirms the visible library snapshot. Review and starting the run remain separate actions. The review counts eligible source files. Cloud comparisons run after confirmation. The result separates identical files from occupied names.
+- Open **Backup & sync** from the drawer or iPad sidebar. **Backups** shows the folder profiles and camera backup. Use **Add backup** or **+** for a new folder backup, **Manage** for existing profiles and **Add sync pair** on the two-way tab.
+- **Initial backup** offers **All files**, **New files only**, **Skip identical files** and **Only upload missing files**. The explanation changes with the selection. A folder profile can **Start paused**. For camera backup, **Set starting point** confirms the visible library snapshot. Review and starting the run remain separate actions. The review lists eligible source paths and their proposed destinations. These are candidates. Cloud comparisons run after confirmation. The result separates identical files from occupied names.
 - **Upload backups automatically** reveals **Create missing backup folders** for ordinary folder and Photos backups. Leave it off to use existing folders only. Turn it on to allow new date folders and subfolders under the chosen destination. If the result is uncertain, check the destination manually.
 - During one-way backup, **Skip this file** continues the current review. **Cancel all conflicts** stops this run, including later files without conflicts. Previously uploaded files stay in place. The Transfers screen keeps its separate manual conflict controls.
 - Under **Two-way sync**, choose **Add sync**, a device folder and a cloud folder. **Save & review** opens the saved pair without copying anything. **Compare files** shows the changes. Open a matching subfolder or choose **Compare matching subfolders** for a read-only overview. Select a result for a fresh review. In the change picker, start with no selection and choose up to eight changes totaling 128 MiB. A replacement counts the larger file size. Choose **Review** to check exact paths, directions and cloud replacements. Choose **Apply changes** to start. A separate device copy keeps the original. Restores and unresolved conflicts need individual review. Compare again for remaining changes.
 - **Review missing folders** opens a separate selection for up to eight empty folders under the same parent. Review the destination of each folder before choosing **Create empty folders**. Compare again to review their contents. **Check for identical files** reads the listed files without copying them. **Back** goes up one level, then returns to the sync tab. Removing a pair forgets its history and keeps both folders.
+- **Automatic sync** opens below the comparison results. Review download scope, device edits, changes that need explicit approval and run conditions before confirming. Interrupted batches keep verified counts and offer **Compare again**.
 - **Automatic downloads** is off by default. Compare the paired folder first. With **Sync edits** off, confirming enables only new cloud downloads. Checks run every 15 minutes while Raiun is active and unlocked on an unmetered connection. **Only while charging** is optional. **Allow background sync** also lets iOS schedule short checks while the device is unlocked and App Lock is off. Both options start off. **Stop** ends the current run. Turning off automation also cancels future checks.
 - To enable **Sync edits**, turn off any existing download schedule, compare the paired folder, switch on **Sync edits** and confirm **Turn on automatic sync**. Raiun waits for two matching observations of a nonempty device edit before replacing a previously verified cloud file. A cloud edit saves separately beside the unchanged device original. The pair shows when an edit is waiting or needs review. New device files, restores, conflicts and interrupted copies require review. Deletions never propagate.
 - Choose **Include matching subfolders** after comparing the paired root to extend an automatic schedule to ordinary folders that already exist on both sides. Switch off an existing schedule before changing its scope. **Sync edits** controls whether eligible edits also transfer. Separately enable **Create missing folders on this device** to create empty local folders; contents wait until the next check. Cloud folder creation stays manual.
-- Open **Photo gallery** in the drawer. Each tile identifies its Space and folder. Day headings use camera dates from eligible local copies and label modification dates when used. Start with photos only. The toolbar has Refresh and Gallery settings. The settings use the same source and video preferences as **Settings → Data → Photo gallery**. Use **Done** to close the compact settings sheet.
+- Open **Photo gallery** in the drawer. Each tile identifies its Space and folder. Day headings use camera dates from eligible local copies and label modification dates when used. Start with photos only. Show the current source. If Selected Spaces is empty, **Choose Spaces** opens the picker. The toolbar has Refresh and Gallery settings. The settings use the same source and video preferences as **Settings → Data → Photo gallery**. Use **Done** to close the compact settings sheet.
 - Temporary local files offers a confirmed cleanup for the selected account. Active previews block the action. Offline files and active import copies stay in place.
 - Personal files, search, favorites, recents, offline files, trash, and file details/previews.
 - Spaces list, Space members, and encrypted Space flows.
@@ -457,7 +470,7 @@ The next system-picker check waits up to 30 seconds for the same native Cancel c
 
 ## Account-wide search
 
-The Files toolbar separates **Search account** from the existing **Search this folder** field. The search sheet shows its account and server, a native text field and a list of results with Space names. Empty, progress, unsupported, retry and result-limit states are explicit. Each result offers **Show in folder**; the app checks its current location before returning to the ordinary browser. Closing cancels outstanding work. Native matching/empty result captures and maximum-text checks now ran in all four configurations at `a32ed02` / iOS head `13261e7`; strict accessibility acceptance remains open. Maximum Search fails visibility before audit on the iOS 18.5 phone and reaches failed audits on tablet, iOS 26.5 phone and SE. VoiceOver and live search acceptance remain pending.
+The Files toolbar opens one search control. Start with **This folder** and choose **Account** explicitly to broaden the search. Switching scope keeps the query. The search sheet shows its account and server, a native text field and a list of results with Space names. Empty, progress, unsupported, retry and result-limit states are explicit. Each result offers **Show in folder**; the app checks its current location before returning to the ordinary browser. Closing cancels outstanding work. Native matching/empty result captures and maximum-text checks now ran in all four configurations at `a32ed02` / iOS head `13261e7`; strict accessibility acceptance remains open. Maximum Search fails visibility before audit on the iOS 18.5 phone and reaches failed audits on tablet, iOS 26.5 phone and SE. VoiceOver and live search acceptance remain pending.
 
 ## Accessibility follow-up at e7287fb
 
@@ -470,7 +483,7 @@ Search uses a single-line query field with the body text style and intrinsic hei
 
 ## Compact Files toolbar
 
-The Files toolbar keeps Search account and Add directly visible. The explicit
+The Files toolbar keeps Search and Add directly visible. The explicit
 View and history menu contains Recents, Favorites and the List/Grid choice.
 The earlier five-action toolbar moved Add into an automatic overflow menu on
 the iOS 18.5 phone at b6ebf438. Native journeys now require the direct Add action

@@ -14,11 +14,11 @@
   }
 
   enum VaultScanCiphertext {
-    @MainActor static func withStage(
+    @MainActor static func withStage<Result>(
       _ scan: inout EncodedScan, owner: VaultCodecOwner, scope: VaultCodecScope,
       requireCurrent: @MainActor () throws -> Void,
-      deliver: @MainActor (URL, Int) async throws -> Void
-    ) async throws {
+      deliver: @MainActor (URL, Int) async throws -> Result
+    ) async throws -> Result {
       try requireCurrent()
       let manager = FileManager.default
       let directory = manager.temporaryDirectory.appendingPathComponent(
@@ -36,7 +36,7 @@
       else { throw EncryptedCameraCreateError.invalidStage }
       try manager.setAttributes(
         [.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
-      try await deliver(file, count)
+      return try await deliver(file, count)
     }
   }
 #endif

@@ -56,9 +56,11 @@ struct RaiunCompactDock: View {
       RaiunChromeBackground(finish: appearance).clipShape(shape)
     }
     .overlay {
-      RoundedRectangle(cornerRadius: 18).strokeBorder(theme.divider)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+      if appearance.drawsDockOutline {
+        RoundedRectangle(cornerRadius: 18).strokeBorder(theme.divider)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
     }
     .padding(.horizontal, 8)
     .padding(.vertical, 4)

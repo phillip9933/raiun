@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import XCTest
@@ -9,6 +10,119 @@ final class NewTextDraftStoreTests: XCTestCase {
   private let server = URL(string: "https://cloud.example.test/install")!
   private let ownerID = "11111111-1111-4111-8111-111111111abc"
   private let secondID = "22222222-2222-4222-8222-222222222222"
+
+  func testUnnamedRecoveryIsSealedAndNeverBecomesAPublishableDraft() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let origin = try destination(for: owner)
+    let key = SymmetricKey(size: .bits256)
+    for (kind, source) in [
+      (NewTextDraftKind.plainText, "an unnamed recovery"),
+      (.markdown, "# an unnamed Markdown recovery"),
+      (.openCloudNote, #"{"type":"doc","content":[{"type":"paragraph"}]}"#),
+    ] {
+      let body = Data(source.utf8)
+      let store = NewTextDraftStore(library: library)
+      let saved = try store.checkpoint(
+        UUID(), expectedCheckpoint: nil, account: owner, origin: origin, kind: kind,
+        basename: "", body: body, base: nil, key: key)
+      let reopened = NewTextDraftStore(library: library)
+      let listed = try reopened.listRecovery(account: owner, key: key)
+      let exact = try XCTUnwrap(listed.available.first { $0.id == saved.id })
+      XCTAssertEqual(exact.basename, "")
+      XCTAssertEqual(exact.kind, kind)
+      let (recovered, base) = try reopened.openRecovery(exact, account: owner, key: key)
+      XCTAssertEqual(recovered.body, body)
+      XCTAssertNil(base)
+      XCTAssertTrue(try reopened.list(account: owner).drafts.isEmpty)
+      XCTAssertThrowsError(
+        try reopened.beginPublication(
+          exact.id, account: owner, expectedRevision: exact.revision,
+          expectedPublicationGeneration: nil, kind: kind))
+      let accountRoot = try reopened.accountDirectory(owner)
+      let folder = accountRoot.appendingPathComponent("recovery-v1", isDirectory: true)
+      let file = draftFile(saved.id, directory: folder)
+      var wire = try Data(contentsOf: file)
+      XCTAssertNil(wire.range(of: body))
+      wire[wire.index(before: wire.endIndex)] ^= 1
+      try wire.write(to: file, options: [.atomic])
+      XCTAssertThrowsError(try reopened.openRecovery(exact, account: owner, key: key))
+    }
+    XCTAssertEqual(
+      try NewTextDraftStore(library: library).listRecovery(account: owner, key: key)
+        .unreadableCount, 3)
+  }
+
+  func testRecoveryPreservesBaseAndRejectsStaleOpenOrDiscard() async throws {
+    let library = try temporaryLibrary()
+    let owner = account()
+    let origin = try destination(for: owner)
+    let key = SymmetricKey(size: .bits256)
+    let store = NewTextDraftStore(library: library)
+    let original = try store.create(
+      account: owner, origin: origin, basename: "Initial", body: Data("saved revision".utf8))
+    let id = UUID()
+    let first = try store.checkpoint(
+      id, expectedCheckpoint: nil, account: owner, origin: origin, kind: .plainText,
+      basename: "Partial", body: Data("earlier edit".utf8), base: original.summary, key: key)
+    let recent = try store.checkpoint(
+      id, expectedCheckpoint: first.revision, account: owner, origin: origin, kind: .plainText,
+      basename: "", body: Data("latest edit".utf8), base: original.summary, key: key)
+    XCTAssertThrowsError(try store.openRecovery(first, account: owner, key: key))
+    XCTAssertThrowsError(try store.discardRecovery(first, account: owner, key: key))
+    XCTAssertThrowsError(try store.recoverSeparately(recent, account: owner, key: key))
+    let (exact, source) = try store.openRecovery(recent, account: owner, key: key)
+    XCTAssertEqual(exact.body, Data("latest edit".utf8))
+    XCTAssertEqual(source?.body, original.body)
+    XCTAssertEqual(source?.summary.revision, original.summary.revision)
+    let saved = try store.replace(
+      original.summary.id, account: owner, expectedRevision: original.summary.revision,
+      basename: "Updated", body: Data("separately edited".utf8))
+    XCTAssertThrowsError(try store.openRecovery(recent, account: owner, key: key)) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    let listed = try store.listRecovery(account: owner, key: key)
+    XCTAssertTrue(listed.available.isEmpty)
+    XCTAssertEqual(listed.outdated.first?.revision, recent.revision)
+    XCTAssertThrowsError(try store.recoverSeparately(first, account: owner, key: key))
+    XCTAssertThrowsError(
+      try store.recoverSeparately(recent, account: owner, key: SymmetricKey(size: .bits256)))
+    let separate = try store.recoverSeparately(recent, account: owner, key: key)
+    XCTAssertNotEqual(separate.summary.revision, recent.revision)
+    XCTAssertThrowsError(try store.discardRecovery(recent, account: owner, key: key))
+    let (detached, oldBase) = try store.openRecovery(separate.summary, account: owner, key: key)
+    XCTAssertNil(oldBase)
+    XCTAssertEqual(detached.body, exact.body)
+    try store.discardRecovery(detached.summary, account: owner, key: key)
+    XCTAssertTrue(try store.listRecovery(account: owner, key: key).outdated.isEmpty)
+    XCTAssertEqual(try store.load(original.summary.id, account: owner)?.body, saved.body)
+  }
+
+  func testRecoveryChecksPublicationGenerationAndAccountScope() async throws {
+    let owner = account()
+    let second = account(id: secondID)
+    let origin = try destination(for: owner)
+    let key = SymmetricKey(size: .bits256)
+    let store = try NewTextDraftStore(library: temporaryLibrary())
+    let saved = try store.create(
+      account: owner, origin: origin, basename: "Draft", body: Data("saved".utf8))
+    let recovery = try store.checkpoint(
+      UUID(), expectedCheckpoint: nil, account: owner, origin: origin, kind: .plainText,
+      basename: "Draft", body: Data("unfinished edit".utf8), base: saved.summary, key: key)
+    XCTAssertTrue(try store.listRecovery(account: second, key: key).available.isEmpty)
+    XCTAssertThrowsError(try store.openRecovery(recovery, account: second, key: key))
+    XCTAssertEqual(try store.listRecovery(account: owner, key: nil).unreadableCount, 1)
+    XCTAssertThrowsError(
+      try store.openRecovery(recovery, account: owner, key: SymmetricKey(size: .bits256)))
+    _ = try store.beginTextPublication(
+      saved.summary.id, account: owner, expectedRevision: saved.summary.revision,
+      expectedPublicationGeneration: nil)
+    XCTAssertThrowsError(try store.openRecovery(recovery, account: owner, key: key)) {
+      XCTAssertEqual($0 as? TextDraftError, .changed)
+    }
+    try store.removeAccount(owner.id)
+    XCTAssertTrue(try store.listRecovery(account: owner, key: key).outdated.isEmpty)
+  }
 
   func testHandoffMirrorsDraftNameAndBodyValidationWithoutSaving() async throws {
     for (kind, suffix) in [

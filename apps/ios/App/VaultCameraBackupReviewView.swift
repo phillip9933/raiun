@@ -10,6 +10,7 @@
     let presentation: UUID
     @State private var pickingFolder = false
     @State private var pickerReviewID: UUID?
+    @State private var pickerFailed = false
     @State private var confirmingPhotos = false
     @State private var confirmingReplacement = false
     @State private var confirmingRemoval = false
@@ -48,7 +49,7 @@
           && review.sourceID == review.saved?.sourceID)
       {
         Toggle(
-          "Back up on vault unlock",
+          "Whenever I unlock this vault",
           isOn: Binding(
             get: { enabled },
             set: { requested in
@@ -74,27 +75,58 @@
           Button("Cancel", role: .cancel) {}
         } message: { _ in
           Text(
-            "Raiun checks now and every 15 minutes while this vault is open. New photos and videos get unique encrypted names to reduce the risk of overwriting another upload. Mobile data may be used. With App Lock off, an encrypted upload in progress can finish in the background."
+            "Checks start when you return to the vault folder and repeat every 15 minutes while the vault is open. New files get unique encrypted names to reduce overwrite risk. Mobile data may be used."
           )
         }
-        if enabled {
-          Text(
-            "Checks resume when you unlock the saved vault. Turning this off keeps your setup and previous backups."
-          )
-          .font(.footnote).foregroundStyle(.secondary)
-        }
-      }
-    }
-
-    @ViewBuilder private func reviewActions(_ review: EncryptedSpaceBrowser.VaultCameraBackupReview)
-      -> some View
-    {
-      if review.photosSelected {
         Text(
-          "Local originals only. Live Photos include a separate video. No iCloud downloads."
+          "New files are prepared only while the vault is unlocked. With App Lock off, an encrypted upload already in progress can finish in the background."
         )
         .font(.footnote).foregroundStyle(.secondary)
       }
+    }
+
+    @ViewBuilder private func automaticControls(
+      _ review: EncryptedSpaceBrowser.VaultCameraBackupReview
+    ) -> some View {
+      if review.saved?.canPrepareUpload == true && review.sourceID == review.selection?.sourceID
+        && review.selection != nil && review.saved?.schedule == nil
+      {
+        Button("While this review stays open", systemImage: "clock.arrow.circlepath") {
+          backupReviewID = review.id
+          confirmingWatch = true
+        }
+        .disabled(review.busy)
+        .confirmationDialog(
+          "Start automatic encrypted backup?", isPresented: $confirmingWatch,
+          presenting: backupReviewID
+        ) { id in
+          Button("Start backup") {
+            model.beginCameraWatch(presentation, reviewID: id, in: store)
+            backupReviewID = nil
+          }
+          Button("Cancel", role: .cancel) { backupReviewID = nil }
+        } message: { _ in
+          if review.photosSelected {
+            Text(
+              "Check Photos now and every 15 minutes for up to eight files. Locking or leaving stops new uploads. Random names reduce the risk of overwriting a simultaneous upload."
+            )
+          } else {
+            Text(
+              "Check now and every 15 minutes. Upload up to 16 new photos or videos each time. Leaving this screen or locking stops new uploads. Random suffixes reduce the risk of overwriting a simultaneous upload."
+            )
+          }
+        }
+      }
+      scheduleControl(review)
+    }
+
+    @ViewBuilder private func manualControls(
+      _ review: EncryptedSpaceBrowser.VaultCameraBackupReview
+    ) -> some View {
+      Button("Review new camera files", systemImage: "photo.stack") {
+        model.compareCameraSource(presentation, reviewID: review.id, in: store)
+      }
+      .disabled(review.busy)
       if review.saved?.canPrepareUpload == true {
         Toggle(
           "Finish manual uploads in the background",
@@ -114,38 +146,39 @@
           )
           .font(.footnote).foregroundStyle(.secondary)
         }
-        if review.saved?.schedule == nil {
-          Button("Back up while open", systemImage: "clock.arrow.circlepath") {
-            backupReviewID = review.id
-            confirmingWatch = true
+      }
+    }
+
+    private func interruptedUploads(_ review: EncryptedSpaceBrowser.VaultCameraBackupReview)
+      -> some View
+    {
+      Button("Check interrupted uploads", systemImage: "arrow.triangle.2.circlepath") {
+        model.openVaultTransfers(presentation, ownerScene: sceneID, in: store)
+      }
+      .disabled(review.busy)
+    }
+
+    @ViewBuilder private func photoPaging(_ review: EncryptedSpaceBrowser.VaultCameraBackupReview)
+      -> some View
+    {
+      if review.watchID == nil && review.photosSelected {
+        if review.photoBrowsing.hasPrevious {
+          Button("Previous page", systemImage: "chevron.left") {
+            model.reviewPhotos(presentation, reviewID: review.id, in: store, move: .previous)
           }
-          .disabled(review.busy)
-          .confirmationDialog(
-            "Start automatic encrypted backup?", isPresented: $confirmingWatch,
-            presenting: backupReviewID
-          ) { id in
-            Button("Start backup") {
-              model.beginCameraWatch(presentation, reviewID: id, in: store)
-              backupReviewID = nil
-            }
-            Button("Cancel", role: .cancel) { backupReviewID = nil }
-          } message: { _ in
-            if review.photosSelected {
-              Text(
-                "Check Photos now and every 15 minutes for up to eight files. Locking or leaving stops new uploads. Random names reduce the risk of overwriting a simultaneous upload."
-              )
-            } else {
-              Text(
-                "Check now and every 15 minutes. Upload up to 16 new photos or videos each time. Leaving this screen or locking stops new uploads. Random suffixes reduce the risk of overwriting a simultaneous upload."
-              )
-            }
+        }
+        if review.photoBrowsing.hasNext {
+          Button("Next page", systemImage: "chevron.right") {
+            model.reviewPhotos(presentation, reviewID: review.id, in: store, move: .next)
           }
         }
       }
-      Button("Review new camera files", systemImage: "photo.stack") {
-        model.compareCameraSource(presentation, reviewID: review.id, in: store)
-      }
-      .disabled(review.busy)
+    }
+
+    private func chooseFolder(_ review: EncryptedSpaceBrowser.VaultCameraBackupReview) {
+      pickerFailed = false
+      pickerReviewID = review.id
+      pickingFolder = true
     }
 
     private func pageAction(_ reviewID: UUID) -> some View {
@@ -175,11 +208,8 @@
       {
         List {
           Section("Camera backup review") {
-            if review.watchID == nil {
-              Button("Check interrupted uploads", systemImage: "arrow.triangle.2.circlepath") {
-                model.openVaultTransfers(presentation, ownerScene: sceneID, in: store)
-              }
-              .disabled(review.busy)
+            if review.watchID == nil && !review.submission.needsVerification {
+              interruptedUploads(review)
             }
             Button("Back to folder", systemImage: "arrow.left") {
               model.closeCameraReview(presentation, in: store)
@@ -194,8 +224,7 @@
                 .font(.footnote).foregroundStyle(.secondary)
             }
           } else {
-            Section {
-              scheduleControl(review)
+            Section("Source") {
               if let saved = review.saved {
                 if review.selection != nil && review.sourceID == review.selection?.sourceID {
                   LabeledContent {
@@ -234,21 +263,22 @@
                 )
                 .font(.footnote).foregroundStyle(.secondary)
               }
-              Button("Choose folder in Files", systemImage: "folder") {
-                pickerReviewID = review.id
-                pickingFolder = true
-              }
-              .disabled(review.busy)
-              .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) {
-                (result: Result<URL, any Error>) in
-                defer { pickerReviewID = nil }
-                guard let id = pickerReviewID, case .success(let url) = result else { return }
-                model.pickCameraFolder(
-                  url, presentation: presentation, reviewID: id, ownerScene: sceneID, in: store)
+              if pickerFailed || isFolderSelectionFailure(review.result) {
+                Text("Couldn’t open the selection in Files. Check access and try again.")
+                Button("Choose folder again", systemImage: "arrow.clockwise") {
+                  chooseFolder(review)
+                }
+                .disabled(review.busy)
+              } else {
+                Button("Choose folder in Files", systemImage: "folder") { chooseFolder(review) }
+                  .disabled(review.busy)
               }
               if review.photosSelected {
                 Label("Photos", systemImage: "photo.on.rectangle")
-                reviewActions(review)
+                Text(
+                  "Local originals only. Live Photos include a separate video. No iCloud downloads."
+                )
+                .font(.footnote).foregroundStyle(.secondary)
               } else {
                 Button("Use Photos", systemImage: "photo.on.rectangle") {
                   backupReviewID = review.id
@@ -316,14 +346,25 @@
                       "This replaces the saved folders for this sign-in and starts a new date cutoff."
                     )
                   }
-                } else {
-                  reviewActions(review)
                 }
               }
               Text(
                 "Uploads using the original file name require verified create-only support from your server."
               )
               .font(.footnote).foregroundStyle(.secondary)
+            }
+            if review.selection != nil && review.sourceID == review.selection?.sourceID {
+              Section("One-time backup") {
+                manualControls(review)
+              }
+            }
+            if review.saved?.schedule != nil
+              || (review.saved?.canPrepareUpload == true && review.selection != nil
+                && review.sourceID == review.selection?.sourceID)
+            {
+              Section("Automatic camera backup") {
+                automaticControls(review)
+              }
             }
           }
           if review.photosSelected && review.skippedPhotos > 0 {
@@ -332,7 +373,7 @@
             )
           }
           switch review.result {
-          case .idle:
+          case .idle, .folderSelectionFailed:
             EmptyView()
           case .saving:
             ProgressView("Checking folders…")
@@ -347,17 +388,19 @@
           case .uploaded:
             Text("Encrypted camera upload verified.")
           case .uploadFailed:
-            Text("Could not verify the upload. Review the camera files again before trying again.")
+            uploadProblem(review)
           case .backupFinished(let count):
             LabeledContent("Encrypted camera files verified", value: count.formatted())
+            photoPaging(review)
           case .backupStopped(let count):
             LabeledContent("Encrypted camera files verified", value: count.formatted())
-            Text("Backup stopped. Raiun skips files from earlier upload attempts.")
+            uploadProblem(review)
+            photoPaging(review)
           case .photosPermission:
             Text("Allow full Photos access in Settings, then reopen camera backup.")
           case .photosLimit:
             Text("More than 20,000 captures match this setup. Choose a smaller source in Files.")
-          case .photos(let page, let items):
+          case .photos(_, let items):
             Section("New camera files") {
               if items.isEmpty {
                 Text("No new files on this page.")
@@ -370,15 +413,12 @@
               }
               if review.watchID == nil {
                 if !items.isEmpty { pageAction(review.id) }
-                if page.hasMore {
-                  Button("Next page", systemImage: "chevron.right") {
-                    model.compareCameraSource(presentation, reviewID: review.id, in: store, page: 1)
-                  }
-                }
+                photoPaging(review)
               }
             }
           case .failed:
             Text("Could not verify the setup. Check folder access and reopen the review.")
+            photoPaging(review)
           case .candidates(let names, let occupied, let page, let pages, _):
             Section("New camera files") {
               if review.watchID == nil && pages.count > 1 {
@@ -431,6 +471,20 @@
             }
           }
         }
+        .fileImporter(isPresented: $pickingFolder, allowedContentTypes: [.folder]) {
+          (result: Result<URL, any Error>) in
+          defer { pickerReviewID = nil }
+          guard let id = pickerReviewID, id == model.cameraReview?.id,
+            model.imageIsCurrent(presentation, ownerScene: sceneID, in: store)
+          else { return }
+          switch result {
+          case .success(let url):
+            model.pickCameraFolder(
+              url, presentation: presentation, reviewID: id, ownerScene: sceneID, in: store)
+          case .failure(let error):
+            pickerFailed = VaultFileExport.isPickerFailure(error)
+          }
+        }
         .confirmationDialog(
           "Upload encrypted camera file?", isPresented: $confirmingUpload,
           presenting: upload
@@ -454,6 +508,26 @@
         }
         .privacySensitive()
         .accessibilityIdentifier("vault.camera-backup.review")
+      }
+    }
+
+    private func isFolderSelectionFailure(
+      _ result: EncryptedSpaceBrowser.VaultCameraBackupReview.Result
+    ) -> Bool {
+      if case .folderSelectionFailed = result { return true }
+      return false
+    }
+
+    @ViewBuilder private func uploadProblem(
+      _ review: EncryptedSpaceBrowser.VaultCameraBackupReview
+    ) -> some View {
+      if review.submission.needsVerification {
+        Text("Raiun couldn’t verify the last upload. Check it before trying again.")
+        interruptedUploads(review)
+      } else if review.submission == .notStarted {
+        Text("The last upload did not start. Review the camera files again to continue.")
+      } else {
+        Text("Backup stopped. Review the remaining camera files before continuing.")
       }
     }
   }

@@ -16,6 +16,7 @@ struct SearchView: View {
   private let notice: LocalizedStringKey?
   private let includesSavedCopies: Bool
   private let inline: Bool
+  private let returnToFolder: (@MainActor (String) -> Void)?
   private let isPresentationCurrent: @MainActor () -> Bool
   private let canReturnAfterLocating: @MainActor () -> Bool
   @EnvironmentObject private var store: AppStore
@@ -44,12 +45,14 @@ struct SearchView: View {
     includesSavedCopies: Bool = false, inline: Bool = false,
     isPresentationCurrent: @escaping @MainActor () -> Bool = { true },
     canReturnAfterLocating: @escaping @MainActor () -> Bool = { true },
+    returnToFolder: (@MainActor (String) -> Void)? = nil,
     onLocated: @escaping () -> Void
   ) {
     self.context = context
     self.notice = notice
     self.includesSavedCopies = includesSavedCopies
     self.inline = inline
+    self.returnToFolder = returnToFolder
     self.isPresentationCurrent = isPresentationCurrent
     self.canReturnAfterLocating = canReturnAfterLocating
     self.onLocated = onLocated
@@ -74,6 +77,13 @@ struct SearchView: View {
   private var searchList: some View {
     List {
       VStack(alignment: .leading, spacing: 8) {
+        if let returnToFolder {
+          BrowserSearchScope(account: true) {
+            guard available, !locating, scenePhase == .active else { return }
+            focused = false
+            returnToFolder(pattern)
+          }.disabled(!available || locating)
+        }
         if !inline {
           Text(context.account.displayName).font(.headline)
             .fixedSize(horizontal: false, vertical: true)

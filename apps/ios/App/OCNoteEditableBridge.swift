@@ -27,6 +27,13 @@ enum OCNoteEditableBridge {
       waiting = latest = undefined;
     }
 
+    function recordChange(document) {
+      latest = document === undefined
+        ? { id: String(lastSnapshotID), unavailable: 'true' }
+        : { id: String(lastSnapshotID), document };
+      deliverChange();
+    }
+
     function conclude(value, failed = false) {
       if (!pending) return;
       const request = pending;
@@ -77,6 +84,7 @@ enum OCNoteEditableBridge {
         // A pasted document may exceed the transfer ceiling. Keep the page editable.
         latest = undefined;
         if (status !== 'ready') retire();
+        else if (observing && pending?.kind !== 'snapshot') recordChange();
         return;
       }
       try {
@@ -101,12 +109,8 @@ enum OCNoteEditableBridge {
           if (exactKeys(reply, ['type', 'document']) && reply.type === 'change' &&
               typeof reply.document === 'string') {
             if (!observing || pending?.kind === 'snapshot') return;
-            latest = undefined;
-            if (reply.document.length <= maxBytes && reply.document.isWellFormed() &&
-                encoder.encode(reply.document).length <= maxBytes) {
-              latest = { id: String(lastSnapshotID), document: reply.document };
-              deliverChange();
-            }
+            recordChange(reply.document.length <= maxBytes && reply.document.isWellFormed() &&
+              encoder.encode(reply.document).length <= maxBytes ? reply.document : undefined);
             return;
           }
           if (exactKeys(reply, ['type', 'id', 'document']) && reply.type === 'snapshot' &&

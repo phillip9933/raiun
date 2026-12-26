@@ -89,6 +89,83 @@
       XCTAssertNotNil(review.watchID)
     }
 
+    func testManualPhotosPageCommitsOnlyAfterLoadAndDoesNotMoveSavedCursor() async throws {
+      let (account, proof, _, _, folder) = try await vaultFixture()
+      let cutoff = Date(timeIntervalSince1970: 1_000)
+      let setup = try EncryptedCameraBackupPlan.Setup(
+        photosAfter: cutoff, account: account, destination: folder, proof: proof.opaqueProof)
+      let a = try PhotoBackupPageCursor(identifier: "asset-a")
+      let b = try PhotoBackupPageCursor(identifier: "asset-b")
+      func page(_ cursor: PhotoBackupPageCursor, more: Bool) throws -> EncryptedPhotoPage {
+        try EncryptedPhotoPage(
+          rows: [.init(cursor: cursor, metadata: nil)], access: .full, setup: setup,
+          account: account, destination: folder, proof: proof.opaqueProof,
+          observedAt: cutoff.addingTimeInterval(1), moreAssets: more)
+      }
+      var browsing = EncryptedSpaceBrowser.VaultCameraBackupReview.PhotoBrowsing()
+      browsing.loaded(try XCTUnwrap(browsing.requested(.first)), page: try page(a, more: true))
+      let next = try XCTUnwrap(browsing.requested(.next))
+      XCTAssertEqual(next, [nil, a])
+      // A failed read of the next page leaves both the retry target and current page intact.
+      XCTAssertFalse(browsing.hasPrevious)
+      XCTAssertEqual(browsing.cursors, [nil])
+      XCTAssertEqual(browsing.requested(.next), next)
+      browsing.loaded(next, page: try page(b, more: false))
+      XCTAssertFalse(browsing.hasNext)
+      XCTAssertTrue(browsing.hasPrevious)
+      XCTAssertEqual(browsing.requested(.previous), [nil])
+      XCTAssertEqual(browsing.requested(.first), [nil])
+      XCTAssertNil(setup.photoCursor)
+    }
+
+    func testStopKeepsReceiptAndVerifiedCountForThePossibleWrite() async throws {
+      var review = try await checkingReview()
+      review.result = .idle
+      XCTAssertTrue(review.beginWatching())
+      let token = try XCTUnwrap(review.watchID)
+      review.result = .uploading("Original.jpg")
+      review.uploadedCount = 2
+      let receipt = UUID()
+      review.submission = .unverified(receipt)
+      XCTAssertTrue(review.endWatching(token))
+      guard case .backupStopped(2) = review.result else { return XCTFail("Expected stop") }
+      XCTAssertTrue(review.submission.needsVerification)
+      XCTAssertEqual(review.submission.receipt, receipt)
+    }
+
+    func testScanKeepsCaptureOnlyForFailuresBeforeReservation() {
+      typealias Status = EncryptedSpaceBrowser.VaultScanState.Status
+      let unsent = Status.failed(ScanEncodingError.outputTooLarge, reservationExists: false)
+      XCTAssertEqual(unsent, .failed(.limit))
+      XCTAssertTrue(unsent.canReviewCapture)
+      XCTAssertFalse(unsent.dropsCapture)
+      let stopped = Status.stopped(reserved: false)
+      XCTAssertEqual(stopped, .failed(.stopped))
+      XCTAssertTrue(stopped.canReviewCapture)
+      for status in [
+        Status.failed(ScanEncodingError.encoding, reservationExists: true),
+        Status.failed(ScanEncodingError.encoding, reservationExists: nil),
+        Status.stopped(reserved: true),
+      ] {
+        XCTAssertEqual(status, .reviewRequired)
+        XCTAssertFalse(status.canReviewCapture)
+        XCTAssertTrue(status.dropsCapture)
+      }
+    }
+
+    func testRecoveryRouteDoesNotAllowUploadOrAcceptUnrelatedScan() {
+      let scan = UUID()
+      guard let file = URL(string: "file:///test") else { return XCTFail("Invalid test URL") }
+      for mode in [VaultTransferReview.Mode.cameraRecovery(nil), .scanRecovery(scan)] {
+        XCTAssertTrue(mode.permits(.reload))
+        XCTAssertTrue(mode.permits(.verify(scan)))
+        XCTAssertFalse(mode.permits(.prepare(file)))
+        XCTAssertFalse(mode.permits(.send(scan)))
+        XCTAssertFalse(mode.permits(.discard(scan)))
+      }
+      XCTAssertFalse(VaultTransferReview.Mode.scanRecovery(scan).permits(.verify(UUID())))
+    }
+
     func testAutomaticConsentRequiresTheSelectedSavedSource() async throws {
       var review = try await checkingReview()
       review.result = .idle

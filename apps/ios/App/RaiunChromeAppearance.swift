@@ -23,9 +23,9 @@ enum RaiunChromeSurface: String {
 
   var sliderTitle: LocalizedStringKey {
     switch self {
-    case .topBar: "Top bar opacity"
-    case .dock: "Dock opacity"
-    case .menu: "Menu opacity"
+    case .topBar: "Top bar blur"
+    case .dock: "Dock blur"
+    case .menu: "Menu blur"
     }
   }
 
@@ -72,7 +72,9 @@ struct RaiunSurfaceFinish: RawRepresentable, Equatable, Sendable {
   }
 
   var fraction: Double { Double(percent ?? 0) / 100 }
-  var minimumTint: Double { 0.69 + 0.17 * fraction }
+  // All glass surfaces share the canvas crop and its contrast floor. Only blur changes.
+  static let wallpaperFloor = 0.69
+  var drawsDockOutline: Bool { percent == nil }
   var blurRadius: CGFloat { CGFloat(20 * fraction) }
 }
 
@@ -80,7 +82,6 @@ struct RaiunChromeBackground: View {
   @Environment(\.raiunTheme) private var theme
   @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
   @Environment(\.raiunWallpaper) private var photo
-  @Environment(\.colorScheme) private var colorScheme
   let finish: RaiunSurfaceFinish
 
   var body: some View {
@@ -92,10 +93,8 @@ struct RaiunChromeBackground: View {
   @ViewBuilder private var surface: some View {
     if reduceTransparency || finish == .opaque {
       theme.surface
-    } else if let photo {
-      let tint = theme.photoTintOpacity(dark: colorScheme == .dark, minimum: finish.minimumTint)
-      RaiunWallpaperLayer(photo: photo, blur: finish.blurRadius)
-        .overlay(theme.surface.opacity(tint))
+    } else if photo != nil {
+      RaiunWallpaperCanvas(blur: finish.blurRadius)
     } else {
       // No admitted wallpaper is available. Keep the underlying content private.
       theme.surface
@@ -181,7 +180,8 @@ private struct GlassControl: View {
     .frame(minHeight: 44)
     .accessibilityIdentifier(surface.accessibilityID)
     if let percent = finish.percent {
-      VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 0) {
+        Text("Blur").font(.subheadline).foregroundStyle(theme.mutedText)
         Slider(
           value: Binding(
             get: { draft ?? Double(percent) },
@@ -326,6 +326,7 @@ struct RaiunWallpaperGeometry: ViewModifier {
 }
 
 struct RaiunWallpaperCanvas: View {
+  var blur: CGFloat = 0
   @Environment(\.raiunTheme) private var theme
   @Environment(\.raiunWallpaper) private var photo
   @Environment(\.colorScheme) private var colorScheme
@@ -334,8 +335,9 @@ struct RaiunWallpaperCanvas: View {
     Group {
       if let photo {
         let opacity = theme.photoTintOpacity(
-          dark: colorScheme == .dark, usesSurface: false, minimum: 0.69)
-        RaiunWallpaperLayer(photo: photo).overlay(theme.canvas.opacity(opacity))
+          dark: colorScheme == .dark, usesSurface: false, minimum: RaiunSurfaceFinish.wallpaperFloor
+        )
+        RaiunWallpaperLayer(photo: photo, blur: blur).overlay(theme.canvas.opacity(opacity))
       } else {
         theme.canvas
       }

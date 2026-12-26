@@ -77,7 +77,7 @@ struct LoginView: View {
         } footer: {
           Text(
             useAppPassword
-              ? "Use an app password issued by your server. It stays in this device’s Keychain."
+              ? "Create an app password in OpenCloud on the web under your account’s security settings. Raiun keeps it in this device’s Keychain."
               : "Sign in securely through your server’s browser page. Raiun stores the session in this device’s Keychain."
           )
         }

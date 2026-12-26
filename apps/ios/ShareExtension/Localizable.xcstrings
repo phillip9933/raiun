@@ -1,6 +1,41 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Saved on this device. Open the destination folder in Raiun, then choose + → Shared with Raiun.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Gerät gespeichert. Öffne den Zielordner in Raiun und wähle dann + → Mit Raiun geteilt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardado en este dispositivo. Abre la carpeta de destino en Raiun y elige + → Compartido con Raiun."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistré sur cet appareil. Ouvrez le dossier de destination dans Raiun, puis choisissez + → Partagé avec Raiun."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このデバイスに保存しました。Raiunで保存先のフォルダを開き、＋ → Raiun と共有を選んでください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardado neste dispositivo. Abra a pasta de destino no Raiun e escolha + → Partilhado com o Raiun."
+          }
+        }
+      }
+    },
     "Cancel": {
       "localizations": {
         "de": {

@@ -7,7 +7,7 @@ public struct EncryptedVaultScanProposal: Sendable {
   public let label: String
   public let name: String
   public let captureID: UUID
-  public let receipt: EncryptedCameraUploadReceipt
+  public let nonce: UUID
   public let receiptID: EncryptedCameraUploadID
   let directory: EncryptedDirectory
 
@@ -37,7 +37,7 @@ public struct EncryptedVaultScanProposal: Sendable {
     self.label = label
     self.captureID = captureID
     self.directory = directory
-    receipt = EncryptedCameraUploadReceipt(nonce: nonce)
+    self.nonce = nonce
     let binding = Data("raiun-vault-scan-create-v1/\(captureID.uuidString)".utf8)
     receiptID = EncryptedCameraUploadID(digest: Data(SHA256.hash(data: binding)))
   }
@@ -55,13 +55,13 @@ public struct EncryptedVaultScanCreateClient: Sendable {
 
   init(writer: EncryptedCameraCreateClient) { self.writer = writer }
 
-  public func create(
+  @discardableResult public func create(
     _ proposal: EncryptedVaultScanProposal, in directory: EncryptedDirectory,
     ciphertext: URL, plaintextBytes: Int, credential: AccessCredential,
     encode: @Sendable (String) async throws -> String,
     requireSession: @escaping @Sendable () async throws -> Void,
-    reserve: @Sendable () async throws -> Void
-  ) async throws {
+    reserve: @escaping @MainActor @Sendable (EncryptedCameraUploadReceipt) throws -> Void
+  ) async throws -> EncryptedCameraUploadReceipt {
     guard (1...EncryptedVaultScanProposal.maximumPlaintextBytes).contains(plaintextBytes),
       proposal.matchesDestination(directory)
     else { throw EncryptedCameraCreateError.reviewRequired }
@@ -69,9 +69,16 @@ public struct EncryptedVaultScanCreateClient: Sendable {
     let encoded = try await encode(proposal.name)
     let stage = try await EncryptedVaultCiphertextStage(
       file: ciphertext, plaintextSize: Int64(plaintextBytes))
+    let receipt = EncryptedCameraUploadReceipt(
+      nonce: proposal.nonce,
+      recovery: .init(
+        directoryDigest: EncryptedCameraUploadReceipt.Recovery.fingerprint(directory),
+        encodedName: encoded, size: stage.size, ciphertextDigest: stage.digest))
+    guard receipt.canRecover else { throw EncryptedCameraCreateError.invalidStage }
     try await writer.sendVaultCreate(
       reviewedDirectory: proposal.directory, in: directory, encodedName: encoded, stage: stage,
       credential: credential, requireSession: requireSession, requireSubmission: {},
-      checkOriginal: { _ in }, reserve: reserve)
+      checkOriginal: { _ in }, reserve: {}, start: { try reserve(receipt) })
+    return receipt
   }
 }

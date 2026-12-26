@@ -2,7 +2,10 @@ import Foundation
 import RaiunCore
 
 extension AppStore {
-  func preview(_ item: CloudItem, whileCurrent: @escaping @MainActor () -> Bool = { true }) {
+  func preview(
+    _ item: CloudItem, canRetry: Bool = false,
+    whileCurrent: @escaping @MainActor () -> Bool = { true }
+  ) {
     do {
       try Task.checkCancellation()
       guard whileCurrent(), let session = searchContext(), let space = selectedSpace,
@@ -14,7 +17,7 @@ extension AppStore {
       let target = OnlinePreviewTarget(session: session, item: item, space: space, folder: folder)
       let admission = recents.admissionTicket
       try onlinePreview.start(
-        target: target, library: library, admission: admission,
+        target: target, library: library, admission: admission, canRetry: canRetry,
         current: { whileCurrent() && self.onlinePreviewContextIsCurrent(target) },
         accountCurrent: {
           whileCurrent() && admission == self.recents.admissionTicket
@@ -28,6 +31,20 @@ extension AppStore {
     } catch {
       onlinePreview.report(error, accountID: selectedAccount?.id)
     }
+  }
+
+  // Historical and cross-scene previews have their own admission and must never
+  // be retried as the current file. Re-enter the ordinary file checks from scratch.
+  func retryOnlinePreview(_ id: UUID) {
+    guard !onlinePreview.busy, !onlinePreview.cleanupRequired,
+      let target = onlinePreview.retryTarget,
+      target.id == id
+    else { return }
+    guard onlinePreviewContextIsCurrent(target), !loading, folderSignInFailure == nil else {
+      onlinePreview.report(OnlinePreviewError.unavailable, accountID: selectedAccount?.id)
+      return
+    }
+    preview(target.item, canRetry: true)
   }
 
   func cancelOnlinePreview() { onlinePreview.cancel() }

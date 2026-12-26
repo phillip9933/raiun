@@ -53,6 +53,8 @@
             if let notice = review.notice { feedback(notice) }
             if review.notice == .unavailable {
               Button("Refresh") { run(.reload) }
+            } else if review.mode.isRecovery {
+              EmptyView()
             } else if let row = review.ready {
               file(row)
               Text(
@@ -82,18 +84,23 @@
         }
         if !review.busy && review.notice != .unavailable {
           Section("Interrupted uploads") {
+            let pending = review.mode.visibleRows(review.pending)
             if review.incomplete {
               Text("Some upload records couldn’t be read. Check the folder before uploading again.")
               Button("Refresh") { run(.reload) }
             }
-            if review.pending.isEmpty && !review.incomplete {
-              Text("No interrupted uploads to check in this folder.")
-            } else if !review.pending.isEmpty {
+            if pending.isEmpty && !review.incomplete && review.notice != .verified {
+              if case .scanRecovery = review.mode {
+                Text("No matching upload record. Check the vault folder before scanning again.")
+              } else {
+                Text("No interrupted uploads to check in this folder.")
+              }
+            } else if !pending.isEmpty {
               Text(
                 "Verify downloads the entire encrypted file to check it. Nothing is uploaded again."
               )
               .font(.footnote)
-              ForEach(review.pending) { row in
+              ForEach(pending) { row in
                 Button {
                   run(.verify(row.id))
                 } label: {
@@ -106,8 +113,16 @@
             }
           }
         }
-        Button("Back to folder") { model.closeVaultTransfers(presentation, in: store) }
-          .disabled(review.busy)
+        Button {
+          model.closeVaultTransfers(presentation, in: store)
+        } label: {
+          switch review.mode {
+          case .folder: Text("Back to folder")
+          case .cameraRecovery: Text("Back to camera backup")
+          case .scanRecovery: Text("Back to scan")
+          }
+        }
+        .disabled(review.busy)
       }
       .privacySensitive()
       .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in

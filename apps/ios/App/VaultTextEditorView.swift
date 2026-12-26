@@ -147,6 +147,11 @@
             }
           }
           if !preview {
+            if edit.hasEdits && edit.source.isEmpty {
+              Label("Enter text to save this encrypted draft.", systemImage: "info.circle")
+                .font(.footnote).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("vault.editor.empty")
+            }
             if let rejection { Text(rejection).font(.footnote) }
           }
           if sourceFocused {
@@ -211,9 +216,15 @@
               model.saveTextAs(approved, presentation: presentation, in: store)
             }
           }
-          Button("Cancel", role: .cancel) {}
+          if case .close = action {
+            Button("Keep editing", role: .cancel) {}
+          } else {
+            Button("Cancel", role: .cancel) {}
+          }
         } message: { action in
           switch action {
+          case .close where edit.source.isEmpty:
+            Text("Enter text to save this encrypted draft.")
           case .apply:
             Text("Raiun replaces the file only if its saved cloud version still matches.")
           case .saveAs(let approved):

@@ -162,7 +162,7 @@
       }
     }
 
-    func testCancelActiveTransfersKeepsOtherAccountAndNonTransferWork() async throws {
+    func testCancelActiveTransfersStopsOnlyReviewedWorkInTheCurrentAccount() async throws {
       let root = try temporaryRoot()
       let source = try sourceFile(root)
       let upload = SealedLibraryUpload()
@@ -177,15 +177,14 @@
       let admission = try library.accessController.captureAdmission()
       let uploadID = try XCTUnwrap(enqueue(library, source: source))
       library.selectAccount(accountB)
-      library.cancelActiveTransfers(accountID: accountA, admission: admission)
+      library.cancelActiveTransfers(accountID: accountA, admission: admission, reviewed: [uploadID])
       await library.waitForAccountTask(uploadID)
 
       library.selectAccount(accountA)
       let nextUploadID = try XCTUnwrap(enqueue(library, source: source))
-      library.download(
-        item: item(), space: space(), account: account(accountA), request: try request())
       let downloadID = try XCTUnwrap(
-        library.transfers.first(where: { $0.transferDirection == .download })?.id)
+        library.download(
+          item: item(), space: space(), account: account(accountA), request: try request()))
       let otherID = try XCTUnwrap(
         library.upload(
           source: source, name: "other.txt",
@@ -195,27 +194,29 @@
       let localID = try XCTUnwrap(
         library.enqueueAccountTask(accountID: accountA) { localWork.calls += 1 })
 
-      library.cancelActiveTransfers(accountID: accountA, admission: admission)
-      await library.waitForAccountTask(nextUploadID)
-      await library.waitForAccountTask(downloadID)
-      await library.waitForAccountTask(otherID)
-      await library.waitForAccountTask(localID)
+      let reviewed = Set([uploadID, nextUploadID, downloadID, otherID, localID])
+      let laterID = try XCTUnwrap(enqueue(library, source: source, name: "later.txt"))
+      library.cancelActiveTransfers(accountID: accountA, admission: admission, reviewed: reviewed)
+      for id in [nextUploadID, downloadID, otherID, localID, laterID] {
+        await library.waitForAccountTask(id)
+      }
 
       let history = Dictionary(uniqueKeysWithValues: library.transfers.map { ($0.id, $0.status) })
       XCTAssertEqual(history[uploadID], .completed)
       XCTAssertEqual(history[nextUploadID], .cancelled)
       XCTAssertEqual(history[downloadID], .cancelled)
       XCTAssertEqual(history[otherID], .completed)
+      XCTAssertEqual(history[laterID], .completed)
       XCTAssertTrue(library.isAccountAdmitted(accountA))
       XCTAssertEqual(localWork.calls, 1)
       XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
     }
 
-    func testClearTransfersDrainsCapturedWorkAndCommitsOnlySafeHistory() async throws {
+    func testClearHistoryKeepsActiveTransfersAndCompletionsOutsideTheReview() async throws {
       let root = try temporaryRoot()
       let source = try sourceFile(root)
       let upload = SealedLibraryUpload()
-      let download = SealedLibraryDownload(held: false)
+      let download = SealedLibraryDownload()
       let library = FileLibrary(
         storageRoot: root, uploader: FileUploader(transport: upload, preflight: upload),
         downloader: FileDownloader(transport: download))
@@ -227,46 +228,82 @@
       let otherAccount = TransferEntry(
         id: UUID().uuidString, accountID: accountB, item: item(), space: space(),
         startedAt: Date(), status: .completed, received: 4)
-      try JSONEncoder().encode([completed, otherAccount]).write(to: historyURL)
+      let interruptedUpload = TransferEntry(
+        id: UUID().uuidString, accountID: accountA, item: item(), space: space(),
+        startedAt: Date(), status: .interrupted, received: 0, direction: .upload)
+      try JSONEncoder().encode([completed, otherAccount, interruptedUpload]).write(to: historyURL)
       try library.restore(accounts: [account(accountA), account(accountB)])
       library.selectAccount(accountA)
       let admission = try library.accessController.captureAdmission()
-      let sourceOwner = SealedLibraryState()
-      let stoppedUpload = try XCTUnwrap(
-        enqueue(library, source: source, sourceFinished: { sourceOwner.calls += 1 }))
-      library.download(
-        item: item(), space: space(), account: account(accountA), request: try request())
-      let stoppedDownload = try XCTUnwrap(library.transfers.first?.id)
+      let credential = SealedLibraryState()
+      defer { credential.release() }
+      let activeUpload = try XCTUnwrap(
+        enqueue(library, source: source, credential: { await credential.token() }))
+      let activeDownload = try XCTUnwrap(
+        library.download(
+          item: item(), space: space(), account: account(accountA), request: try request()))
+      try await wait { credential.entered }
+      try await wait { await download.entered }
+
+      // This upload is preparing at review time and finishes before confirmation.
+      let finishesAfterReview = try XCTUnwrap(
+        enqueue(library, source: source, name: "finishes-after-review.txt"))
       let clear = try XCTUnwrap(
         library.captureHistoryClear(accountID: accountA, admission: admission))
+      XCTAssertEqual(clear.count, 1)
+      let arrivesAfterReview = try XCTUnwrap(
+        enqueue(library, source: source, name: "arrives-after-review.txt"))
+      await library.waitForAccountTask(finishesAfterReview)
+      await library.waitForAccountTask(arrivesAfterReview)
 
-      let newUpload = try XCTUnwrap(enqueue(library, source: source, name: "new.txt"))
-      await library.clearHistory(clear) { true }
-      XCTAssertEqual(sourceOwner.calls, 1)
-      XCTAssertFalse(library.transfers.contains { $0.id == stoppedDownload })
-      XCTAssertFalse(library.transfers.contains { $0.id == completed.id })
-      XCTAssertEqual(library.transfers.first(where: { $0.id == stoppedUpload })?.status, .cancelled)
-      XCTAssertEqual(
-        library.transfers.first(where: { $0.id == otherAccount.id })?.status, .completed)
-      await library.waitForAccountTask(newUpload)
-      XCTAssertEqual(library.transfers.first(where: { $0.id == newUpload })?.status, .completed)
+      let clearance = SealedLibraryState()
+      let clearing = Task {
+        await library.clearHistory(clear) { true }
+        clearance.finished = true
+      }
+      defer { clearing.cancel() }
+      try await wait { clearance.finished }
+      await clearing.value
+
+      func status(_ id: String) -> TransferEntry.Status? {
+        library.transfers.first(where: { $0.id == id })?.status
+      }
+      XCTAssertNil(status(completed.id))
+      XCTAssertEqual(status(otherAccount.id), .completed)
+      XCTAssertEqual(status(interruptedUpload.id), .interrupted)
+      XCTAssertEqual(status(activeUpload), .preparing)
+      XCTAssertEqual(status(activeDownload), .downloading)
+      XCTAssertEqual(status(finishesAfterReview), .completed)
+      XCTAssertEqual(status(arrivesAfterReview), .completed)
       XCTAssertTrue(library.offline.isEmpty)
+
+      credential.release()
+      await download.release()
+      await library.waitForAccountTask(activeUpload)
+      await library.waitForAccountTask(activeDownload)
+      XCTAssertEqual(status(activeUpload), .completed)
+      XCTAssertEqual(status(activeDownload), .completed)
+      XCTAssertEqual(library.offline.count, 1)
 
       let retry = try XCTUnwrap(
         library.captureHistoryClear(accountID: accountA, admission: admission))
+      XCTAssertEqual(retry.count, 4)
       let moved = root.appendingPathComponent("saved-transfers.json")
       try FileManager.default.moveItem(at: historyURL, to: moved)
       try FileManager.default.createDirectory(at: historyURL, withIntermediateDirectories: false)
       await library.clearHistory(retry) { true }
-      XCTAssertTrue(library.transfers.contains { $0.id == newUpload })
+      XCTAssertEqual(status(arrivesAfterReview), .completed)
       XCTAssertNotNil(library.message)
       try FileManager.default.removeItem(at: historyURL)
       try FileManager.default.moveItem(at: moved, to: historyURL)
 
+      await library.clearHistory(retry) { false }
+      XCTAssertEqual(status(arrivesAfterReview), .completed)
       await library.clearHistory(retry) { true }
       let persisted = try JSONDecoder().decode(
         [TransferEntry].self, from: Data(contentsOf: historyURL))
-      XCTAssertEqual(Set(persisted.map(\.id)), Set([otherAccount.id, stoppedUpload]))
+      XCTAssertEqual(Set(persisted.map(\.id)), Set([otherAccount.id, interruptedUpload.id]))
+      XCTAssertEqual(library.offline.count, 1)
       XCTAssertEqual(try Data(contentsOf: source), Data("data".utf8))
     }
 

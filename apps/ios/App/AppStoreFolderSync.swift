@@ -295,7 +295,9 @@ extension AppStore {
   /// temporarily recorded an incomplete receipt.
   func applySelectedSyncChanges(
     review: FolderSyncReviewSession, batch: FolderSyncPreview.NewFileBatch,
-    selected: Set<FolderSyncPreview.NewFileChoice.ID>, didVerify: @escaping @MainActor (Int) -> Void
+    selected: Set<FolderSyncPreview.NewFileChoice.ID>,
+    didBegin: @escaping @MainActor () -> Void = {},
+    didVerify: @escaping @MainActor (Int) -> Void
   ) async throws {
     let scope = SyncScope(
       session: review.context, scene: review.scene, epoch: review.sceneRevision,
@@ -341,6 +343,7 @@ extension AppStore {
           let copy = try fresh.consumeNextNewFile(
             group.rows[index...], pairID: pair.id, revision: revision, deadline: deadline,
             path: group.path, requireIdentity: true)
+          didBegin()
           revision = try await self.copySyncFile(
             row.name, copy: copy, scope: current, revision: revision, admission: admission,
             deadline: deadline, grouped: true)

@@ -15,6 +15,36 @@
   }
 
   struct VaultTransferReview: Sendable {
+    enum Mode: Sendable {
+      case folder
+      case cameraRecovery(UUID?)
+      case scanRecovery(UUID)
+
+      var isRecovery: Bool {
+        if case .folder = self { return false }
+        return true
+      }
+
+      func visibleRows(_ rows: [Row]) -> [Row] {
+        switch self {
+        case .folder, .cameraRecovery(nil): rows
+        case .cameraRecovery(let preferred?):
+          rows.filter { $0.id == preferred } + rows.filter { $0.id != preferred }
+        case .scanRecovery(let id):
+          rows.filter { $0.id == id }
+        }
+      }
+
+      func permits(_ action: Action) -> Bool {
+        switch action {
+        case .reload: true
+        case .verify(let id):
+          if case .scanRecovery(let expected) = self { id == expected } else { true }
+        case .prepare, .send, .discard: !isRecovery
+        }
+      }
+    }
+
     enum Action: Sendable {
       case reload
       case prepare(URL)
@@ -30,6 +60,7 @@
       var id: UUID { item.id }
     }
 
+    var mode: Mode = .folder
     let id = UUID()
     enum Activity: Sendable { case checking, preparing, sending, discarding, verifying }
     var activity: Activity?
@@ -83,7 +114,8 @@
       let key = try OpenSlot(accountID: storage.accountID, package: slot.pendingKey)
       guard Self.openSlots.insert(key).inserted else { throw LocalStorageError.unavailable }
       defer { Self.openSlots.remove(key) }
-      var next = VaultTransferReview()
+      guard review.mode.permits(action) else { throw CancellationError() }
+      var next = VaultTransferReview(mode: review.mode)
       do {
         switch action {
         case .reload: break
@@ -129,7 +161,7 @@
         }
       }
       try current()
-      if let stage = try storage.preparedImport(slot) {
+      if !review.mode.isRecovery, let stage = try storage.preparedImport(slot) {
         if let reservation = try storage.cameraUpload(stage.key) {
           // A kill between reservation and dispatch cannot turn into a second PUT.
           guard reservation.nonce == stage.receipt.nonce else {

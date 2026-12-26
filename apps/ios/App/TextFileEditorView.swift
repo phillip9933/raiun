@@ -27,9 +27,15 @@ struct TextFileEditorView: View {
   @State private var attemptedLoad = false
   @State private var resolvedOlderDraft = false
 
-  private enum Confirmation: String, Identifiable {
+  private enum Confirmation {
     case close, useOlderDraft, discardDraft
-    var id: String { rawValue }
+    var title: LocalizedStringKey {
+      switch self {
+      case .close: "Keep this draft?"
+      case .useOlderDraft: "Use the saved text?"
+      case .discardDraft: "Discard the saved draft?"
+      }
+    }
   }
 
   private var current: Bool { !store.isUITest && target.isCurrent(in: store) }
@@ -120,27 +126,33 @@ struct TextFileEditorView: View {
           Button("Save", action: save).disabled(!canSave)
         }
       }
-      .alert(item: $pendingAction) { confirmation in
+      .alert(
+        pendingAction?.title ?? "Keep this draft?",
+        isPresented: Binding(
+          get: { pendingAction != nil }, set: { if !$0 { pendingAction = nil } }),
+        presenting: pendingAction
+      ) { confirmation in
         switch confirmation {
         case .close:
-          Alert(
-            title: Text("Keep this draft?"),
-            primaryButton: .default(Text("Keep draft"), action: keepAndClose),
-            secondaryButton: .destructive(Text("Discard unsaved edits"), action: close))
+          Button("Keep draft", action: keepAndClose)
+          Button("Discard unsaved edits", role: .destructive, action: close)
+          Button("Keep editing", role: .cancel) {}
         case .useOlderDraft:
-          Alert(
-            title: Text("Use the saved text?"),
-            message: Text(
-              "The draft will replace the text shown in the editor. Save will replace the current server version if it has not changed again."
-            ),
-            primaryButton: .default(Text("Use draft"), action: useOlderDraft),
-            secondaryButton: .cancel())
+          Button("Use draft", action: useOlderDraft)
+          Button("Cancel", role: .cancel) {}
         case .discardDraft:
-          Alert(
-            title: Text("Discard the saved draft?"),
-            message: Text("The editor will return to the current server text."),
-            primaryButton: .destructive(Text("Discard"), action: discardDraft),
-            secondaryButton: .cancel())
+          Button("Discard", role: .destructive, action: discardDraft)
+          Button("Cancel", role: .cancel) {}
+        }
+      } message: { confirmation in
+        switch confirmation {
+        case .close: EmptyView()
+        case .useOlderDraft:
+          Text(
+            "The draft will replace the text shown in the editor. Save will replace the current server version if it has not changed again."
+          )
+        case .discardDraft:
+          Text("The editor will return to the current server text.")
         }
       }
     }

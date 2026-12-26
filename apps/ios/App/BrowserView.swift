@@ -413,7 +413,13 @@ struct BrowserView: View {
         favoriteStatus(favoriteBatch)
       }
       if store.loading { ProgressView().padding(8).accessibilityLabel("Loading files") }
-      OnlinePreviewStatusView(model: store.onlinePreview, accountID: store.selectedAccount?.id) {
+      OnlinePreviewStatusView(
+        model: store.onlinePreview, accountID: store.selectedAccount?.id,
+        onRetry: { id in
+          guard scenePhase == .active, currentToolbarScope != nil else { return }
+          store.retryOnlinePreview(id)
+        }
+      ) {
         versionPreview.invalidate()
         store.cancelOnlinePreview()
       }
@@ -429,7 +435,8 @@ struct BrowserView: View {
       if let context = inlineAccountSearch {
         SearchView(
           context: context, initialPattern: folderQuery, includesSavedCopies: true, inline: true,
-          isPresentationCurrent: { inlineAccountSearch?.id == context.id }
+          isPresentationCurrent: { inlineAccountSearch?.id == context.id },
+          returnToFolder: folderSearchReturn(for: context, inline: true)
         ) {
           onChooseLocation()
           inlineAccountSearch = nil
@@ -751,11 +758,7 @@ struct BrowserView: View {
       }
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
-      if !usesCompactFilesChrome && store.selectedSpace != nil {
-        Button("Search account", systemImage: "magnifyingglass", action: openAccountSearch)
-          .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
-          .accessibilityIdentifier("files.search-account")
-      } else if !usesCompactFilesChrome && store.selectedAccount != nil {
+      if !usesCompactFilesChrome && store.selectedSpace == nil && store.selectedAccount != nil {
         refreshLocationsButton
       }
     }
@@ -839,7 +842,10 @@ struct BrowserView: View {
     let accountPresentations = AnyView(
       spacePresentations
         .sheet(item: $accountSearch) { context in
-          SearchView(context: context, initialPattern: folderQuery, includesSavedCopies: true) {
+          SearchView(
+            context: context, initialPattern: folderQuery, includesSavedCopies: true,
+            returnToFolder: folderSearchReturn(for: context, inline: false)
+          ) {
             onChooseLocation()
             search = ""
           }
@@ -1701,8 +1707,6 @@ struct BrowserView: View {
       addEnabled: addActionsAvailable && toolbarScope != nil,
       openHistory: { toggleToolbar(.history) }, openAdd: { toggleToolbar(.add) },
       openParent: usesCompactFilesChrome && store.breadcrumbs.count > 1 ? goToParent : nil,
-      openAccountSearch: usesCompactFilesChrome && store.selectedSpace != nil
-        ? openAccountSearch : nil,
       toggleLayout: {
         guard let toolbarScope, currentToolbarScope == toolbarScope,
           currentFolderPreferenceScope == preferenceScope, folderDisplayOverrides == overrides,
@@ -1756,6 +1760,21 @@ struct BrowserView: View {
     }
   }
 
+  private func folderSearchReturn(
+    for context: AccountSearchContext, inline: Bool
+  ) -> (@MainActor (String) -> Void)? {
+    guard store.selectedSpace != nil, currentToolbarScope != nil else { return nil }
+    return { pattern in
+      let presented = inline ? inlineAccountSearch : accountSearch
+      guard presented?.id == context.id, store.searchContextIsCurrent(context),
+        currentToolbarScope != nil, store.selectedSpace != nil
+      else { return }
+      search = pattern
+      searchExpanded = true
+      if inline { inlineAccountSearch = nil } else { accountSearch = nil }
+    }
+  }
+
   private var topSearchBar: some View {
     BrowserTopSearchBar(
       searchExpanded: $searchExpanded, query: $search, searchFocused: $searchFocused,
@@ -1803,10 +1822,12 @@ struct BrowserView: View {
 
   private func toggleInlineAccountSearch() {
     if inlineAccountSearch != nil {
+      search = ""
+      searchExpanded = false
       inlineAccountSearch = nil
       return
     }
-    guard store.selectedSpace == nil else { return }
+    guard currentToolbarScope != nil else { return }
     openAccountSearch()
   }
 
@@ -2691,7 +2712,7 @@ struct BrowserView: View {
       return
     }
     guard CloudOCNoteSelection.usesNoteViewer(item) else {
-      store.preview(item)
+      store.preview(item, canRetry: true)
       return
     }
     guard scenePhase == .active, cloudNote == nil else { return }

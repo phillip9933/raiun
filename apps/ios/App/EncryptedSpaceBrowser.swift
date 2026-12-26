@@ -2049,7 +2049,7 @@
           }
           let current = try textSaveAsEditor(approved, permit: permit, in: store)
           let (storage, _) = try draftAccess(current.location, permit: permit, in: store)
-          try storage.verifyCameraUpload(approved.target.receipt, id: approved.target.receiptID)
+          try storage.confirmIndexedCameraUpload(receipt, id: approved.target.receiptID)
           finishTextSaveAs(approved, result: .saved, presentation: presentation, in: store)
         } catch {
           guard canUseImage(permit, in: store) else { return }
@@ -2174,7 +2174,7 @@
   extension EncryptedSpaceBrowser {
     struct VaultCameraBackupReview: Sendable {
       enum Result: Sendable {
-        case idle, saving, checking, uploaded, uploadFailed
+        case idle, saving, checking, uploaded, uploadFailed, folderSelectionFailed
         case photosPermission, photosLimit
         case photos(EncryptedPhotoPage, [EncryptedPhotoPage.Item])
         case uploading(String)
@@ -2218,6 +2218,29 @@
       var result: Result = .idle
       var uploadable: [EncryptedCameraBackupPlan.File] = []
       var uniqueCandidates: [EncryptedCameraBackupPlan.File] = []
+      struct PhotoBrowsing: Sendable {
+        enum Move { case first, previous, next }
+
+        private(set) var cursors: [PhotoBackupPageCursor?] = [nil]
+        private var next: PhotoBackupPageCursor?
+        var hasPrevious: Bool { cursors.count > 1 }
+        var hasNext: Bool { next != nil }
+
+        func requested(_ move: Move) -> [PhotoBackupPageCursor?]? {
+          switch move {
+          case .first: [nil]
+          case .previous: hasPrevious ? Array(cursors.dropLast()) : nil
+          case .next: next.map { cursors + [$0] }
+          }
+        }
+
+        mutating func loaded(_ requested: [PhotoBackupPageCursor?], page: EncryptedPhotoPage) {
+          cursors = requested
+          next = page.hasMore ? page.last : nil
+        }
+      }
+
+      var photoBrowsing = PhotoBrowsing()
       var skippedPhotos = 0
       var photosSelected: Bool {
         saved?.usesPhotos == true && selection?.sourceID == saved?.sourceID
@@ -2225,6 +2248,22 @@
       }
       var reservedCount = 0
       var uploadedCount = 0
+
+      enum Submission: Equatable, Sendable {
+        case none, notStarted
+        case unverified(UUID?)
+
+        var needsVerification: Bool {
+          if case .unverified = self { return true }
+          return false
+        }
+        var receipt: UUID? {
+          guard case .unverified(let receipt) = self else { return nil }
+          return receipt
+        }
+      }
+
+      var submission: Submission = .none
 
       // Manual continuation is temporary. A saved schedule has separate explicit consent.
       var finishCurrentUpload = false
@@ -2237,6 +2276,7 @@
         id = UUID()
         watchID = UUID()
         uploadedCount = 0
+        submission = .none
         result = .idle
         return true
       }
@@ -2516,7 +2556,7 @@
           cameraReview = review
         } catch {
           if canUseImage(permit, in: store), cameraReview?.id == review.id {
-            cameraReview?.result = .failed
+            cameraReview?.result = .folderSelectionFailed
           }
         }
       }
@@ -2695,6 +2735,7 @@
           review.sources.removeAll { $0.picked != nil }
           review.id = UUID()
           review.sourceID = setup.sourceID
+          review.photoBrowsing = .init()
           review.saved = setup
           review.result = .idle
           cameraReview = review
@@ -2707,17 +2748,18 @@
       }
     }
 
-    private func reviewPhotos(
+    func reviewPhotos(
       _ presentation: UUID, reviewID: UUID, in store: AppStore,
-      next: Bool, watchID: UUID?
+      move: VaultCameraBackupReview.PhotoBrowsing.Move, watchID: UUID? = nil
     ) {
       guard !store.isUITest, let permit = admitted(presentation, in: store),
         canUseImage(permit, in: store), let active = session, var review = cameraReview,
         allowsCameraWork(watchID), review.id == reviewID,
         review.watchID == watchID, review.photosSelected, let saved = review.saved
       else { return }
+      guard let requested = review.photoBrowsing.requested(move) else { return }
+      let cursor = watchID == nil ? (requested.last ?? nil) : saved.photoCursor
       let route = cameraRoute
-      let previous = review.result
       review.id = UUID()
       review.result = .checking
       review.uploadedCount = 0
@@ -2728,29 +2770,16 @@
         defer { finishCameraWork(permit, run: run) }
         do {
           let storage = try requireCameraSetup(review, permit: permit, in: store)
-          var setup = saved
-          if next {
-            guard case .photos(let page, _) = previous, page.hasMore else {
-              throw CancellationError()
-            }
-            setup = try saved.advancing(after: page)
-            if setup != saved {
-              try storage.replaceCameraSetup(saved, with: setup)
-              review.saved = setup
-              cameraReview = review
-            }
-          }
           let account = try store.folderBackupsAccount(permit.context)
           let directory = try await recheckWriteRoute(
             route, session: active, permit: permit, in: store)
           _ = try requireCameraSetup(review, permit: permit, in: store)
-          let current = setup
           let rows = try await store.network {
-            try PhotoBackupMetadataServices.encryptedPage(current)
+            try PhotoBackupMetadataServices.encryptedPage(saved, after: cursor)
           }
           _ = try requireCameraSetup(review, permit: permit, in: store)
           let page = try EncryptedPhotoPage(
-            rows: rows.assets, access: .full, setup: current, account: account,
+            rows: rows.assets, access: .full, setup: saved, account: account,
             destination: directory, proof: active.proof.opaqueProof, observedAt: .now,
             moreAssets: rows.hasMore)
           var pending = try page.items.filter { try !storage.hasCameraUpload($0.receipt) }
@@ -2770,7 +2799,9 @@
           review.reservedCount = page.items.count - pending.count
           review.skippedPhotos = page.skipped
           review.result = .photos(page, pending)
-          if pending.isEmpty && (watchID != nil || !page.hasMore) {
+          if watchID == nil {
+            review.photoBrowsing.loaded(requested, page: page)
+          } else if pending.isEmpty {
             try advancePhotos(page, review: &review, permit: permit, in: store)
           }
           cameraReview = review
@@ -2813,6 +2844,7 @@
       review.id = UUID()
       review.result = .uploading(first.label)
       review.uploadedCount = 0
+      review.submission = .notStarted
       cameraReview = review
       let run = cameraAutomation.runID
       cameraWork = Task { @MainActor in
@@ -2823,13 +2855,13 @@
           for item in pending {
             try requireCameraUploadSource(review, permit: permit, in: store)
             cameraReview?.result = .uploading(item.label)
+            cameraReview?.submission = .notStarted
             do {
               try await deliverPhoto(
                 item, route: route, review: review,
                 client: client, session: active, permit: permit, in: store)
               try requireCameraUploadSource(review, permit: permit, in: store)
-              review.uploadedCount += 1
-              cameraReview?.uploadedCount = review.uploadedCount
+              review.uploadedCount = cameraReview?.uploadedCount ?? review.uploadedCount
             } catch UploadStagingError.sizeLimit, PhotoBackupResourceReadError.originalUnavailable {
               // An unavailable original need not strand the rest of the page.
               // After reservation, however, the outcome requires review.
@@ -2842,12 +2874,16 @@
             }
           }
           try requireCameraUploadSource(review, permit: permit, in: store)
-          try advancePhotos(page, review: &review, permit: permit, in: store)
+          if watchID != nil {
+            try advancePhotos(page, review: &review, permit: permit, in: store)
+          }
           review.result = .backupFinished(review.uploadedCount)
+          review.submission = .none
           cameraReview = review
         } catch {
           if canUseImage(permit, in: store), cameraReview?.id == review.id {
-            cameraReview?.result = .backupStopped(review.uploadedCount)
+            cameraReview?.result = .backupStopped(
+              cameraReview?.uploadedCount ?? review.uploadedCount)
           }
         }
       }
@@ -2891,6 +2927,7 @@
             })
           try requireCameraUploadSource(review, permit: permit, in: store)
           try storage.confirmIndexedCameraUpload(submitted, id: item.receipt)
+          recordCameraVerification()
         })
     }
 
@@ -2957,7 +2994,7 @@
     ) {
       if cameraReview?.photosSelected == true {
         reviewPhotos(
-          presentation, reviewID: reviewID, in: store, next: page != nil, watchID: watchID)
+          presentation, reviewID: reviewID, in: store, move: .first, watchID: watchID)
         return
       }
       guard cameraReview?.watchID == watchID, let permit = admitted(presentation, in: store),
@@ -3136,26 +3173,25 @@
       review.uploadable = []
       review.uniqueCandidates = []
       review.uploadedCount = 0
+      review.submission = .notStarted
       cameraReview = review
       let confirmedReview = review
       let run = cameraAutomation.runID
       cameraWork = Task { @MainActor in
         defer { finishCameraWork(permit, run: run) }
         do {
-          var count = 0
           for candidate in files {
             try requireCameraUpload(confirmedReview, permit: permit, in: store)
             guard let label = candidate.path.first else { throw CancellationError() }
             cameraReview?.result = .uploading(label)
+            cameraReview?.submission = .notStarted
             let unique = file == nil ? try EncryptedCameraUniqueName(file: candidate) : nil
             try await deliverCameraFile(
               candidate, unique: unique, admission: admission, review: confirmedReview,
               client: client, session: active, permit: permit, in: store)
-            try requireCameraUpload(confirmedReview, permit: permit, in: store)
-            count += 1
-            cameraReview?.uploadedCount = count
           }
           try requireCameraUpload(confirmedReview, permit: permit, in: store)
+          let count = cameraReview?.uploadedCount ?? 0
           cameraReview?.result = file == nil ? .backupFinished(count) : .uploaded
         } catch {
           if canUseImage(permit, in: store), cameraReview?.id == reviewID {
@@ -3241,9 +3277,22 @@
             let encoded = try await active.owner.encodeName(name, scope: active.scope)
             try await client.create(
               checked, in: destination, encodedName: encoded, stage: stage, credential: access,
-              requireSession: requireSession, requireOriginal: requireOriginal)
+              requireSession: requireSession, requireOriginal: requireOriginal,
+              start: {
+                try self.requireCameraUpload(review, permit: permit, in: store)
+                self.cameraReview?.submission = .unverified(nil)
+              })
           }
+          try requireCameraUpload(review, permit: permit, in: store)
+          recordCameraVerification()
         })
+    }
+
+    private func recordCameraVerification() {
+      guard var review = cameraReview else { return }
+      review.uploadedCount += 1
+      review.submission = .none
+      cameraReview = review
     }
 
     private func reserveCameraDelivery(
@@ -3268,6 +3317,7 @@
       // Stay on the main actor from the final check through reservation and task start.
       try requireCameraUpload(review, permit: permit, in: store)
       try storage.reserveCameraUpload(receipt, id: id)
+      cameraReview?.submission = .unverified(receipt.nonce)
       try storage.ensureUploadIndexed(receipt, id: id)
     }
 
@@ -3427,26 +3477,40 @@
         let permit = admitted(presentation, in: store), !permit.offlineOnly, session != nil,
         operation == nil, locationChange == nil, copySelection == nil, snapshotProgress == nil
       else { return }
+      let mode: VaultTransferReview.Mode
       switch phase {
-      case .directory: break
+      case .directory:
+        mode = .folder
       case .cameraBackupReview:
-        guard cameraReview?.busy == false else { return }
-        cameraReview = nil
+        guard let cameraReview, !cameraReview.busy else { return }
+        mode = .cameraRecovery(cameraReview.submission.receipt)
+      case .documentScan:
+        guard let scan = vaultScan, scan.status == .reviewRequired,
+          let receipt = scan.recoveryReceipt
+        else { return }
+        mode = .scanRecovery(receipt)
       default: return
       }
-      let review = VaultTransferReview()
+      let review = VaultTransferReview(mode: mode)
       transferReview = review
       phase = .vaultTransfers
       vaultTransfer(.reload, reviewID: review.id, presentation: presentation, in: store)
     }
 
     func closeVaultTransfers(_ presentation: UUID, in store: AppStore) {
-      guard let permit = admitted(presentation, in: store), case .vaultTransfers = phase,
-        operation == nil
+      guard let permit = admitted(presentation, in: store), canUseImage(permit, in: store),
+        case .vaultTransfers = phase, let review = transferReview, operation == nil
       else { return }
       fileActivity = nil
       transferReview = nil
-      move(to: directories, permit: permit, in: store)
+      switch review.mode {
+      case .folder:
+        move(to: directories, permit: permit, in: store)
+      case .cameraRecovery:
+        phase = .cameraBackupReview
+      case .scanRecovery:
+        phase = .documentScan
+      }
     }
 
     func vaultTransfer(
@@ -3455,7 +3519,7 @@
       guard !store.isUITest, let permit = admitted(presentation, in: store), !permit.offlineOnly,
         canUseImage(permit, in: store), let active = session, case .vaultTransfers = phase,
         let review = transferReview, review.id == reviewID, !review.busy,
-        let directory = directories.last, operation == nil
+        review.mode.permits(action), let directory = directories.last, operation == nil
       else { return }
       let route = directories
       transferReview?.begin(action)
@@ -3485,10 +3549,23 @@
             })
           let next = try await controller.run(action, review: review)
           try current()
+          if case .verify(let id) = action, next.notice == .verified {
+            switch review.mode {
+            case .scanRecovery(let expected) where expected == id:
+              vaultScan?.status = .saved
+            case .cameraRecovery(let preferred?) where preferred == id:
+              if let count = cameraReview?.uploadedCount {
+                cameraReview?.uploadedCount = count + 1
+                cameraReview?.submission = .none
+                cameraReview?.result = .backupFinished(count + 1)
+              }
+            default: break
+            }
+          }
           transferReview = next
         } catch {
           guard canUseImage(permit, in: store), transferReview?.id == reviewID else { return }
-          var failed = VaultTransferReview()
+          var failed = VaultTransferReview(mode: review.mode)
           failed.notice = .unavailable
           transferReview = failed
         }
@@ -3793,13 +3870,46 @@
   }
   extension EncryptedSpaceBrowser {
     struct VaultScanState {
-      enum Status { case capturing, uploading, stopping, saved, failed, reviewRequired }
+      enum Failure: Equatable {
+        case preflight, limit, encoding, stopped
+
+        init(_ error: any Error) {
+          switch error as? ScanEncodingError {
+          case .pixelBudget, .outputTooLarge, .imageTooLarge: self = .limit
+          case .pageUnavailable, .unsupportedImage, .encoding: self = .encoding
+          default: self = .preflight
+          }
+        }
+      }
+
+      enum Status: Equatable {
+        case capturing, uploading, stopping, saved
+        case failed(Failure)
+        case reviewRequired
+
+        var canReviewCapture: Bool {
+          switch self {
+          case .capturing, .failed: true
+          default: false
+          }
+        }
+
+        var dropsCapture: Bool { self == .saved || self == .reviewRequired }
+
+        static func failed(_ error: any Error, reservationExists: Bool?) -> Self {
+          reservationExists == false ? .failed(.init(error)) : .reviewRequired
+        }
+
+        static func stopped(reserved: Bool) -> Self {
+          reserved ? .reviewRequired : .failed(.stopped)
+        }
+      }
 
       let id = UUID()
       let directory: EncryptedDirectory
       let returnsToEditor: Bool
       var status: Status = .capturing
-      var reserved = false
+      var recoveryReceipt: UUID?
     }
 
     func canOpenVaultScan(
@@ -3838,7 +3948,7 @@
     ) -> VaultScanReview? {
       guard let permit = admitted(presentation, in: store), canUseImage(permit, in: store),
         case .documentScan = phase, let scan = vaultScan, scan.id == scanID,
-        scan.status == .capturing, operation == nil,
+        scan.status.canReviewCapture, operation == nil,
         let account = try? store.folderBackupsAccount(permit.context),
         let target = try? EncryptedVaultScanProposal(
           label: label, captureID: scanID, directory: scan.directory, account: account)
@@ -3852,7 +3962,7 @@
       guard !store.isUITest, let permit = admitted(presentation, in: store),
         canUseImage(permit, in: store), !permit.offlineOnly,
         case .documentScan = phase, let scan = vaultScan,
-        scan.id == approved.target.captureID, scan.status == .capturing, operation == nil,
+        scan.id == approved.target.captureID, scan.status.canReviewCapture, operation == nil,
         let active = session, approved.target.matchesDestination(scan.directory),
         let account = try? store.folderBackupsAccount(permit.context)
       else { return }
@@ -3861,7 +3971,7 @@
       operation = Task { @MainActor in
         defer {
           if vaultScan?.id == scan.id, vaultScan?.status == .stopping {
-            vaultScan?.status = .reviewRequired
+            vaultScan?.status = .stopped(reserved: vaultScan?.recoveryReceipt != nil)
           }
           finish(permit)
         }
@@ -3876,7 +3986,7 @@
             maximumBytes: EncryptedVaultScanProposal.maximumPlaintextBytes, pageAt: capture.pageAt,
             checkAdmission: { try self.requireVaultScanUpload(approved, permit: permit, in: store) }
           )
-          try await VaultScanCiphertext.withStage(
+          let receipt = try await VaultScanCiphertext.withStage(
             &encoded, owner: active.owner, scope: active.scope,
             requireCurrent: {
               try self.requireVaultScanUpload(approved, permit: permit, in: store)
@@ -3885,7 +3995,7 @@
               let access = try await store.credential(permit.context.account)
               let destination = try await self.recheckWriteRoute(
                 route, session: active, permit: permit, in: store)
-              try await EncryptedVaultScanCreateClient(account: account).create(
+              return try await EncryptedVaultScanCreateClient(account: account).create(
                 approved.target, in: destination, ciphertext: file, plaintextBytes: count,
                 credential: access,
                 encode: { try await active.owner.encodeName($0, scope: active.scope) },
@@ -3893,7 +4003,7 @@
                   try await self.requireVaultScanUpload(approved, permit: permit, in: store)
                 },
                 reserve: {
-                  try await self.reserveVaultScan(approved, permit: permit, in: store)
+                  try self.reserveVaultScan(approved, receipt: $0, permit: permit, in: store)
                 })
             })
           try requireVaultScanUpload(approved, permit: permit, in: store)
@@ -3905,7 +4015,9 @@
             let storage = try? AccountStorage().offlineVaultFileStore(
               account: permit.context.account)
             let reserved = try? storage?.hasCameraUpload(approved.target.receiptID)
-            vaultScan?.status = reserved == false ? .failed : .reviewRequired
+            let failure = VaultScanState.Status.failed(error, reservationExists: reserved)
+            if failure == .reviewRequired { vaultScan?.recoveryReceipt = approved.target.nonce }
+            vaultScan?.status = failure
           }
         }
       }
@@ -3922,27 +4034,34 @@
     }
 
     private func reserveVaultScan(
-      _ approved: VaultScanReview, permit: Admission, in store: AppStore
+      _ approved: VaultScanReview, receipt: EncryptedCameraUploadReceipt,
+      permit: Admission, in store: AppStore
     ) throws {
       try requireVaultScanUpload(approved, permit: permit, in: store)
       let storage = try AccountStorage().offlineVaultFileStore(account: permit.context.account)
       try storage.reserveCameraUpload(
-        approved.target.receipt, id: approved.target.receiptID, createIfNeeded: true)
-      vaultScan?.reserved = true
+        receipt, id: approved.target.receiptID, createIfNeeded: true)
+      vaultScan?.recoveryReceipt = receipt.nonce
+      try storage.ensureUploadIndexed(receipt, id: approved.target.receiptID)
       scanRefreshPending = true
+    }
+
+    func stopVaultScan(_ presentation: UUID, scanID: UUID, in store: AppStore) {
+      guard let permit = admitted(presentation, in: store), canUseImage(permit, in: store),
+        case .documentScan = phase, let scan = vaultScan, scan.id == scanID,
+        scan.status == .uploading
+      else { return }
+      // The transport cannot submit after this state change. A reservation that
+      // already exists still requires verification, even after cancellation.
+      vaultScan?.status = .stopping
+      operation?.cancel()
     }
 
     func closeVaultScan(_ presentation: UUID, scanID: UUID, in store: AppStore) {
       guard let permit = admitted(presentation, in: store), canUseImage(permit, in: store),
         case .documentScan = phase, let scan = vaultScan, scan.id == scanID
       else { return }
-      if scan.status == .stopping { return }
-      if scan.status == .uploading, scan.reserved {
-        // Once the request may have been sent, cancellation cannot prove non-delivery.
-        vaultScan?.status = .stopping
-        operation?.cancel()
-        return
-      }
+      guard scan.status != .stopping, scan.status != .uploading else { return }
       vaultScan = nil
       if scan.returnsToEditor && textEditor != nil {
         operation?.cancel()

@@ -479,12 +479,7 @@ struct GallerySettingsView: View {
   }
 
   private var ordinarySpaces: [CloudSpace] {
-    let spaces = store.spaces
-    let byID = Dictionary(grouping: spaces, by: \.gallerySettingsID)
-    return spaces.filter { space in
-      !space.id.isEmpty && ((space.isPersonal == true) != (space.isProject == true))
-        && byID[space.gallerySettingsID]?.count == 1
-    }
+    CloudSpace.galleryChoices(store.spaces)
   }
 
   private func selectedSpaces(for session: AccountSearchContext) -> some View {
@@ -544,7 +539,15 @@ struct GallerySettingsView: View {
 }
 
 extension CloudSpace {
-  fileprivate var gallerySettingsID: Data { Data(id.utf8) }
+  var gallerySettingsID: Data { Data(id.utf8) }
+
+  static func galleryChoices(_ spaces: [CloudSpace]) -> [CloudSpace] {
+    let byID = Dictionary(grouping: spaces, by: \.gallerySettingsID)
+    return spaces.filter { space in
+      !space.id.isEmpty && ((space.isPersonal == true) != (space.isProject == true))
+        && byID[space.gallerySettingsID]?.count == 1
+    }
+  }
 }
 
 /// A temporary interruption hides the controls but must not turn a root

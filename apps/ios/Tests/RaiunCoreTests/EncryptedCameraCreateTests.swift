@@ -325,6 +325,40 @@ final class EncryptedVaultScanCreateTests: XCTestCase {
     XCTAssertEqual(put?.value(forHTTPHeaderField: "If-None-Match"), "*")
   }
 
+  func testCameraInterruptionBeforeSubmissionDoesNotReserveScan() async throws {
+    let fixture = try await Fixture(.interruptedBeforeStart)
+    do {
+      try await fixture.createScan(fixture.scan())
+      XCTFail("Interrupted scan appeared saved")
+    } catch {
+      let requests = await fixture.transport.requestMethods
+      let receipt = await fixture.transport.receipt
+      XCTAssertEqual(requests, ["PROPFIND"])
+      XCTAssertNil(receipt)
+    }
+  }
+
+  func testInterruptedScanCanVerifyExactCiphertextWithoutResending() async throws {
+    let fixture = try await Fixture(.lostReplyCommitted)
+    let proposal = try fixture.scan()
+    do {
+      try await fixture.createScan(proposal)
+      XCTFail("Interrupted scan appeared saved")
+    } catch let error as EncryptedCameraCreateError {
+      XCTAssertEqual(error, .reviewRequired)
+    }
+    let saved = await fixture.transport.receipt
+    let receipt = try XCTUnwrap(saved)
+    XCTAssertEqual(receipt.nonce, proposal.nonce)
+    XCTAssertTrue(receipt.canRecover)
+    let key = SymmetricKey(data: Data(repeating: 42, count: 32))
+    let sealed = try proposal.receiptID.seal(receipt, accountID: fixture.account.id, key: key)
+    let reopened = try proposal.receiptID.open(sealed, accountID: fixture.account.id, key: key)
+    try await fixture.recover(reopened)
+    let requests = await fixture.transport.requestMethods
+    XCTAssertEqual(requests, ["PROPFIND", "RESERVE", "PUT", "PROPFIND", "GET", "PROPFIND"])
+  }
+
   func testOccupiedUncertainAndRevokedScansAreNotRepeated() async throws {
     for scenario: CameraCreateTransport.Scenario in [.occupied, .lostReply, .changedSource] {
       let fixture = try await Fixture(scenario)
@@ -515,7 +549,7 @@ private struct Fixture {
       requireSession: {
         try await transport.requireSession()
         try await transport.requireOriginal()
-      }, reserve: { try transport.reserve() })
+      }, reserve: { try transport.reserve($0) })
   }
 }
 

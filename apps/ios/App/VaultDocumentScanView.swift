@@ -18,6 +18,7 @@
     @State private var name = ""
     @State private var confirmation: VaultScanReview?
     @State private var invalidName = false
+    @State private var selectedPages: Set<Int>?
 
     private var ready: Bool {
       scenePhase == .active && model.imageIsCurrent(presentation, ownerScene: sceneID, in: store)
@@ -29,17 +30,17 @@
           Text("Vault closed")
         } else {
           switch scan.status {
-          case .capturing: captureContent
+          case .capturing, .failed: captureContent
           case .uploading:
             VStack(spacing: 12) {
               ProgressView("Uploading encrypted scan…")
-              Button("Cancel", role: .cancel, action: close)
+              Button("Cancel", role: .cancel) {
+                model.stopVaultScan(presentation, scanID: scan.id, in: store)
+              }
             }
           case .stopping: ProgressView("Stopping upload…")
           case .saved:
             result("Encrypted scan saved.", symbol: "checkmark.circle")
-          case .failed:
-            result("Couldn’t save the encrypted scan.", symbol: "exclamationmark.circle")
           case .reviewRequired:
             result(
               "Couldn’t verify the encrypted scan upload. Check the vault folder before scanning again.",
@@ -56,9 +57,13 @@
       ) { approved in
         Button("Upload encrypted scan") {
           guard ready, case .review(let pages) = flow else { return }
-          flow = .closed
           confirmation = nil
-          model.uploadVaultScan(approved, capture: pages, presentation: presentation, in: store)
+          let indices = included(in: pages)
+          guard !indices.isEmpty else { return }
+          let capture = VaultScanCapture(
+            pageCount: indices.count, pageAt: { try pages.pageAt(indices[$0]) })
+          model.uploadVaultScan(
+            approved, capture: capture, presentation: presentation, in: store)
         }
         Button("Cancel", role: .cancel) {}
       } message: { approved in
@@ -68,6 +73,9 @@
       }
       .onChange(of: ready) { _, current in
         if !current { clear() }
+      }
+      .onChange(of: scan.status) { _, status in
+        if status.dropsCapture { clear() }
       }
       .onDisappear(perform: clear)
     }
@@ -115,9 +123,26 @@
 
     private func review(_ pages: VaultScanCapture) -> some View {
       Form {
+        if case .failed(let failure) = scan.status {
+          Section {
+            switch failure {
+            case .limit:
+              Text("This scan is too large. Choose fewer pages and review it again.")
+            case .encoding:
+              Text("Couldn’t prepare the scan. Choose different pages or try again.")
+            case .preflight:
+              Text(
+                "The upload did not start. Check your connection and folder access, then try again."
+              )
+            case .stopped:
+              Text("Upload stopped before sending. Your scanned pages are still here.")
+            }
+          }
+        }
         Section("Scan") {
-          LabeledContent("Pages", value: pages.pageCount.formatted())
-          if pages.pageCount == 1 {
+          let includedPages = included(in: pages)
+          LabeledContent("Pages", value: includedPages.count.formatted())
+          if includedPages.count == 1 {
             Picker("Format", selection: $format) {
               Text("PDF").tag(ScanFormat.pdf)
               Text("JPEG").tag(ScanFormat.jpeg)
@@ -127,6 +152,22 @@
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             .onChange(of: name) { _, _ in invalidName = false }
           if invalidName { Text("Choose a valid file name.") }
+        }
+        if pages.pageCount > 1, canChoosePages {
+          Section("Pages to upload") {
+            ForEach(0..<pages.pageCount, id: \.self) { index in
+              Toggle(
+                "Include page \(index + 1)",
+                isOn: Binding(
+                  get: { selectedPages?.contains(index) ?? true },
+                  set: { include in
+                    var selection = selectedPages ?? Set(0..<pages.pageCount)
+                    if include { selection.insert(index) } else { selection.remove(index) }
+                    selectedPages = selection
+                    if selection.count != 1 { format = .pdf }
+                  }))
+            }
+          }
         }
         Button("Review encrypted scan") {
           let base = ScanFileName.base(name)
@@ -140,8 +181,17 @@
           }
           confirmation = approved
         }
+        .disabled(included(in: pages).isEmpty)
         Button("Cancel", role: .cancel, action: close)
       }
+    }
+
+    private var canChoosePages: Bool {
+      selectedPages != nil || scan.status == .failed(.limit) || scan.status == .failed(.encoding)
+    }
+
+    private func included(in pages: VaultScanCapture) -> [Int] {
+      (0..<pages.pageCount).filter { selectedPages?.contains($0) ?? true }
     }
 
     private func problem(_ reason: DocumentScanFlow<VaultScanCapture>.Problem) -> some View {
@@ -169,6 +219,11 @@
       } description: {
         EmptyView()
       } actions: {
+        if scan.status == .reviewRequired, scan.recoveryReceipt != nil {
+          Button("Check interrupted uploads") {
+            model.openVaultTransfers(presentation, ownerScene: sceneID, in: store)
+          }
+        }
         Button(scan.returnsToEditor ? "Return to editor" : "Back to folder", action: close)
       }
     }
@@ -177,6 +232,7 @@
       flow = .closed
       name = ""
       confirmation = nil
+      selectedPages = nil
     }
 
     private func close() {

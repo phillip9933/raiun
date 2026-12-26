@@ -67,20 +67,31 @@ final class AppStore: ObservableObject {
   private(set) var selectedSpace: CloudSpace? {
     get { projectionIsCurrent ? selectedSpaceValue : nil }
     set {
-      if selectedSpaceValue != newValue { folderSignInFailureValue = nil }
+      if selectedSpaceValue != newValue {
+        folderSignInFailureValue = nil
+        onlinePreview.browserContextChanged()
+      }
       selectedSpaceValue = newValue
     }
   }
   @Published private var itemsValue: [CloudItem] = []
   private(set) var items: [CloudItem] {
     get { projectionIsCurrent ? itemsValue : [] }
-    set { itemsValue = newValue }
+    set {
+      if let failed = onlinePreview.retryTarget, !newValue.contains(failed.item) {
+        onlinePreview.dismissFailure()
+      }
+      itemsValue = newValue
+    }
   }
   @Published private var folderValue: URL? = nil
   private(set) var folder: URL? {
     get { projectionIsCurrent ? folderValue : nil }
     set {
-      if folderValue != newValue { folderSignInFailureValue = nil }
+      if folderValue != newValue {
+        folderSignInFailureValue = nil
+        onlinePreview.browserContextChanged()
+      }
       folderValue = newValue
     }
   }

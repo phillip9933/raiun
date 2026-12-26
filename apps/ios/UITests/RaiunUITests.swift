@@ -450,10 +450,35 @@ final class RaiunUITests: XCTestCase {
   }
 
   @MainActor
+  func testSearchScopeRetainsQueryAndStartsLocally() throws {
+    continueAfterFailure = false
+    let app = try launchFixture(theme: "light")
+    app.buttons["files.search.toggle"].tap()
+    let local = app.textFields["files.search"]
+    XCTAssertTrue(local.waitForExistence(timeout: 5))
+    local.tap()
+    local.typeText("Project")
+    XCTAssertFalse(app.textFields["search.account.query"].exists)
+    app.buttons["files.search-account"].tap()
+    let remote = app.textFields["search.account.query"]
+    XCTAssertTrue(remote.waitForExistence(timeout: 5))
+    XCTAssertEqual(remote.value as? String, "Project")
+    remote.tap()
+    remote.typeText(" plan")
+    app.buttons["search.folder.scope"].firstMatch.tap()
+    XCTAssertTrue(local.waitForExistence(timeout: 5))
+    XCTAssertEqual(local.value as? String, "Project plan")
+    XCTAssertFalse(remote.exists)
+  }
+
+  @MainActor
   func testAccountSearchExplainsSampleBoundaryAndCloses() throws {
     continueAfterFailure = false
     let app = try launchFixture(theme: "light")
     let compact = FilesBrowserChrome.isCompact(in: app)
+    XCTAssertFalse(app.buttons["files.search-account"].exists)
+    app.buttons["files.search.toggle"].tap()
+    XCTAssertEqual(app.buttons.matching(identifier: "files.search-account").count, 1)
     app.buttons["files.search-account"].tap()
     let query = app.descendants(matching: .any).matching(
       NSPredicate(
@@ -555,7 +580,11 @@ final class RaiunUITests: XCTestCase {
     XCTAssertTrue(add.waitForExistence(timeout: 5))
     XCTAssertTrue(add.isHittable)
     XCTAssertTrue(add.isEnabled)
-    XCTAssertTrue(app.buttons["files.search-account"].isHittable)
+    if !app.textFields["files.search"].exists {
+      XCTAssertTrue(app.buttons["files.search.toggle"].isHittable)
+    } else {
+      XCTAssertTrue(app.buttons["files.search-account"].isHittable)
+    }
     XCTAssertTrue(app.buttons["files.view-history"].isHittable)
     add.tap()
     let addPanel = app.scrollViews["files.add.actions"]

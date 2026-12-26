@@ -126,6 +126,9 @@ struct LocalTextDraftsView: View {
   @State private var inventory: NewTextDraftInventory?
   @State private var failure: LocalizedStringKey?
   @State private var pendingRemoval: NewTextDraftSummary?
+  @State private var recoveries: NewTextDraftRecoveryInventory?
+  @State private var recoveryFailure: LocalizedStringKey?
+  @State private var pendingRecoveryRemoval: NewTextDraftRecovery.Summary?
   @State private var session: NewTextDraftSession?
 
   private var current: Bool {
@@ -175,11 +178,15 @@ struct LocalTextDraftsView: View {
           Button("Retry") { refresh() }
         }
       }
+      recoverySections
       if let inventory {
         if inventory.unreadableCount > 0 {
           Section { Text("Some drafts could not be read.") }
         }
-        if inventory.drafts.isEmpty && inventory.unreadableCount == 0 {
+        if inventory.drafts.isEmpty && inventory.unreadableCount == 0,
+          let recoveries, recoveries.available.isEmpty, recoveries.outdated.isEmpty,
+          recoveries.unreadableCount == 0
+        {
           ContentUnavailableView("No drafts on this device.", systemImage: "doc.text")
         }
         ForEach(inventory.drafts) { summary in
@@ -226,13 +233,136 @@ struct LocalTextDraftsView: View {
     } message: { summary in
       Text(verbatim: summary.filename)
     }
+    .confirmationDialog(
+      "Discard recovery copy?",
+      isPresented: Binding(
+        get: { pendingRecoveryRemoval != nil },
+        set: { if !$0 { pendingRecoveryRemoval = nil } }),
+      titleVisibility: .visible, presenting: pendingRecoveryRemoval
+    ) { summary in
+      Button("Discard recovery copy", role: .destructive) { removeRecovery(summary) }
+    } message: { _ in
+      Text("This removes the recovery copy and keeps any separately saved draft.")
+    }
     .privacySensitive()
+  }
+
+  @ViewBuilder private var recoverySections: some View {
+    if let recoveryFailure {
+      Section {
+        Text(recoveryFailure)
+        Button("Retry") { refreshRecoveries() }
+      }
+    }
+    if let recoveries {
+      if !recoveries.available.isEmpty {
+        Section {
+          ForEach(recoveries.available) { summary in
+            HStack {
+              Button {
+                openRecovery(summary)
+              } label: {
+                recoveryLabel(summary)
+              }
+              .accessibilityIdentifier("draft-recovery.open")
+              Spacer()
+              Button("Discard recovery copy", systemImage: "trash", role: .destructive) {
+                pendingRecoveryRemoval = summary
+              }
+              .labelStyle(.iconOnly)
+              .buttonStyle(.borderless)
+            }
+            .buttonStyle(.borderless)
+          }
+        } header: {
+          Text("Recover edits")
+        } footer: {
+          Text("Recover edits from this device. Save and upload are separate actions.")
+        }
+      }
+      if !recoveries.outdated.isEmpty {
+        Section {
+          ForEach(recoveries.outdated) { summary in
+            VStack(alignment: .leading) {
+              recoveryLabel(summary)
+              Button("Recover as a separate draft") { openRecovery(summary, separately: true) }
+                .accessibilityIdentifier("draft-recovery.separate")
+              Button("Discard recovery copy", role: .destructive) {
+                pendingRecoveryRemoval = summary
+              }
+            }
+            .buttonStyle(.borderless)
+          }
+        } header: {
+          Text("Outdated recovery copies")
+        } footer: {
+          Text("The original draft changed. Recovering these edits leaves it untouched.")
+        }
+      }
+      if recoveries.unreadableCount > 0 {
+        Section { Text("Some recovery copies could not be read.") }
+      }
+    }
+  }
+
+  private func recoveryLabel(_ summary: NewTextDraftRecovery.Summary) -> some View {
+    VStack(alignment: .leading) {
+      if summary.basename.isEmpty {
+        Text("Unnamed draft")
+      } else {
+        Text(verbatim: summary.basename)
+      }
+      Text(draftTitle(summary.kind)).font(.caption).foregroundStyle(.secondary)
+      Text(verbatim: summary.origin.folderName).font(.caption).foregroundStyle(.secondary)
+    }
+    .accessibilityElement(children: .combine)
+  }
+
+  private func refreshRecoveries() {
+    guard current else { return }
+    pendingRecoveryRemoval = nil
+    recoveryFailure = nil
+    do {
+      recoveries = try store.newDraftRecoveries(access)
+    } catch {
+      recoveries = nil
+      recoveryFailure = "Recovery copies could not be listed. Unlock your device and try again."
+    }
+  }
+
+  private func openRecovery(_ summary: NewTextDraftRecovery.Summary, separately: Bool = false) {
+    guard current else { return }
+    do {
+      let opened = try store.openNewDraftRecovery(summary, access: access, separately: separately)
+      guard store.isLocalTextDraftSessionCurrent(opened) else { return }
+      recoveryFailure = nil
+      session = opened
+    } catch TextDraftError.changed {
+      refreshRecoveries()
+      recoveryFailure = "The recovery copy or its saved draft changed. Check Drafts again."
+    } catch {
+      recoveryFailure = "This recovery copy could not be opened."
+    }
+  }
+
+  private func removeRecovery(_ summary: NewTextDraftRecovery.Summary) {
+    guard current else { return }
+    do {
+      try store.discardNewDraftRecovery(summary, access: access)
+      refreshRecoveries()
+    } catch TextDraftError.changed {
+      refreshRecoveries()
+      recoveryFailure = "The recovery copy or its saved draft changed. Check Drafts again."
+    } catch {
+      recoveryFailure = "The recovery copy could not be discarded."
+    }
   }
 
   private func refresh() {
     guard current else { return }
     failure = nil
     pendingRemoval = nil
+    refreshRecoveries()
     do {
       inventory = try store.localTextDrafts(access)
     } catch {
@@ -281,6 +411,9 @@ struct LocalTextDraftsView: View {
 
   private func clear() {
     pendingRemoval = nil
+    pendingRecoveryRemoval = nil
+    recoveries = nil
+    recoveryFailure = nil
     session = nil
     inventory = nil
     failure = nil
@@ -318,6 +451,7 @@ private struct NewTextDraftEditor: View {
   @State private var revision: UUID?
   @State private var failure: LocalizedStringKey?
   @State private var showSaved = false
+  @State private var recoveryStatus: NewDraftRecoveryStatus = .idle
   @State private var confirmClose = false
   @State private var publishing = false
   @State private var handoff: EditorDraftHandoff?
@@ -375,7 +509,7 @@ private struct NewTextDraftEditor: View {
     .toolbar {
       ToolbarItem(placement: .cancellationAction) {
         Button("Close", role: .cancel) {
-          if dirty { confirmClose = true } else { exit() }
+          if dirty || session.hasRecoveryCheckpoint { confirmClose = true } else { exit() }
         }
         .disabled(publishing)
         .accessibilityIdentifier("text-draft.close")
@@ -385,12 +519,16 @@ private struct NewTextDraftEditor: View {
         Button("Done") { focused = nil }
       }
     }
-    .interactiveDismissDisabled(dirty || publishing)
+    .interactiveDismissDisabled(dirty || session.hasRecoveryCheckpoint || publishing)
     .sheet(item: $handoff) { SendDraftView(review: $0) }
     .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
       Button("Save on this device") { if save() { exit() } }
-        .disabled(!rejectedFields.isEmpty)
-      Button("Discard unsaved edits", role: .destructive) { exit() }
+        .disabled(name.isEmpty || !rejectedFields.isEmpty)
+      Button("Keep recovery copy") {
+        checkpoint()
+        if recoveryStatus == .saved { exit() }
+      }
+      Button("Discard unsaved edits", role: .destructive, action: discardAndExit)
       Button("Cancel", role: .cancel) {}
     }
     .onAppear { restore() }
@@ -475,9 +613,9 @@ private struct NewTextDraftEditor: View {
           Text("Draft saved on this device.")
             .accessibilityIdentifier("text-draft.saved")
         }
+        NewDraftRecoveryFeedback(status: recoveryStatus, retry: checkpoint)
       } footer: {
         Text("The editor supports files up to 256 KiB.")
-        Text("Unsaved changes are discarded when this window becomes inactive or Raiun locks.")
       }
       if let revision {
         PlainTextDraftPublicationSection(
@@ -531,21 +669,25 @@ private struct NewTextDraftEditor: View {
             nextSelection: DocumentEditorHistory.selectionOffsets(textSelection, in: updated))
         }
         value.wrappedValue = Data(updated.utf8)
+        checkpoint()
       })
   }
 
   private func restore() {
     guard current, !loaded else { return }
     loaded = true
-    guard let saved = session.saved else {
-      history.reset(text: String(decoding: text, as: UTF8.self))
-      return
+    if let saved = session.saved {
+      revision = saved.summary.revision
+      savedName = Data(saved.summary.basename.utf8)
+      savedText = saved.body
+      name = savedName
+      text = savedText
     }
-    revision = saved.summary.revision
-    name = Data(saved.summary.basename.utf8)
-    text = saved.body
-    savedName = name
-    savedText = text
+    if let recovery = session.initialRecovery {
+      name = Data(recovery.summary.basename.utf8)
+      text = recovery.body
+      recoveryStatus = .saved
+    }
     history.reset(text: String(decoding: text, as: UTF8.self))
   }
 
@@ -558,6 +700,29 @@ private struct NewTextDraftEditor: View {
     rejectedFields.remove(.text)
     failure = nil
     showSaved = false
+    checkpoint()
+  }
+
+  private func checkpoint() {
+    guard current, loaded, !publishing, dirty || session.hasRecoveryCheckpoint else { return }
+    recoveryStatus = .saving
+    do {
+      try store.checkpointNewDraft(
+        name: String(decoding: name, as: UTF8.self), body: text, in: session, revision: revision)
+      recoveryStatus = .saved
+    } catch {
+      recoveryStatus = .failed
+    }
+  }
+
+  private func discardAndExit() {
+    guard current else { return }
+    do {
+      try store.removeNewDraftCheckpoint(session)
+      exit()
+    } catch {
+      failure = "The recovery copy could not be discarded."
+    }
   }
 
   private func save() -> Bool {
@@ -572,6 +737,13 @@ private struct NewTextDraftEditor: View {
       savedText = text
       failure = nil
       showSaved = true
+      do {
+        try store.finishNewDraftSave(session)
+        recoveryStatus = .idle
+      } catch {
+        recoveryStatus = .cleanupFailed
+        return false
+      }
       return true
     } catch {
       failure = saveFailure(error)
@@ -619,6 +791,7 @@ private struct NewTextDraftEditor: View {
     revision = nil
     failure = nil
     showSaved = false
+    recoveryStatus = .idle
   }
 }
 

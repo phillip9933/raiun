@@ -41,6 +41,7 @@ struct FolderBackupProfilesView: View {
   }
 
   private struct Inspection {
+    let id = UUID()
     let plan: FolderBackupPreparation
     let revision: UUID
   }
@@ -310,6 +311,7 @@ struct FolderBackupProfilesView: View {
           .foregroundStyle(theme.mutedText)
           .accessibilityIdentifier("settings.sync.empty")
           .raiunSettingsRowSurface()
+        addSourceButton("Add sync pair")
       }
       ForEach(pairs?.pairs ?? []) { pair in
         Button {
@@ -382,15 +384,22 @@ struct FolderBackupProfilesView: View {
     if store.isUITest || snapshot?.profiles.isEmpty == true {
       Section("Folder backups") {
         Text(
-          "No backup folders configured. Use + to choose a source folder and its cloud destination."
+          "Choose a folder on this device and where to back it up in the cloud."
         )
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("settings.backups.empty")
         .raiunSettingsRowSurface()
+        addSourceButton("Add backup")
       }
     } else if let snapshot {
       ForEach(snapshot.profiles) { profile in profileSection(profile) }
     }
+  }
+
+  private func addSourceButton(_ title: LocalizedStringKey) -> some View {
+    Button(title, systemImage: "plus", action: openSetup)
+      .disabled(!ready || setupScope != nil || sceneID == nil)
+      .raiunSettingsRowSurface()
   }
 
   private func openSetup() {
@@ -455,7 +464,8 @@ struct FolderBackupProfilesView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     if let inspected, inspected.plan.profileID == profile.id {
-      Text("\(inspected.plan.candidates.count) files to back up")
+      BackupCandidateReview(plan: inspected.plan, profile: profile)
+        .id(inspected.id)
       Text("\(inspected.plan.excludedEntries) excluded entries")
       Text("\(inspected.plan.skippedSpecialEntries) skipped special entries")
       if profile.initialBackup == .newFilesOnly {
@@ -840,5 +850,47 @@ struct FolderBackupProfilesView: View {
     }
     if error as? OAuthSessionError == .refreshRequired { return error.localizedDescription }
     return "Raiun could not check this backup. Review its settings and try again."
+  }
+}
+
+private struct BackupCandidateReview: View {
+  let plan: FolderBackupPreparation
+  let profile: FolderBackupProfile
+  @State private var page = 0
+  private static let pageSize = 12
+
+  var body: some View {
+    if plan.candidates.isEmpty {
+      Text("No files to back up.")
+    } else {
+      DisclosureGroup {
+        Text("Planned paths only. Raiun checks the destination when you start the backup.")
+          .font(.footnote).foregroundStyle(.secondary)
+        let start = page * Self.pageSize
+        let end = min(start + Self.pageSize, plan.candidates.count)
+        ForEach(start..<end, id: \.self) { index in
+          let item = plan.candidates[index]
+          VStack(alignment: .leading, spacing: 6) {
+            Label {
+              Text(verbatim: item.source.relativePath.joined(separator: "/"))
+            } icon: {
+              Image(systemName: "iphone").accessibilityLabel("Device folder")
+            }
+            Label {
+              Text(verbatim: profile.space.destinationLabel(for: item.destination))
+            } icon: {
+              Image(systemName: "cloud").accessibilityLabel("Cloud folder")
+            }
+          }
+          .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+          .accessibilityElement(children: .combine)
+        }
+        if page > 0 { Button("Previous page") { page -= 1 } }
+        if end < plan.candidates.count { Button("Next page") { page += 1 } }
+      } label: {
+        LabeledContent("Backup candidates", value: plan.candidates.count.formatted())
+      }
+      .accessibilityIdentifier("backup.candidates")
+    }
   }
 }

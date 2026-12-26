@@ -744,17 +744,17 @@ struct TransfersView: View {
 
     var label: LocalizedStringKey {
       switch self {
-      case .cancel: "Cancel active transfers"
+      case .cancel: "Stop active transfers"
       case .cancelConflicts: "Cancel upload conflicts"
-      case .clear: "Clear transfers"
+      case .clear: "Clear finished history"
       }
     }
 
     var title: LocalizedStringKey {
       switch self {
-      case .cancel: "Cancel active transfers?"
+      case .cancel: "Stop active transfers?"
       case .cancelConflicts: "Cancel upload conflicts?"
-      case .clear: "Clear transfers?"
+      case .clear: "Clear finished history?"
       }
     }
   }
@@ -766,6 +766,29 @@ struct TransfersView: View {
     let generation: UUID
     let admission: AppLockController.Admission
     let conflicts: FileLibrary.UploadConflictCancellation?
+    let history: FileLibrary.HistoryClear?
+    let active: Set<String>
+    let accountLabel: String
+    var count: Int { history?.count ?? conflicts?.count ?? active.count }
+
+    var explanation: String {
+      switch action {
+      case .cancel:
+        String(
+          localized:
+            "The server may have already saved an upload. Check its destination before trying again."
+        )
+      case .cancelConflicts:
+        String(
+          localized:
+            "Mark uploads blocked by existing destination files as cancelled. They stay in transfer history until you clear them."
+        )
+      case .clear:
+        String(
+          localized:
+            "Active transfers continue. Files and entries that need attention stay available.")
+      }
+    }
   }
 
   private var entries: [TransferEntry] {
@@ -825,27 +848,16 @@ struct TransfersView: View {
         Text(LocalTextDraftsView.listFailure)
       }
       .confirmationDialog(
-        pendingCancellation?.action.title ?? "Cancel active transfers?",
+        pendingCancellation?.action.title ?? "Stop active transfers?",
         isPresented: isPresentingCancellation,
         titleVisibility: .visible,
         presenting: pendingCancellation
       ) { scope in
         Button(scope.action.label, role: .destructive) { perform(scope) }
       } message: { scope in
-        switch scope.action {
-        case .cancel:
-          Text(
-            "This stops uploads and downloads in progress for the selected account. The server may have already saved an upload. Check its destination before trying again."
-          )
-        case .cancelConflicts:
-          Text(
-            "Mark uploads blocked by existing destination files as cancelled. They stay in transfer history until you clear them."
-          )
-        case .clear:
-          Text(
-            "Stop active transfers for this account and remove finished entries from history? Uploads with uncertain results and entries that need attention stay visible. Saved files stay available."
-          )
-        }
+        Text(
+          "\(scope.accountLabel)\nTransfers across all filters · \(scope.count)\n\n\(scope.explanation)"
+        )
       }
   }
 
@@ -939,27 +951,33 @@ struct TransfersView: View {
       }
     }
     ToolbarItem(placement: .topBarTrailing) {
-      if entries.contains(where: { $0.status.isActive }) {
-        Button("Cancel active transfers", systemImage: "xmark.circle") { confirm(.cancel) }
-          .accessibilityIdentifier("transfers.cancel-active")
-      }
-    }
-    ToolbarItem(placement: .topBarTrailing) {
-      if let accountID = store.selectedAccount?.id,
-        library.hasCancellableUploadConflicts(accountID: accountID)
-      {
-        Button("Cancel upload conflicts", systemImage: "exclamationmark.circle") {
-          confirm(.cancelConflicts)
+      let canStop = entries.contains(where: { $0.status.isActive })
+      let canClear = entries.contains(where: { $0.canClearHistory })
+      let canCancelConflicts =
+        store.selectedAccount.map {
+          library.hasCancellableUploadConflicts(accountID: $0.id)
+        } ?? false
+      if canStop || canClear || canCancelConflicts {
+        Menu {
+          if canStop {
+            Button("Stop active transfers", systemImage: "xmark.circle") { confirm(.cancel) }
+              .accessibilityIdentifier("transfers.cancel-active")
+          }
+          if canCancelConflicts {
+            Button("Cancel upload conflicts", systemImage: "exclamationmark.circle") {
+              confirm(.cancelConflicts)
+            }
+            .accessibilityIdentifier("transfers.cancel-upload-conflicts")
+          }
+          if canClear {
+            Button("Clear finished history", systemImage: "trash") { confirm(.clear) }
+              .accessibilityIdentifier("transfers.clear")
+          }
+        } label: {
+          Label("Transfer actions", systemImage: "ellipsis.circle")
         }
         .disabled(historyClearTask != nil)
-        .accessibilityIdentifier("transfers.cancel-upload-conflicts")
-      }
-    }
-    ToolbarItem(placement: .topBarTrailing) {
-      if entries.contains(where: { $0.status.isActive || $0.canClearHistory }) {
-        Button("Clear transfers", systemImage: "trash") { confirm(.clear) }
-          .disabled(historyClearTask != nil)
-          .accessibilityIdentifier("transfers.clear")
+        .accessibilityIdentifier("transfers.actions")
       }
     }
   }
@@ -1043,7 +1061,7 @@ struct TransfersView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       Text(
-        "Cancel and clear actions apply to all transfers for this account, including hidden results."
+        "Transfer actions include items hidden by these filters."
       )
       .font(.caption).foregroundStyle(theme.mutedText)
       .fixedSize(horizontal: false, vertical: true)
@@ -1241,7 +1259,18 @@ struct TransfersView: View {
       !store.recoveryInProgress, let account = store.selectedAccount,
       let admission = try? store.appLock.captureAdmission()
     else { return }
-    if action == .clear, !canClear(accountID: account.id) { return }
+    var history: FileLibrary.HistoryClear?
+    if action == .clear {
+      guard historyClearTask == nil, canClear(accountID: account.id),
+        let capture = library.captureHistoryClear(accountID: account.id, admission: admission)
+      else { return }
+      history = capture
+    }
+    var active = Set<String>()
+    if action == .cancel {
+      active = Set(entries.filter { $0.status.isActive }.map(\.id))
+      guard !active.isEmpty else { return }
+    }
     var conflicts: FileLibrary.UploadConflictCancellation?
     if action == .cancelConflicts {
       guard historyClearTask == nil,
@@ -1252,7 +1281,9 @@ struct TransfersView: View {
     }
     pendingCancellation = CancellationScope(
       action: action, accountID: account.id, generation: store.contextGeneration,
-      admission: admission, conflicts: conflicts)
+      admission: admission, conflicts: conflicts, history: history, active: active,
+      accountLabel: [account.displayName, account.server.host].compactMap { $0 }.joined(
+        separator: " · "))
   }
 
   private func perform(_ scope: CancellationScope) {
@@ -1261,15 +1292,15 @@ struct TransfersView: View {
     pendingCancellation = nil
     switch scope.action {
     case .cancel:
-      library.cancelActiveTransfers(accountID: scope.accountID, admission: scope.admission)
+      library.cancelActiveTransfers(
+        accountID: scope.accountID, admission: scope.admission, reviewed: scope.active)
     case .cancelConflicts:
       if historyClearTask == nil, let conflicts = scope.conflicts {
         library.cancelUploadConflicts(conflicts)
       }
     case .clear:
       guard historyClearTask == nil, canClear(accountID: scope.accountID),
-        let request = library.captureHistoryClear(
-          accountID: scope.accountID, admission: scope.admission)
+        let request = scope.history
       else { return }
       historyClearTask = Task {
         await library.clearHistory(request) {

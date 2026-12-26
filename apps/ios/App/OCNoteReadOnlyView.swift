@@ -73,6 +73,8 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
   private var editingAdmission: (@MainActor () -> Bool)?
   private var editOperation: EditOperation?
   private var changeHandler: (@MainActor (Data) -> Void)?
+  private var changeFailureHandler: (@MainActor () -> Void)?
+  private var resumeChangesAfterSnapshot = false
   private var editDeadline: Task<Void, Never>?
   private var snapshotID = 0
   private var admission: (@MainActor () -> Bool)?
@@ -397,14 +399,18 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     browser === webView && webView.url?.absoluteString == OCNoteReadOnlyAssets.page
   }
 
-  /// Existing ordinary notes opt in after capturing their baseline. One outstanding pull
+  /// Editors opt in after capturing their baseline. One outstanding pull
   /// sleeps in WebKit until the editor changes, independent of formatting and Save.
   @discardableResult
-  func observeChanges(_ handler: @escaping @MainActor (Data) -> Void) -> Bool {
+  func observeChanges(
+    onFailure: @escaping @MainActor () -> Void = {},
+    _ handler: @escaping @MainActor (Data) -> Void
+  ) -> Bool {
     guard phase == .visible, editingAdmission != nil, recheckAdmission(), changeHandler == nil,
       let browser, ownsPage(browser)
     else { return false }
     changeHandler = handler
+    changeFailureHandler = onFailure
     requestNextChange()
     return true
   }
@@ -415,12 +421,29 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
       OCNoteEditableBridge.call, arguments: editArguments("nextChange", value: ""),
       in: nil, in: .page
     ) { [weak self, weak browser] result in
-      guard let self, let browser, self.recheckAdmission(), self.ownsPage(browser),
-        case .success(let reply) = result
-      else { return }
+      guard let self, let browser, self.recheckAdmission() else { return }
+      guard self.ownsPage(browser) else {
+        self.finish(.unavailable)
+        return
+      }
+      guard case .success(let reply) = result else {
+        // Do not spin on a failing bridge. An explicit successful snapshot
+        // lets the same editor resume watching for subsequent edits.
+        self.resumeChangesAfterSnapshot = true
+        self.changeFailureHandler?()
+        return
+      }
       // A late change cannot resurrect bytes superseded by an explicit snapshot.
+      if let envelope = reply as? [String: String], let id = envelope["id"],
+        let generation = Int(id), generation >= 0, generation < self.snapshotID
+      {
+        self.requestNextChange()
+        return
+      }
       if let data = Self.snapshotBytes(reply, id: self.snapshotID) {
         self.changeHandler?(data)
+      } else {
+        self.changeFailureHandler?()
       }
       self.requestNextChange()
     }
@@ -484,6 +507,10 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     editOperation = nil
     editDeadline?.cancel()
     editDeadline = nil
+    if successful, data != nil, resumeChangesAfterSnapshot {
+      resumeChangesAfterSnapshot = false
+      requestNextChange()
+    }
     // A failed command or an oversized snapshot leaves the admitted editor available for retry.
     operation.completion(successful, data)
   }
@@ -506,7 +533,9 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
       phase = .visible
       browser?.isHidden = false
     } else {
+      let failure = changeFailureHandler
       revoke()
+      failure?()
     }
     callback?(status)
   }
@@ -519,6 +548,8 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     editDeadline = nil
     editOperation = nil
     changeHandler = nil
+    changeFailureHandler = nil
+    resumeChangesAfterSnapshot = false
     editingAdmission = nil
     onStatus = nil
     admission = nil

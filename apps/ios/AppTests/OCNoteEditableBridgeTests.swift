@@ -124,6 +124,55 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     XCTAssertEqual(result, .completed)
   }
 
+  func testOversizedChangeReportsFailureThenObservesUndo() async throws {
+    let template =
+      #"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Title"}]},{"type":"heading","attrs":{"level":2,"id":"PADDING"},"content":[{"type":"text","text":"End"}]}]}"#
+    let padding = String(
+      repeating: "a", count: OCNoteImport.maximumBytes - template.utf8.count + "PADDING".count)
+    let source = template.replacingOccurrences(of: "PADDING", with: padding)
+    let expected = Data(source.utf8)
+    XCTAssertEqual(expected.count, OCNoteImport.maximumBytes)
+
+    let ready = expectation(description: "Maximum-sized note mounted")
+    let owner = makeOwner(
+      source: source, editingAdmitted: { true },
+      onStatus: { status in
+        XCTAssertEqual(status, .ready)
+        ready.fulfill()
+      })
+    let (window, previousKey) = try mount(owner)
+    defer {
+      owner.revoke()
+      unmount(window, previousKey: previousKey)
+    }
+    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
+    guard mounted == .completed else {
+      XCTFail("Maximum-sized note did not mount.")
+      return
+    }
+
+    let failure = expectation(description: "Oversized edit provides no bytes and reports failure")
+    let bounded = expectation(description: "Undo publishes the original bounded document")
+    var reportedFailure = false
+    XCTAssertTrue(
+      owner.observeChanges(onFailure: {
+        XCTAssertFalse(reportedFailure)
+        reportedFailure = true
+        failure.fulfill()
+      }) { bytes in
+        XCTAssertTrue(reportedFailure)
+        XCTAssertEqual(bytes, expected)
+        bounded.fulfill()
+      })
+    XCTAssertTrue(owner.sendFormatting(.heading))
+    let oversized = await XCTWaiter().fulfillment(of: [failure], timeout: 3)
+    XCTAssertEqual(oversized, .completed)
+
+    XCTAssertTrue(owner.sendFormatting(.undo))
+    let restored = await XCTWaiter().fulfillment(of: [bounded], timeout: 3)
+    XCTAssertEqual(restored, .completed)
+  }
+
   private func mountedState(_ owner: UIViewController, window: UIWindow) -> String {
     let view = owner.viewIfLoaded
     let webView = view?.subviews.compactMap { $0 as? WKWebView }.first
@@ -175,7 +224,7 @@ final class OCNoteEditableBridgeTests: XCTestCase {
 
     let late = expectation(description: "Revoked snapshot delivered")
     late.isInverted = true
-    XCTAssertTrue(owner.observeChanges { _ in late.fulfill() })
+    XCTAssertTrue(owner.observeChanges(onFailure: { late.fulfill() }) { _ in late.fulfill() })
     XCTAssertTrue(owner.requestSnapshot { _ in late.fulfill() })
     admission.isCurrent = false
     XCTAssertFalse(owner.recheckAdmission())
@@ -188,13 +237,14 @@ final class OCNoteEditableBridgeTests: XCTestCase {
   }
 
   private func makeOwner(
+    source: String = OCNoteEditableBridgeTests.note,
     editingAdmitted: (@MainActor () -> Bool)? = nil,
     onStatus: @escaping @MainActor (OCNoteReadOnlyController.Status) -> Void
   ) -> OCNoteReadOnlyController {
     let presentation = OCNoteReadOnlyController.Presentation(
       label: "Synthetic note", imageLabel: "Offline image",
       foreground: 0x171717, background: 0xFFFFFF, dark: false)
-    let document = Data(Self.note.utf8)
+    let document = Data(source.utf8)
     if let editingAdmitted {
       return OCNoteReadOnlyController(
         document: document, presentation: presentation, admitted: { true },

@@ -4,10 +4,12 @@ struct OnlinePreviewStatusView: View {
   @Environment(\.raiunTheme) private var theme
   @ObservedObject var model: OnlinePreviewModel
   let accountID: String?
+  let onRetry: (UUID) -> Void
   let onCancel: () -> Void
 
   var body: some View {
-    if model.accountID == accountID, model.preparing || model.failure != nil {
+    if model.accountID == accountID, !model.cleanupRequired, model.preparing || model.failure != nil
+    {
       VStack(alignment: .leading, spacing: 10) {
         if model.preparing {
           Text("Preparing preview").font(.headline)
@@ -20,8 +22,17 @@ struct OnlinePreviewStatusView: View {
             .accessibilityIdentifier("preview.cancel")
         }
         if let failure = model.failure {
+          if let target = model.retryTarget { Text(verbatim: target.item.name).font(.headline) }
           Text(failure).fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("preview.error")
+          HStack {
+            Button("Dismiss", action: model.dismissFailure)
+              .accessibilityIdentifier("preview.dismiss")
+            if let target = model.retryTarget {
+              Button("Retry") { onRetry(target.id) }
+                .accessibilityIdentifier("preview.retry")
+            }
+          }.buttonStyle(.bordered).disabled(model.busy)
         }
       }
       .font(.body).frame(maxWidth: .infinity, alignment: .leading)

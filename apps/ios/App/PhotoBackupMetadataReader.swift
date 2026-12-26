@@ -171,13 +171,15 @@ struct PhotoBackupMetadataServices {
     return assets
   }
 
-  nonisolated static func encryptedPage(_ setup: EncryptedCameraBackupPlan.Setup) throws
+  nonisolated static func encryptedPage(
+    _ setup: EncryptedCameraBackupPlan.Setup, after cursor: PhotoBackupPageCursor?
+  ) throws
     -> (assets: [PhotoBackupSchedulePage.Asset], hasMore: Bool)
   {
     guard setup.usesPhotos else { throw EncryptedCameraBackupPlan.Failure.changedSource }
     return try fetchScheduled(
       nil, baseline: nil, mediaType: .allFiles,
-      after: setup.photoCursor, capturedAfter: setup.activatedAt)
+      after: cursor, capturedAfter: setup.activatedAt)
   }
 
   private nonisolated static func fetchScheduled(

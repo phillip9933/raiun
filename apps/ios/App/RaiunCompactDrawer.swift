@@ -54,8 +54,11 @@ struct RaiunCompactDrawer: View {
             drawerButton("Photo gallery", image: "photo.on.rectangle", action: openGallery)
               .accessibilityIdentifier("navigation.menu.gallery")
             if let openFileChecks {
-              drawerButton("Find duplicates", image: "square.on.square", action: openFileChecks)
-                .accessibilityIdentifier("navigation.menu.file-checks")
+              drawerButton(
+                "File checks", image: "doc.text.magnifyingglass", detail: "Find duplicates",
+                action: openFileChecks
+              )
+              .accessibilityIdentifier("navigation.menu.file-checks")
             }
             if let openDeletedFiles {
               drawerButton("Deleted files", image: "trash", action: openDeletedFiles)
@@ -124,6 +127,7 @@ struct RaiunCompactDrawer: View {
 
   private func drawerButton(
     _ title: LocalizedStringKey, image: String, selected: Bool = false,
+    detail: LocalizedStringKey? = nil,
     action: @escaping () -> Void
   ) -> some View {
     Button {
@@ -131,17 +135,22 @@ struct RaiunCompactDrawer: View {
       guard mayActivateRow() else { return }
       action()
     } label: {
-      drawerLabel(title, image: image)
+      drawerLabel(title, image: image, detail: detail)
         .background(selected ? theme.accent.opacity(0.12) : .clear, in: Capsule())
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(selected ? .isSelected : [])
   }
 
-  private func drawerLabel(_ title: LocalizedStringKey, image: String) -> some View {
+  private func drawerLabel(
+    _ title: LocalizedStringKey, image: String, detail: LocalizedStringKey? = nil
+  ) -> some View {
     HStack(spacing: 12) {
       Image(systemName: image).frame(width: 24).accessibilityHidden(true)
-      Text(title).fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).fixedSize(horizontal: false, vertical: true)
+        if let detail { Text(detail).font(.caption).foregroundStyle(theme.mutedText) }
+      }
       Spacer(minLength: 0)
     }
     .padding(.horizontal, 12)

@@ -245,6 +245,32 @@ struct AccountGalleryView: View {
       retry: retry, offlineRevision: library.offlineRevision, calendar: local)
   }
 
+  private var sourceTitle: LocalizedStringKey {
+    switch source.mode {
+    case .all: "All Spaces"
+    case .selected: "Selected Spaces"
+    case .current: "Current folder"
+    }
+  }
+
+  private var emptyGalleryMessage: LocalizedStringKey {
+    switch source.mode {
+    case .selected
+    where !CloudSpace.galleryChoices(store.spaces).contains(where: {
+      source.selected.contains($0.gallerySettingsID)
+    }):
+      "Select at least one Space to show media."
+    case .selected:
+      "Browse a folder in a selected Space to see its photos here."
+    case .current where store.selectedSpace == nil || store.folder == nil:
+      "Open a folder in Files or choose another gallery source."
+    case .current:
+      "No photos in this folder or its browsed subfolders."
+    case .all:
+      "Browse a folder in Files to see its photos here."
+    }
+  }
+
   private func candidates(for lease: GalleryAccess) -> [GalleryListingPhoto] {
     let filter: GallerySource
     switch source.mode {
@@ -264,9 +290,20 @@ struct AccountGalleryView: View {
       if request.active, ready == request, let access, access.current(store) {
         if failed { Text("Some files could not be verified.").foregroundStyle(.secondary) }
         if rows.isEmpty && !failed {
-          ContentUnavailableView(
-            "Photo gallery", systemImage: "photo.on.rectangle",
-            description: Text("Browse a folder in Files to see its photos here."))
+          ContentUnavailableView {
+            Label(sourceTitle, systemImage: "photo.on.rectangle")
+          } description: {
+            Text(emptyGalleryMessage)
+          } actions: {
+            Button(
+              source.mode == .selected ? LocalizedStringKey("Choose Spaces") : "Gallery settings"
+            ) {
+              settings = true
+            }.accessibilityIdentifier("gallery.empty.settings")
+          }
+        } else if !rows.isEmpty {
+          Text(sourceTitle).font(.subheadline).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         galleryGrid(access)
           .disabled(opening != nil)

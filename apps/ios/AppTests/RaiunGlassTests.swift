@@ -16,12 +16,14 @@ final class RaiunGlassTests: XCTestCase {
   }
 
   func testEveryGlassStepPersistsAndRetainsTheLegibilityFloor() {
+    XCTAssertTrue(RaiunSurfaceFinish.opaque.drawsDockOutline)
+    XCTAssertEqual(RaiunSurfaceFinish.wallpaperFloor, 0.69)
     for percent in 0...100 {
       let finish = RaiunSurfaceFinish.glass(percent: percent)
       XCTAssertEqual(RaiunSurfaceFinish(rawValue: finish.rawValue), finish)
       XCTAssertEqual(finish.percent, percent)
       XCTAssertEqual(finish.blurRadius, CGFloat(percent) / 5, accuracy: 0.0001)
-      XCTAssertEqual(finish.minimumTint, 0.69 + 0.17 * Double(percent) / 100, accuracy: 0.0001)
+      XCTAssertFalse(finish.drawsDockOutline)
       XCTAssertTrue(
         RaiunSettingsSurfacePolicy.usesTranslucentSurfaces(
           isCompact: true, reduceTransparency: false, menuAppearance: finish.rawValue))

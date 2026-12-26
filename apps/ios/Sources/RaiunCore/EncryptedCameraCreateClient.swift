@@ -82,13 +82,14 @@ public struct EncryptedCameraCreateClient: Sendable {
     _ review: EncryptedCameraSelection, in directory: EncryptedDirectory, encodedName: String,
     stage: EncryptedCameraCiphertextStage, credential: AccessCredential,
     requireSession: @escaping @Sendable () async throws -> Void,
-    requireOriginal: @escaping @Sendable () async throws -> Void
+    requireOriginal: @escaping @Sendable () async throws -> Void,
+    start: FileUploadStart? = nil
   ) async throws {
     guard canCreate(in: directory) else { throw EncryptedCameraCreateError.unsupportedDestination }
     try await send(
       review, in: directory, encodedName: encodedName, stage: stage, credential: credential,
       requireSession: requireSession, requireOriginal: requireOriginal, requireCreateContract: true,
-      start: nil)
+      start: start)
   }
 
   /// Opt-in fallback. A fresh encrypted random leaf avoids normal collisions.

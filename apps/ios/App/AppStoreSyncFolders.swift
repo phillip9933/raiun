@@ -71,6 +71,7 @@ extension AppStore {
   /// A separate, explicit review never grants permission to copy the contents.
   func createMissingFolders(
     _ selected: [FolderSyncPreview.FolderProposal], review: FolderSyncReviewSession,
+    didBegin: @escaping @MainActor () -> Void = {},
     didVerify: @escaping @MainActor (Int) -> Void
   ) async throws {
     let preview = review.preview
@@ -119,6 +120,7 @@ extension AppStore {
           confirmed = try await self.compare(current, revision: revision)
         }
         let bound = try confirmed.recheckFolder(proposal)
+        didBegin()
         revision = try await self.createSyncFolder(
           bound, preview: confirmed, scope: current, admission: admission,
           deadline: preview.expires, automatic: false)

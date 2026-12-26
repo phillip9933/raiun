@@ -485,6 +485,13 @@ struct AppNavigation: View {
       compactDock
     }
     .fixedSize(horizontal: false, vertical: true)
+    .background {
+      if !reduceTransparency, let finish = RaiunSurfaceFinish(rawValue: dockAppearance),
+        finish != .opaque
+      {
+        RaiunWallpaperCanvas()
+      }
+    }
   }
 
   private var showsCollectionAdd: Bool {

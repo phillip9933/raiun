@@ -186,6 +186,17 @@ public struct ShareHandoffStore: Sendable {
     return item
   }
 
+  /// Show only the single name proposed by the provider, never a path, spoofed
+  /// direction override or the temporary representation's private filename.
+  public static func displayName(_ suggestion: String?) -> String? {
+    guard let suggestion, (try? name(suggestion)) != nil,
+      !suggestion.unicodeScalars.contains(where: {
+        $0.properties.isBidiControl || CharacterSet.newlines.contains($0)
+      })
+    else { return nil }
+    return suggestion
+  }
+
   /// Only restore a common document or media suffix when the provider's
   /// requested representation independently agrees with the temporary URL.
   public static func providerFilename(

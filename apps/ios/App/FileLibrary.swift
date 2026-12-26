@@ -1008,11 +1008,14 @@ final class FileLibrary: ObservableObject {
 
   func cancel(_ id: String) { tasks[id]?.task.cancel() }
 
-  func cancelActiveTransfers(accountID: String, admission: AppLockController.Admission) {
+  func cancelActiveTransfers(
+    accountID: String, admission: AppLockController.Admission, reviewed: Set<String>
+  ) {
     guard accountID == activeAccountID, isAccountAdmitted(accountID),
       accessController.accepts(admission)
     else { return }
-    for entry in history where entry.accountID == accountID && entry.status.isActive {
+    for entry in history
+    where entry.accountID == accountID && reviewed.contains(entry.id) && entry.status.isActive {
       guard tasks[entry.id]?.accountID == accountID else { continue }
       cancel(entry.id)
     }
@@ -1022,6 +1025,7 @@ final class FileLibrary: ObservableObject {
     fileprivate let accountID: String
     fileprivate let admission: AppLockController.Admission
     fileprivate let records: Set<String>
+    var count: Int { records.count }
   }
 
   func hasCancellableUploadConflicts(accountID: String) -> Bool {
@@ -1073,7 +1077,7 @@ final class FileLibrary: ObservableObject {
     fileprivate let accountID: String
     fileprivate let admission: AppLockController.Admission
     fileprivate let records: Set<String>
-    fileprivate let active: [Task<Void, Never>]
+    var count: Int { records.count }
   }
 
   func captureHistoryClear(
@@ -1082,15 +1086,10 @@ final class FileLibrary: ObservableObject {
     guard accountID == activeAccountID, isAccountAdmitted(accountID),
       accessController.accepts(admission), !recoveryAccounts.contains(accountID)
     else { return nil }
-    let entries = history.filter { $0.accountID == accountID }
-    guard entries.contains(where: { $0.status.isActive || $0.canClearHistory }) else { return nil }
-    let active = entries.filter { $0.status.isActive }.compactMap { entry -> Task<Void, Never>? in
-      guard let work = tasks[entry.id], work.accountID == accountID else { return nil }
-      return work.task
-    }
+    let finished = history.filter { $0.accountID == accountID && $0.canClearHistory }
+    guard !finished.isEmpty else { return nil }
     return HistoryClear(
-      accountID: accountID, admission: admission, records: Set(entries.map(\.id)),
-      active: active)
+      accountID: accountID, admission: admission, records: Set(finished.map(\.id)))
   }
 
   func clearHistory(
@@ -1102,9 +1101,6 @@ final class FileLibrary: ObservableObject {
         && accessController.accepts(request.admission)
         && !recoveryAccounts.contains(request.accountID) && contextIsCurrent()
     }
-    guard canClear() else { return }
-    for task in request.active { task.cancel() }
-    for task in request.active { await task.value }
     guard canClear() else { return }
 
     let remaining = history.filter { entry in

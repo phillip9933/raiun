@@ -163,7 +163,11 @@ enum FilesToolbarNavigation {
       XCTFail("Files must expose its View and history menu directly.")
       throw NavigationError.unavailable
     }
-    XCTAssertTrue(app.buttons["files.search-account"].isHittable)
+    if !app.textFields["files.search"].exists {
+      XCTAssertTrue(app.buttons["files.search.toggle"].isHittable)
+    } else {
+      XCTAssertTrue(app.buttons["files.search-account"].isHittable)
+    }
     XCTAssertTrue(app.buttons["files.add"].exists)
     menu.tap()
   }

@@ -101,7 +101,6 @@ struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
   let openHistory: @MainActor () -> Void
   let openAdd: @MainActor () -> Void
   let openParent: (@MainActor () -> Void)?
-  let openAccountSearch: (@MainActor () -> Void)?
   let toggleLayout: @MainActor () -> Void
   @ViewBuilder let locationControl: () -> LocationControl
   @ViewBuilder let sortControl: () -> SortControl
@@ -118,11 +117,6 @@ struct BrowserBrowseToolbar<LocationControl: View, SortControl: View>: View {
         .font(.callout)
         .labelStyle(.titleAndIcon)
         .frame(maxWidth: .infinity, alignment: .leading)
-      if let openAccountSearch {
-        control("Search account", systemImage: "magnifyingglass.circle", action: openAccountSearch)
-          .disabled(!historyEnabled)
-          .accessibilityIdentifier("files.search-account")
-      }
       if hasFolder {
         control(
           timeline != nil ? "Show files" : layout.next.title,

@@ -5,6 +5,16 @@ import XCTest
 @testable import RaiunCore
 
 final class ShareHandoffStoreTests: XCTestCase {
+  func testDisplayNameRefusesPathsAndBidirectionalOverrides() {
+    XCTAssertEqual(ShareHandoffStore.displayName("été.pdf"), "été.pdf")
+    for invalid in [
+      "", "..", "../personal.pdf", "folder\\private", "a\nb.pdf", "safe\u{202e}exe.pdf", "a%2fb",
+    ] {
+      XCTAssertNil(ShareHandoffStore.displayName(invalid))
+    }
+    XCTAssertNil(ShareHandoffStore.displayName(nil))
+  }
+
   func testReviewSkipsDamagedOversizedAndForeignLeavesWithoutClaimingAny() async throws {
     let (base, root, store) = try workspace()
     let source = base.appendingPathComponent("source")

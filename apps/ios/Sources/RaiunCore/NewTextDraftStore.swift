@@ -66,7 +66,7 @@ public final class NewTextDraftStore {
   private static let prefix = "new-text-drafts-"
   private static let maximumHeaderBytes = 24 * 1_024
   static let maximumRecords = 128
-  private let disk: ProtectedTextDraftDisk
+  let disk: ProtectedTextDraftDisk
 
   private struct Header: Codable {
     var version: Int
@@ -156,7 +156,7 @@ public final class NewTextDraftStore {
     let directory = try accountDirectory(account)
     var drafts: [NewTextDraftSummary] = []
     var unreadable = 0
-    for name in try entryNames(in: directory) {
+    for name in try entryNames(in: directory, ignoring: Self.recoveryDirectoryName) {
       guard let id = UUID(uuidString: String(name.dropLast(6))),
         name == leafName(id)
       else {
@@ -215,7 +215,10 @@ public final class NewTextDraftStore {
   ) throws -> SavedNewTextDraft {
     try origin.validate(for: account)
     let directory = try accountDirectory(account)
-    guard try entryNames(in: directory).count < Self.maximumRecords else {
+    guard
+      try entryNames(in: directory, ignoring: Self.recoveryDirectoryName).count
+        < Self.maximumRecords
+    else {
       throw NewTextDraftError.inventoryLimit
     }
     let id = UUID()
@@ -349,7 +352,7 @@ public final class NewTextDraftStore {
     return record
   }
 
-  private func accountDirectory(_ account: CloudAccount) throws -> URL {
+  func accountDirectory(_ account: CloudAccount) throws -> URL {
     let directory = try disk.accountDirectory(account.id, prefix: Self.prefix)
     guard account.server.absoluteString.utf8.count <= 4_096 else {
       throw TextDraftError.invalidScope
@@ -370,7 +373,7 @@ public final class NewTextDraftStore {
     directory.appendingPathComponent(leafName(id), isDirectory: false)
   }
 
-  private func entryNames(in directory: URL) throws -> [String] {
+  func entryNames(in directory: URL, ignoring reserved: String? = nil) throws -> [String] {
     guard try disk.exists(directory, isDirectory: true) else { return [] }
     let descriptor = Darwin.open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
     guard descriptor >= 0 else { throw TextDraftError.localStorage }
@@ -392,7 +395,7 @@ public final class NewTextDraftStore {
           String(validatingCString: $0)
         }
       }
-      if name == "." || name == ".." { continue }
+      if name == "." || name == ".." || (reserved != nil && name == reserved) { continue }
       guard names.count < Self.maximumRecords else { throw NewTextDraftError.inventoryLimit }
       // Count invalid UTF-8 names as unreadable entries.
       names.append(name ?? "")
@@ -444,7 +447,7 @@ public final class NewTextDraftStore {
     return (header, body)
   }
 
-  private func readExactly(_ count: Int, from handle: FileHandle) throws -> Data {
+  func readExactly(_ count: Int, from handle: FileHandle) throws -> Data {
     var result = Data()
     while result.count < count {
       let chunk: Data?

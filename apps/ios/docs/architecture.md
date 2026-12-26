@@ -122,7 +122,7 @@ captures the IDs of finished uploads with a confirmed occupied destination from
 the create-only HEAD check. Confirmation rechecks the active scene, selected
 account, App Lock admission, transfer state and local recovery. One atomic
 write marks the captured conflicts as cancelled before the UI shows the change.
-These records stay in history until **Clear transfers**. The action sends no
+These records stay in history until **Clear finished history**. The action sends no
 requests and leaves files, active transfers and uncertain uploads in place.
 
 Folder backup saves a Files directory grant and settings in the account's
@@ -1048,6 +1048,16 @@ The store writes a versioned header and up to 256 KiB of UTF-8 text in one
 protected file in the existing backup-excluded Library. Inventory reads
 headers and file lengths for up to 128 entries per account. Opening a draft
 also checks its text. The account removal journal clears both types of draft.
+
+Ordinary new-file editors also write recovery checkpoints to a separate
+account directory. The app seals these with AES-GCM using a device-only
+Keychain key accessible while unlocked. Each checkpoint authenticates the
+account, server and checkpoint identity. It includes the origin and, when
+applicable, the saved revision and publication generation. Opening and
+saving recheck the active scene, admission and checkpoint revision. An
+outdated checkpoint can be reopened only as a separate draft. Neither
+recovery nor manual local save starts an upload. App Lock still revokes
+the editor. Pending WebKit input may not have reached the checkpoint.
 
 An OpenCloud note draft uses the same protected directory and account removal
 journal. An unmarked plain-text draft keeps its existing format. Note records have a

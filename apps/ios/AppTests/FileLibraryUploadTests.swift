@@ -79,18 +79,21 @@ private actor SecondScanHeadGate {
 private final class LibraryCredentialGate {
   private(set) var entered = false
   private(set) var cancellationObserved = false
+  private var released = false
   private var continuation: CheckedContinuation<AccessCredential, Never>?
 
   func token() async -> AccessCredential {
     entered = true
     return await withTaskCancellationHandler {
-      await withCheckedContinuation { continuation = $0 }
+      if released { return .bearer("synthetic-token") }
+      return await withCheckedContinuation { continuation = $0 }
     } onCancel: {
       Task { @MainActor in self.cancellationObserved = true }
     }
   }
 
   func release() {
+    released = true
     continuation?.resume(returning: .bearer("synthetic-token"))
     continuation = nil
   }
@@ -213,9 +216,10 @@ final class FileLibraryUploadTests: XCTestCase {
     let interruptedUpload = entry(.interrupted, direction: .upload)
     try JSONEncoder().encode([legacyUpload, interruptedUpload])
       .write(to: root.appendingPathComponent("transfers.json"))
+    let available = Set(["uncertain.txt", "active-during-clear.txt", "later-success.txt"])
     let backend = LibraryUploadBackend(
-      headStatus: { $0.url?.lastPathComponent == "uncertain.txt" ? 404 : 200 },
-      putStatus: { _ in 500 })
+      headStatus: { available.contains($0.url?.lastPathComponent ?? "") ? 404 : 200 },
+      putStatus: { $0.url?.lastPathComponent == "uncertain.txt" ? 500 : 201 })
     let library = makeLibrary(root, backend: backend)
     try library.restore(accounts: [account(), other])
     library.selectAccount(accountID)
@@ -231,6 +235,7 @@ final class FileLibraryUploadTests: XCTestCase {
     let active = try XCTUnwrap(enqueue(library, source: source, name: "active.txt"))
     let activeStatus = { library.transfers.first(where: { $0.id == active })?.status }
     XCTAssertEqual(activeStatus(), .preparing)
+    XCTAssertNil(library.captureHistoryClear(accountID: accountID, admission: admission))
 
     library.cancelUploadConflicts(request)
 
@@ -252,10 +257,40 @@ final class FileLibraryUploadTests: XCTestCase {
       requests.filter { $0.httpMethod == "PUT" }.compactMap { $0.url?.lastPathComponent },
       ["uncertain.txt"])
 
+    let credential = LibraryCredentialGate()
+    defer { credential.release() }
+    let activeDuringClear = try XCTUnwrap(
+      enqueue(
+        library, source: source, name: "active-during-clear.txt",
+        credential: { await credential.token() }))
+    try await waitUntil { credential.entered }
     let clear = try XCTUnwrap(
       library.captureHistoryClear(accountID: accountID, admission: admission))
-    await library.clearHistory(clear) { true }
-    XCTAssertEqual(Set(try readHistory(root).map(\.id)), Set(history.keys).subtracting([conflict]))
+    XCTAssertEqual(clear.count, 1)
+    let laterSuccess = try XCTUnwrap(enqueue(library, source: source, name: "later-success.txt"))
+    await library.waitForAccountTask(laterSuccess)
+
+    var clearFinished = false
+    let clearing = Task {
+      await library.clearHistory(clear) { true }
+      clearFinished = true
+    }
+    defer { clearing.cancel() }
+    try await waitUntil { clearFinished }
+    await clearing.value
+
+    let remaining = Dictionary(
+      uniqueKeysWithValues: try readHistory(root).map { ($0.id, $0.status) })
+    XCTAssertEqual(
+      Set(remaining.keys),
+      Set(history.keys).subtracting([conflict]).union([activeDuringClear, laterSuccess]))
+    XCTAssertEqual(remaining[laterSuccess], .completed)
+    XCTAssertEqual(remaining[activeDuringClear], .preparing)
+    XCTAssertFalse(credential.cancellationObserved)
+    credential.release()
+    await library.waitForAccountTask(activeDuringClear)
+    XCTAssertEqual(
+      try readHistory(root).first(where: { $0.id == activeDuringClear })?.status, .completed)
   }
 
   func testCancelUploadConflictsRequiresCurrentAccountAndAppLockAdmission() async throws {

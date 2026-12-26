@@ -21,6 +21,10 @@ final class NewTextDraftSession {
   let origin: NewTextDraftOrigin
   let kind: NewTextDraftKind
   private let persisted: SavedNewTextDraft?
+  let initialRecovery: NewTextDraftRecovery?
+  fileprivate var recoveryID: UUID
+  fileprivate var checkpoint: NewTextDraftRecovery.Summary?
+  var hasRecoveryCheckpoint: Bool { checkpoint != nil }
   var saved: SavedNewTextDraft? { kind == .openCloudNote ? nil : persisted }
   var savedNote: SavedNewTextDraft? { kind == .openCloudNote ? persisted : nil }
   fileprivate let access: NewTextDraftAccess
@@ -31,7 +35,7 @@ final class NewTextDraftSession {
   fileprivate init(
     access: NewTextDraftAccess, origin: NewTextDraftOrigin,
     destination: OrdinaryFolderDestination? = nil, saved: SavedNewTextDraft? = nil,
-    kind: NewTextDraftKind = .plainText,
+    kind: NewTextDraftKind = .plainText, recovery: NewTextDraftRecovery? = nil,
     requireCopyDestination: (@MainActor @Sendable () throws -> Void)? = nil
   ) {
     self.access = access
@@ -40,6 +44,9 @@ final class NewTextDraftSession {
     self.requireCopyDestination = requireCopyDestination
     self.kind = kind
     persisted = saved
+    initialRecovery = recovery
+    recoveryID = recovery?.summary.id ?? UUID()
+    checkpoint = recovery?.summary
     draftID = saved?.summary.id
   }
 }
@@ -163,6 +170,86 @@ extension AppStore {
     return try library.localTextDraftDisk().list(account: access.cloudAccount)
   }
 
+  func newDraftRecoveries(_ access: NewTextDraftAccess) throws -> NewTextDraftRecoveryInventory {
+    try requireLocalTextDraftAccess(access)
+    return try library.localTextDraftDisk().listRecovery(
+      account: access.cloudAccount, key: NewDraftRecoveryKey.read())
+  }
+
+  func openNewDraftRecovery(
+    _ summary: NewTextDraftRecovery.Summary, access: NewTextDraftAccess, separately: Bool = false
+  ) throws -> NewTextDraftSession {
+    try requireLocalTextDraftAccess(access)
+    guard let key = try NewDraftRecoveryKey.read() else { throw TextDraftError.localStorage }
+    let disk = try library.localTextDraftDisk()
+    let recovery: NewTextDraftRecovery
+    let base: SavedNewTextDraft?
+    if separately {
+      recovery = try disk.recoverSeparately(summary, account: access.cloudAccount, key: key)
+      base = nil
+    } else {
+      (recovery, base) = try disk.openRecovery(summary, account: access.cloudAccount, key: key)
+    }
+    if summary.kind == .openCloudNote { try OCNoteImport.validateBytes(recovery.body) }
+    return NewTextDraftSession(
+      access: access, origin: recovery.summary.origin, saved: base, kind: recovery.summary.kind,
+      recovery: recovery)
+  }
+
+  func checkpointNewDraft(
+    name: String, body: Data, in session: NewTextDraftSession, revision: UUID?
+  ) throws {
+    try Task.checkCancellation()
+    guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
+    if session.kind == .openCloudNote { try OCNoteImport.validateBytes(body) }
+    let account = session.access.cloudAccount
+    let disk = try library.localTextDraftDisk()
+    let base: NewTextDraftSummary?
+    if let id = session.draftID {
+      guard activeDraftUploads[id] == nil,
+        let saved = try disk.load(id, account: account, kind: session.kind),
+        saved.summary.revision == revision
+      else { throw TextDraftError.changed }
+      base = saved.summary
+    } else {
+      guard revision == nil else { throw TextDraftError.changed }
+      base = nil
+    }
+    session.checkpoint = try disk.checkpoint(
+      session.recoveryID, expectedCheckpoint: session.checkpoint?.revision, account: account,
+      origin: session.origin, kind: session.kind, basename: name, body: body, base: base,
+      key: NewDraftRecoveryKey.loadOrCreate())
+  }
+
+  /// A completed manual Save owns a newer revision. An older copy that cannot be
+  /// removed stays visible in Drafts and no longer owns this editor's recovery slot.
+  func finishNewDraftSave(_ session: NewTextDraftSession) throws {
+    do {
+      try removeNewDraftCheckpoint(session)
+    } catch {
+      session.checkpoint = nil
+      session.recoveryID = UUID()
+      throw error
+    }
+  }
+
+  func removeNewDraftCheckpoint(_ session: NewTextDraftSession) throws {
+    guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
+    if let summary = session.checkpoint {
+      try discardNewDraftRecovery(summary, access: session.access)
+      session.checkpoint = nil
+    }
+  }
+
+  func discardNewDraftRecovery(
+    _ summary: NewTextDraftRecovery.Summary, access: NewTextDraftAccess
+  ) throws {
+    try requireLocalTextDraftAccess(access)
+    guard let key = try NewDraftRecoveryKey.read() else { throw TextDraftError.localStorage }
+    try library.localTextDraftDisk().discardRecovery(
+      summary, account: access.cloudAccount, key: key)
+  }
+
   func openLocalTextDraft(
     _ summary: NewTextDraftSummary, access: NewTextDraftAccess
   ) throws -> NewTextDraftSession {
@@ -249,6 +336,14 @@ extension AppStore {
     guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
     let disk = try library.localTextDraftDisk()
     let account = session.access.cloudAccount
+    if let checkpoint = session.checkpoint {
+      // Another window may have saved newer edits without changing the base.
+      // Check both revisions on the main actor before writing either kind of draft.
+      guard let key = try NewDraftRecoveryKey.read() else { throw TextDraftError.localStorage }
+      let (_, base) = try disk.openRecovery(checkpoint, account: account, key: key)
+      guard base?.summary.id == session.draftID, base?.summary.revision == revision
+      else { throw TextDraftError.changed }
+    }
     if let draftID = session.draftID, let revision {
       guard activeDraftUploads[draftID] == nil else { throw TextDraftError.changed }
       return try disk.replace(
