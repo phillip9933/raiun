@@ -216,6 +216,7 @@ final class AppStore: ObservableObject {
       #endif
       onlinePreview.browserContextChanged()
       folderBackupRuns.cancel()
+      invalidateSyncRefresh()
       ordinaryFileDownloads.cancel()
       activeScanBatch?.stop()
       for upload in activeDraftUploads.values { upload.revoke() }

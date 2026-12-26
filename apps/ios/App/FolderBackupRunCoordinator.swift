@@ -74,6 +74,14 @@ final class FolderBackupRunCoordinator: ObservableObject {
     nextAttempt[id] = now.advanced(by: .seconds(900))
   }
 
+  func claimBackgroundSync(_ request: SyncRefresh, now: ContinuousClock.Instant) -> Bool {
+    guard !running, request.due <= now, nextAttempt[request.pairID] == request.due else {
+      return false
+    }
+    deferAutomaticRun(for: request.pairID, now: now)
+    return true
+  }
+
   func automaticResult(for id: UUID, needsReview: Bool, complete: Bool) {
     if needsReview {
       automaticReviewNeeded.insert(id)

@@ -78,9 +78,12 @@ extension AppStore {
   /// A cold launch or enabled App Lock never grants access to the sources.
   func runScheduledBackgroundBackupCheck() async {
     let foregroundSession = backupCheckSchedule.takeBackgroundSession()
-    guard let context = searchContext(), let foregroundSession,
-      backgroundBackupSession(context) == foregroundSession,
-      BackupCheckBackgroundRuntime.isBackgroundAndProtected,
+    guard let foregroundSession, BackupCheckBackgroundRuntime.isBackgroundAndProtected,
+      let selected = selectedAccount
+    else { return }
+    // Listing can delay source work without retiring the existing sign-in.
+    let context = AccountSearchContext(account: selected, generation: contextGeneration)
+    guard backgroundBackupSession(context) == foregroundSession,
       let account = try? folderBackupsAccount(context),
       let permission = try? appLock.captureAdmission(),
       let disk = try? FolderBackupProfileStore(library: FileLibraryDisk.root())
@@ -98,20 +101,17 @@ extension AppStore {
       let next = backupCheckSchedule.next(saved.schedule)
     else { return }
 
-    if !folderBackupRuns.running,
+    guard !loading, !folderBackupRuns.running,
       let source = sources.first(where: { $0.0 == next.saved.consentID })?.1,
       backupCheckSchedule.claim(next)
-    {
-      let admitted = await runScheduledBackup(
-        source, due: next.saved, account: account, context: context, disk: disk,
-        expiresIn: .seconds(25), current: current)
-      if !admitted { return }
+    else {
+      if current() { backupCheckSchedule.rearmBackground(foregroundSession, saved: saved.schedule) }
+      return
     }
-    if current(), let remaining = try? disk.read(for: account) {
-      let eligible = backupCheckSchedule.next(remaining.schedule)
-      backupCheckSchedule.configureBackground(
-        foregroundSession, due: eligible?.rearmedBackgroundDate())
-    }
+    await runScheduledBackup(
+      source, due: next.saved, account: account, context: context, disk: disk,
+      expiresIn: .seconds(25), backgroundSession: foregroundSession,
+      current: { current() && !self.loading })
   }
 
   private func backgroundBackupSession(_ context: AccountSearchContext)
@@ -121,37 +121,37 @@ extension AppStore {
       appLock.confirmedSettings?.enabled == false,
       !appLock.settingsChangeInProgress
     else { return nil }
-    return .init(accountGeneration: context.generation, appLockEpoch: appLock.presentationIdentity)
+    return .init(
+      accountGeneration: context.generation, appLockEpoch: appLock.presentationIdentity,
+      scheduleRevision: backupCheckScheduleRevision)
   }
 
+  @discardableResult
   private func runScheduledBackup(
     _ source: ScheduledBackupSource, due: BackupScheduleDeadline, account: CloudAccount,
     context: AccountSearchContext, disk: FolderBackupProfileStore, expiresIn: Duration,
+    backgroundSession: BackupCheckSchedule.BackgroundSession? = nil,
     current: @escaping @MainActor @Sendable () -> Bool
   ) async -> Bool {
-    let id = due.consentID
-    var status: BackupCheckSchedule.Status?
-    defer { backupCheckSchedule.finish(id, status: status) }
-    guard current() else { return false }
-    do {
-      // Persist a short interruption delay before reading any source or starting an upload.
-      // Per-file receipts independently prevent replay of already submitted uploads.
-      let claim = try disk.moveBackupDeadline(
-        due, to: Date.now.addingTimeInterval(BackupScheduleDeadline.interruptionDelay), for: account
-      )
-      status = await checkScheduledBackup(
-        source, id: id, account: account, context: context, disk: disk,
-        expiresIn: expiresIn, current: current)
-      if current(), status != nil {
-        _ = try disk.moveBackupDeadline(
-          claim, to: Date.now.addingTimeInterval(BackupScheduleDeadline.interval), for: account)
+    let rearm: (() throws -> Void)? = backgroundSession.map { session in
+      {
+        let saved = try disk.read(for: account).schedule
+        self.backupCheckSchedule.rearmBackground(session, saved: saved)
       }
-      return true
-    } catch {
-      if current() { status = .checkFailed }
-      backupCheckSchedule.configureBackground(nil, due: nil)
-      return false
     }
+    let admitted = await backupCheckSchedule.runClaimed(
+      due, current: current,
+      moveDeadline: { try disk.moveBackupDeadline($0, to: $1, for: account) },
+      rearmBackground: rearm,
+      check: {
+        await checkScheduledBackup(
+          source, id: due.consentID, account: account, context: context, disk: disk,
+          expiresIn: expiresIn, current: current)
+      })
+    if !admitted, backgroundSession == nil, current() {
+      backupCheckSchedule.configureBackground(nil, due: nil)
+    }
+    return admitted
   }
 
   private func checkScheduledBackup(

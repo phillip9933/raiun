@@ -8,6 +8,18 @@ struct AutomaticBackupNeedsReview: Error {
   init(_ reason: BackupCheckSchedule.Status = .review) { self.reason = reason }
 }
 
+enum AutomaticBackupLimits {
+  static let maximumFileBytes: Int64 = 8 * 1_024 * 1_024 * 1_024
+
+  static func folderCandidates(_ candidates: [FolderBackupPreparation.Candidate]) -> (
+    eligible: [FolderBackupPreparation.Candidate], needsReview: Bool
+  ) {
+    // A known oversized source must not consume a destination or stop the pass.
+    let eligible = candidates.filter { $0.source.size <= maximumFileBytes }
+    return (eligible, eligible.count != candidates.count)
+  }
+}
+
 private struct AutomaticBackupItem: Sendable {
   let source: UniqueBackupUpload.Source
   let original: URL
@@ -27,6 +39,7 @@ private struct AutomaticBackupPlan: Sendable {
   let unmetered: Bool
   let mode: InitialBackup
   let items: [AutomaticBackupItem]
+  let needsReview: Bool
 }
 
 extension AppStore {
@@ -39,7 +52,8 @@ extension AppStore {
     else { throw FolderBackupProfileError.changed }
     let account = try folderBackupsAccount(context)
     try await checkBackupAgainstSync(profile, account: account)
-    let items = preparation.candidates.map {
+    let candidates = AutomaticBackupLimits.folderCandidates(preparation.candidates)
+    let items = candidates.eligible.map {
       AutomaticBackupItem(
         source: .file($0.source, grant: profile.source), original: $0.destination,
         identity: ["folder", profile.id.uuidString] + $0.source.relativePath,
@@ -48,7 +62,8 @@ extension AppStore {
     let plan = AutomaticBackupPlan(
       space: profile.space, base: profile.destination, baseID: baseID,
       allowFolderCreation: profile.allowsAutomaticFolderCreation,
-      unmetered: profile.unmeteredOnly, mode: profile.initialBackup, items: items)
+      unmetered: profile.unmeteredOnly, mode: profile.initialBackup, items: items,
+      needsReview: candidates.needsReview)
     return try await runAutomaticBackup(plan, context: context, current: current) {
       let saved = try self.folderBackupProfiles(session: context)
       guard saved.revision == revision,
@@ -80,7 +95,7 @@ extension AppStore {
     let plan = AutomaticBackupPlan(
       space: target.space, base: target.folder, baseID: target.itemID,
       allowFolderCreation: target.allowsAutomaticFolderCreation,
-      unmetered: setup.unmeteredOnly, mode: setup.initialBackup, items: items)
+      unmetered: setup.unmeteredOnly, mode: setup.initialBackup, items: items, needsReview: false)
     return try await runAutomaticBackup(plan, context: context, current: current) {
       let disk = try self.syncDisk()
       guard try disk.read(for: account).scheduledPhotoBackup == target,
@@ -115,7 +130,7 @@ extension AppStore {
       account: account, networkPolicy: plan.unmetered ? .unmeteredOnly : .standard)
     let work = try folderBackupRuns.start {
       var result = FolderBackupSummary()
-      var review: AutomaticBackupNeedsReview?
+      var review = plan.needsReview ? AutomaticBackupNeedsReview() : nil
       var remainingFolders = plan.allowFolderCreation ? 8 : 0
       for (index, item) in plan.items.enumerated() {
         if result.uploaded >= 8 { break }
@@ -183,7 +198,7 @@ extension AppStore {
             return try await withTaskCancellationHandler {
               let prepared = try await UniqueBackupUpload.prepare(
                 item.source, account: account, staging: staging,
-                maximumBytes: 8 * 1_024 * 1_024 * 1_024,
+                maximumBytes: AutomaticBackupLimits.maximumFileBytes,
                 current: { lease.withLock { $0 } })
               do {
                 try authorize()
@@ -326,7 +341,8 @@ extension AppStore {
             case .photo(let candidate, let access):
               return try await PhotoBackupOriginalReader().stage(
                 candidate, expectedAccess: access, accountID: account.id, in: staging,
-                maximumBytes: 8 * 1_024 * 1_024 * 1_024, current: { lease.withLock { $0 } })
+                maximumBytes: AutomaticBackupLimits.maximumFileBytes,
+                current: { lease.withLock { $0 } })
             }
           }, expectedLength: length, requireCurrent: { try await usable() })
       }

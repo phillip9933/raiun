@@ -52,6 +52,82 @@ final class BackupCheckScheduleTests: XCTestCase {
     XCTAssertEqual(later.deadline, start + .seconds(1_020))
   }
 
+  func testBackgroundRearmsFromThePersistedScheduleBeforeAnExpiredCheck() async throws {
+    let schedule = BackupCheckSchedule()
+    let first = BackupScheduleDeadline(consentID: UUID(), due: .distantPast)
+    let second = BackupScheduleDeadline(consentID: UUID(), due: .distantPast)
+    let due = try XCTUnwrap(schedule.next([first, second]))
+    XCTAssertTrue(schedule.claim(due))
+    var saved = [first, second]
+    var requested: [UUID] = []
+    let task = Task {
+      await schedule.runClaimed(
+        due.saved, current: { !Task.isCancelled },
+        moveDeadline: { expected, deadline in
+          XCTAssertEqual(expected, first)
+          let moved = BackupScheduleDeadline(consentID: expected.consentID, due: deadline)
+          saved[0] = moved
+          return moved
+        },
+        rearmBackground: {
+          XCTAssertGreaterThan(saved[0].due, Date.now)
+          let next = try XCTUnwrap(schedule.next(saved))
+          requested.append(next.saved.consentID)
+        },
+        check: {
+          XCTAssertEqual(requested, [second.consentID])
+          withUnsafeCurrentTask { $0?.cancel() }
+          return .review
+        })
+    }
+    let ran = await task.value
+    XCTAssertTrue(ran)
+    XCTAssertEqual(requested, [second.consentID])
+    XCTAssertTrue(schedule.statuses.isEmpty)
+    XCTAssertTrue(schedule.claim(try XCTUnwrap(schedule.next(saved))))
+  }
+
+  func testBackgroundDoesNotRearmOrReadTheSourceAfterConsentChanges() async throws {
+    let schedule = BackupCheckSchedule()
+    let due = try XCTUnwrap(
+      schedule.next([BackupScheduleDeadline(consentID: UUID(), due: .distantPast)]))
+    XCTAssertTrue(schedule.claim(due))
+    var current = true
+    let ran = await schedule.runClaimed(
+      due.saved, current: { current },
+      moveDeadline: { expected, deadline in
+        current = false
+        return BackupScheduleDeadline(consentID: expected.consentID, due: deadline)
+      },
+      rearmBackground: { XCTFail("Consent changed before the refresh was armed") },
+      check: {
+        XCTFail("Consent changed before the source check")
+        return .review
+      })
+    XCTAssertFalse(ran)
+    XCTAssertTrue(schedule.statuses.isEmpty)
+  }
+
+  func testFailedCompletionKeepsTheAlreadyArmedInterruptionDeadline() async throws {
+    let schedule = BackupCheckSchedule()
+    let due = try XCTUnwrap(
+      schedule.next([BackupScheduleDeadline(consentID: UUID(), due: .distantPast)]))
+    XCTAssertTrue(schedule.claim(due))
+    var saved = due.saved
+    var requested: [BackupScheduleDeadline] = []
+    let ran = await schedule.runClaimed(
+      due.saved, current: { true },
+      moveDeadline: { expected, deadline in
+        XCTAssertEqual(expected, saved)
+        guard saved == due.saved else { throw CocoaError(.fileWriteNoPermission) }
+        saved = BackupScheduleDeadline(consentID: expected.consentID, due: deadline)
+        return saved
+      }, rearmBackground: { requested.append(saved) }, check: { .review })
+    XCTAssertFalse(ran)
+    XCTAssertEqual(requested, [saved])
+    XCTAssertEqual(schedule.statuses[due.saved.consentID], .checkFailed)
+  }
+
   func testRetiredConsentDoesNotPublishLateStatusAndClockRollbackIsBounded() async throws {
     let schedule = BackupCheckSchedule()
     let retired = UUID()

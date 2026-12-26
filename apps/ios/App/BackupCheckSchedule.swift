@@ -15,6 +15,7 @@ final class BackupCheckSchedule: ObservableObject {
   struct BackgroundSession: Equatable {
     let accountGeneration: UUID
     let appLockEpoch: UUID
+    let scheduleRevision: UUID
   }
 
   struct Due {
@@ -66,12 +67,19 @@ final class BackupCheckSchedule: ObservableObject {
       retrySubmissionAt = nil
       backgroundUnavailable = false
     } catch {
-      BackupCheckBackgroundRuntime.cancel()
-      currentRequest = nil
-      requestedDue = nil
+      // A refresh already queued for this session is still a valid fallback.
+      if currentRequest != session {
+        BackupCheckBackgroundRuntime.cancel()
+        currentRequest = nil
+        requestedDue = nil
+      }
       retrySubmissionAt = ContinuousClock.now.advanced(by: .seconds(60))
       backgroundUnavailable = true
     }
+  }
+
+  func rearmBackground(_ session: BackgroundSession, saved: [BackupScheduleDeadline]) {
+    configureBackground(session, due: next(saved)?.rearmedBackgroundDate())
   }
 
   func foregroundWake(before due: ContinuousClock.Instant) -> ContinuousClock.Instant {
@@ -126,6 +134,38 @@ final class BackupCheckSchedule: ObservableObject {
     }
     running = id
     return true
+  }
+
+  func runClaimed(
+    _ due: BackupScheduleDeadline, current: () -> Bool,
+    moveDeadline: (BackupScheduleDeadline, Date) throws -> BackupScheduleDeadline,
+    rearmBackground: (() throws -> Void)?, check: @MainActor () async -> Status?
+  ) async -> Bool {
+    let id = due.consentID
+    guard running == id else { return false }
+    var status: Status?
+    defer { finish(id, status: status) }
+    guard current() else { return false }
+    do {
+      // Leave a durable delay and an OS wake before the source check can expire.
+      // Per-file receipts independently prevent replay of an admitted write.
+      let claim = try moveDeadline(
+        due, Date.now.addingTimeInterval(BackupScheduleDeadline.interruptionDelay))
+      guard current() else { return false }
+      try rearmBackground?()
+      guard current() else { return false }
+      let checked = await check()
+      guard current() else { return true }
+      status = checked
+      if status != nil {
+        _ = try moveDeadline(claim, Date.now.addingTimeInterval(BackupScheduleDeadline.interval))
+        if current() { try rearmBackground?() }
+      }
+      return true
+    } catch {
+      if current() { status = .checkFailed }
+      return false
+    }
   }
 
   @Published private(set) var runningUpload: UUID?
