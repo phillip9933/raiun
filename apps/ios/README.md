@@ -1,8 +1,10 @@
 # Raiun for iOS
 
-Raiun for iOS is an independent native OpenCloud client in early development. It is not an official OpenCloud product. There is no public iOS release or TestFlight route yet.
+Raiun for iOS is an independent native OpenCloud client in early development. It is not an official OpenCloud product. An internal TestFlight build exists. There is no public iOS release yet.
 
 The current source has native browser/app-password sign-in, saved accounts, Space discovery, WebDAV browsing, account search, Favorites, Recents, rename, copy/move, foreground uploads/downloads, an Offline catalog with QuickLook, transfer history/cancellation and journaled account removal. GitHub runs native compilation, protocol and app tests, accessibility audits, and unsigned Simulator/device bundle checks. Validation is incomplete; see [feature parity](docs/PARITY.md) for exact tested revisions and failures. No live-server or physical-device acceptance is claimed. Background transfers, encrypted vaults, sharing, backup and Files integration remain incomplete. See [architecture](docs/architecture.md), [authentication](docs/AUTHENTICATION.md) and [design](docs/design.md) for the implementation boundaries. The [phone-test checklist](docs/PHONE-TESTING.md) covers a later signed candidate.
+
+The local 2.0 work adds selection-based file actions, reviewed version restore, bulk export to Files and encrypted folder and Space creation. You can move items to a recoverable folder inside their vault. Offline editing and larger online edits have different limits. Background sync, camera backup on vault unlock and selected Wi-Fi routing are optional. See [the current scope](docs/PARITY.md#local-mobile-20-additions) before testing. Chosen-network routing requires the Wi-Fi Information capability in the app’s signing profile.
 
 ## Requirements
 

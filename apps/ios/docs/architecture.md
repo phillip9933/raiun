@@ -34,13 +34,13 @@ UI matrix and four incomplete SE journeys.
 - Metadata and credential storage stay separate. Account metadata and local indexes use atomic, complete-file-protected Application Support writes; the app data root is excluded from device backup. App passwords and OAuth archives use non-synchronizing, `WhenUnlockedThisDeviceOnly` Keychain entries. Do not log tokens, passwords or response bodies.
 - Account colors use separate protected preference files in the app data root. A color change leaves the account ID and connection data intact. Account removal deletes the color preference with the other local account data.
 - `URLSessionTransport` uses ephemeral sessions without cookies, credential storage, disk cache or redirects. `EndpointPolicy` binds Graph and DAV requests to the account server and expected API and Space paths. OIDC issuer discovery may identify a different HTTPS origin, but the issuer is checked and kept distinct from the OpenCloud resource server.
-- The optional client certificate test imports one selected PKCS#12 identity into memory and sends one HEAD to the exact account server over the system-trusted direct route. It rejects redirects and uses a separate ephemeral session. Graph, DAV, transfers and OAuth still use their ordinary transports. [Apple memory-only import](https://developer.apple.com/documentation/security/ksecimporttomemoryonly)
+- The optional client certificate test imports one selected PKCS#12 identity into memory and sends one HEAD to the exact account server over the system-trusted direct route. It rejects redirects and uses a separate ephemeral session. A separate choice enables the identity for canonical Graph Space and ordinary folder listings, single-file previews and downloads from Files. These requests reject redirects and verify the expected origin. Locking or changing accounts revokes the in-memory identity. Cellular access for these reads is a persistent preference across accounts. Other transfers, OAuth and sign-in use their ordinary transports. By default iOS uses system DNS. For the current sign-in a user can test a private IPv4 address on one selected Wi-Fi network. This requires precise location authorization to read the network name. Supported reads use a loopback HTTPS tunnel to that address while preserving the public hostname, TLS trust, port and path. A mismatch or unavailable Wi-Fi name before dispatch uses the ordinary server address. A separate route-bound opt-in covers ordinary Files picker uploads, folder creation, rename, move, copy and single-file deletion. Preflight and write use the same route. A failed routed request is never replayed via the public route. Unconfirmed writes require a refresh. Folder deletion, sign-in, vault, backup, sync, scanner, inbox and draft publication keep their existing routes. This mode and the read-scoped client certificate are mutually exclusive. [Apple memory-only import](https://developer.apple.com/documentation/security/ksecimporttomemoryonly)
 - Actions recheck account, item and navigation context around asynchronous work. Destructive and sharing actions use fresh resource identity and strong ETags where supported. After-send cancellation may leave server state changed; uncertain mutations are not automatically retried.
 - Ordinary grant edits submit only a permission mask for a proved direct user
   or group on the selected item. The app checks admission from the scene that
   opened the edit. The response and a refreshed share list must confirm the
   account, grant and exact mask. Guest permissions use a separate flow.
-- Current ordinary-file transfer, preview and mutation paths refuse vault boundaries. Vault unlock and encrypted offline access remain pending.
+- Ordinary-file transfer, preview and mutation paths refuse vault boundaries. The separately linked vault browser admits encrypted access under its own lifecycle.
 
 ## App Lock integration candidate
 
@@ -109,7 +109,10 @@ protected data, account and destination on the main actor before it submits the
 PUT. When App Lock is off, submitted picker uploads share one UIKit assertion.
 iOS can grant a short period to finish the active request. Expiration cancels
 the associated transfers and ends the assertion synchronously. App Lock sealing
-and protected-data loss still revoke admission and cancel transfers. If the
+and protected-data loss still revoke admission and cancel transfers.
+Account removal and account-list refresh revoke each affected task’s share
+of background time and progress before history removal or asynchronous
+cleanup. Other accounts keep their active transfers. If the
 server result is uncertain, Transfers retains the existing instruction to check
 the destination. The assertion adds no storage or credential access. New work,
 automatic restart and separate background sessions are outside this path.
@@ -134,7 +137,61 @@ create-only upload and Transfers state. Existing destinations are reported
 separately. Closing the screen or leaving the active scene requests cancellation
 and the app retains ownership until the actual work settles. A stopped run can
 leave earlier files or folders on the server. This source requires Swift,
-provider, live-server and device validation. Scheduled execution remains pending.
+provider, live-server and device validation.
+
+#### Scheduled one-way backups
+
+A saved check-only preference grants no upload permission. An independent opt-in
+allows up to eight uploads in a pass. A launch with an active owner scene can
+check every 15 minutes. iOS may offer a background refresh to a previously
+admitted session with App Lock off and protected data available. Cold launches,
+locked devices and expired tasks cannot start new work. iOS decides delivery.
+Full Photos access is required for automatic camera checks. The foreground and
+background budgets are 120 and 25 seconds. These limits do not promise that a
+large transfer can finish within a pass.
+
+A protected deadline belongs to the exact account and backup consent. A
+claim reserves a two-minute interruption delay. A background run requests
+the earliest eligible wake across saved sources before it starts provider
+or network work. Completion stores the next 15-minute deadline and updates
+that request. If a replacement fails, a previously accepted wake for this
+session stays eligible. A cold wake grants no access. An admitted foreground
+can catch up. The scheduled Photos index includes at most 20,000 local
+identifiers in the saved scope. A digest cursor advances across up to eight
+assets and eight original resources per pass, keeping the resources of a
+Live Photo together in the plan. A completed page wraps at the end. Revoked
+access or an expired task leaves the cursor alone. Per-resource receipts
+still govern replay after a restart, library change or cursor wrap.
+
+The scheduler checks the saved source and destination, sync overlap, active
+account, admission, network policy and existing directory chain. Only the
+separate **Create missing backup folders** switch permits creating an ordinary
+directory below the selected destination. It defaults to off for both new and
+existing backups. Changing it retires the old upload approval. A pass may create
+up to eight directories, one level at a time.
+
+Before a conditional MKCOL, Raiun reserves the path in a protected account
+journal independent of the schedule. The server cannot guarantee that the
+parent stays the same during creation. Raiun checks the parent chain, requires
+a new empty ordinary child, then records the verified parent and child IDs as
+a digest. It walks the path again before continuing and checks the chain again
+after staging the file. An uncertain creation, missing verified path or changed
+identity blocks that branch for review, even after the switch is turned off
+and on. This permission never applies to a missing destination root, encrypted
+backup or two-way sync.
+
+The random UUID suffix goes before the extension.
+The original filename remains visible in Transfers. The client checks a complete
+parent listing without disclosing the proposed name, stages and rereads the
+source, and requires a conditional PUT, HTTP 201, strong ETag and a matching
+conditional download digest. Random names reduce accidental collisions. They
+cannot force atomic overwrite protection on the server.
+
+Before sending the body Raiun creates and flushes an exclusive reservation in
+private protected storage. Disabling and re-enabling the schedule does not
+clear it. Changed or unconfirmed sources need review. A later pass can continue
+with other files. Account removal clears the receipts. This does not alter
+two-way sync or authorize new automatic cloud names there.
 
 An incoming Share handoff holds one ordinary file in an opaque, protected
 envelope under a dedicated App Group directory. A provider name without a dot
@@ -226,7 +283,15 @@ The current source adds the Version history sheet to item actions and Deleted
 files to the selected Space's View and history menu. The historical content
 client can prepare a conditional read for a selected revision. It requires a
 fresh matching record and a HEAD response with the exact version and length.
-Version history now offers Preview only for a captured unique revision with a
+**Restore version** can submit verified nonempty historical contents as a
+new current file revision. A fresh conditional read of the selected history
+entry supplies the exact staged bytes. The app rechecks current content,
+uses a single conditional resource-ID PUT and checks the current path, ID,
+version and readback digest. A lost response leaves the outcome uncertain.
+Local drafts and offline records stay independent. An intervening move
+of the same resource can still race the final check.
+
+Preview requires a captured unique revision with a
 strong ETag and known length within the existing 100 MiB temporary-preview cap.
 The captured listing, account/Space/root/item/folder and browser generation must
 remain current. A one-shot Browser handoff starts only from the history sheet's
@@ -236,6 +301,11 @@ GET; the existing downloader independently validates response ETag, identity
 encoding, range and exact body length. Unsupported/mismatched HEAD metadata stays
 fail-closed; server condition forwarding and historical content availability
 remain live compatibility limits.
+
+A separate **Save as local draft** action accepts ordinary text and Markdown
+revisions up to 256 KiB. It checks the current folder, item, historical
+URL, strong ETag and byte count. The local draft preserves UTF-8 byte order
+marks and line endings. It has no permission to overwrite the live file.
 
 The existing OnlinePreviewModel, account-task registry, PreviewFiles and native
 presenter retain protected temporary bytes until actual Quick Look dismissal.
@@ -251,8 +321,25 @@ The reviewed OpenCloud 9 version COPY handler supplies neither an expected
 live ETag nor a conditional promotion operation. The trash MOVE handler's
 `Overwrite: F` check happens before the storage move. The POSIX backend can
 replace a late destination, and the decomposed backend does not offer a public
-commit-time source/destination identity contract. Both restores remain disabled
-pending server-enforced conditions.
+commit-time source/destination identity contract. Version promotion and
+restoration under the original filename therefore remain disabled.
+
+For a single eligible trash file the app offers a random suffix in its
+existing original folder. A complete inventory and current ordinary Space
+and ancestor checks must agree before review and before one conditional MOVE.
+The original leaf must stay absent or retain the same identity and version.
+Missing vault markers leave encryption status unknown. The restore path
+never downloads or opens the file. It refuses known vault paths, folders,
+unclear names and incomplete metadata. The filename and residual concurrent
+writer risk are shown before confirmation. Success requires the new identity,
+strong ETag, exact destination and size, and removal from a fresh bin listing.
+Restore and permanent deletion share an account and Space refresh barrier.
+
+Reva can return an empty 404 property named `ocrclone:integrity-id` with no
+namespace declaration. For that exact trash response header the client
+supplies the missing prefix binding and requires this property to remain
+empty and unsupported. Parser errors, including trailing documents, reject
+the inventory.
 
 Item Activity uses the captured browser target to check account and item
 admission. It refreshes the ordinary Space, ancestor and item identity before
@@ -342,6 +429,28 @@ permissions again before sending a create-only request. It always keeps the
 copy draft. An uncertain send uses the same destination check as other saved
 drafts. Other folders and encrypted notes remain outside this action.
 
+### Send draft
+
+The ordinary editor seals the current UTF-8 text or validated note snapshot
+in the Android v1 envelope. It binds the code to the account’s server and
+Personal drive. The review carries a single-use reservation. It checks the
+source folder, scene, account and any saved draft revision before sending.
+The sender confirms separately before a create-only upload to a random
+filename in Personal. The code is separate from the upload. Acknowledgement
+triggers a fresh Personal check and an exact metadata read. Require a strong
+ETag and a bounded conditional GET with matching bytes before showing the
+code. Failed verification cannot repeat the write. A remote copy can remain
+without a usable code. Import creates a new unpublished ordinary draft.
+Vault content stays outside this path.
+
+A saved package retains the Personal root that was current at download.
+Offline import requires a live scene and account admission, an exact record
+before and after a bounded local read and a matching Personal root. The app
+rechecks the origin after the read. When discovery has no result yet, the
+captured origin can supply the root. A completed listing without a unique
+Personal root or a sign-in requirement blocks this fallback. A legacy record
+requires current discovery. A stored origin grants no permission to upload.
+
 ### Ordinary media thumbnails
 
 The preview client uses the same DAV preview query as Android and limits the
@@ -370,6 +479,56 @@ each, bounded to 2 MiB in total. A small clip may fit entirely in those reads.
 The ten-second timeout starts after credentials are available. Source bytes
 stay in memory. Cancellation, a changed scene, unsupported response or budget
 exhaustion leaves the glyph. Offline records and transfers stay unchanged.
+
+### Account photo gallery
+
+The drawer and sidebar show one sign-in’s browsed ordinary folders. The
+in-memory index keeps at most 64 listings and 4,096 rows, including the
+ancestor listings that establish each path. Replacing a directory invalidates
+its descendants. A deep link cannot add an unproved branch. Switching
+accounts retires the in-memory catalog and cancels any pending save.
+
+The app keeps a protected, backup-excluded listing cache per sign-in under
+Application Support. It stores ordinary media names, paths, IDs, media types,
+modification dates, sizes and ETags plus the folder chain needed to check
+each path. Hidden files and videos still follow the display switches when
+browsing. The cache excludes vaults, permissions, unrelated files, media
+content, camera dates and authorization decisions. It is limited to 4 MiB.
+After live Space discovery, restore only entries with the same account,
+server, Space root, ID and role. Rebuild the tree through the same ancestry
+and alias checks as a fresh listing. A missing or unreadable file starts
+an empty catalog. Source, selected Space IDs and the video switch live in a
+separate protected preferences file. The account-removal journal removes
+both files. An unreadable preference file leaves the source empty.
+
+Showing a page requires fresh access to its folders. On refresh, check the
+last visible parents before scanning local capture dates. Fetch each distinct
+parent once and replace its catalog rows. If a change brings other parents
+into view, allow one more round. A 403, 404 or 410 hides the affected
+subtree for that browsing session and frees its slots for other verified
+photos. Refresh retries the original catalog. Transient failures and
+cancellation preserve the listings. Keep unverified items hidden. Recheck Space,
+ordinary ancestry, parent ID, item ID, strong ETag and size before opening
+Files. Settings, deactivation, account change and scene revocation retire
+the previous page. No photo-library permission is needed.
+
+Group the eligible catalog by camera day before selecting a 12-item window.
+Use the local modification day when a date is unavailable, with undated
+items last. Within each day sort by descending modification time, then
+ascending Space and file IDs. Only an exact, current private download can
+supply a camera day. The listing supplies the media type because saved
+records omit MIME hints. JPEGs require the expected signature and size
+and are limited to 32 MiB. Saved MP4 and MOV metadata uses the same
+descriptor and byte limits as the poster, with a one-second timeout and
+no frame generation. There is no cloud request for a capture date.
+
+Keep sort dates and misses in memory across page turns. Invalidate them
+on a change of source, account, catalog, offline inventory, calendar, time
+zone or scene, or an explicit refresh. Parent refreshes can introduce new
+versions, so sort again before authorizing any newly visible parents. Keep
+unverified rows hidden when the bounded authorization rounds end.
+The cloud video fallback uses the same network, byte-range and time limits
+as Files.
 
 ### Guest invitation inventory
 
@@ -517,6 +676,38 @@ that a file and folder never share a planned path. The foreground run
 rechecks the ordinary Space and folder scope before submitting each file.
 Provider revocation and system scheduling remain pending.
 
+One-way folder and camera backup share four initial policies. Saving never
+starts a transfer. Each run requires a fresh review and confirmation.
+
+- **All files** is the default for new and existing profiles. Eligible
+  candidates go through the normal create-only upload checks.
+- **New files only** records the current local inventory during setup.
+  Folder profiles store SHA-256 digests of length-prefixed relative paths,
+  including regular files outside the current filters. Edits and replacements
+  at the same path stay excluded. A renamed path counts as new. A paused
+  profile takes its snapshot at setup, even if first run much later.
+- **Only upload missing files** checks the selected Space and folder and
+  walks complete ordinary DAV listings down the actual planned path, including
+  date folders. Any occupied final name is skipped regardless of content.
+  Missing ancestors need proof of absence from a complete parent. Ambiguous
+  aliases, denied or partial responses, changed IDs and vaults stop the check.
+- **Skip identical files** uses that same path check. For matching lengths
+  the client hashes a private local copy, streams a conditional server copy
+  bound to the strong ETag, and reopens and hashes the original again before
+  accepting a match. It checks the parent chain, resource ID and version again.
+  Temporary copies are discarded between reads. Different contents or missing
+  version metadata require a decision. An unverifiable read stops the run.
+
+Checks happen after confirmation and before each upload is queued. Uploads
+retain their independent create-only checks. The conflict prompt belongs to
+the active review. **Skip this file** continues and **Cancel all conflicts**
+stops all remaining work in this run. Earlier successes, manual transfers,
+other profiles and cloud files are left alone. The backup record uses version
+3 when a restricted policy is saved so older readers cannot silently expand
+its scope. Versions 1 and 2 retain their historical defaults. The 2 MiB
+atomic record limit applies across the account. Oversized settings fail
+without replacing the last saved record.
+
 New folder backup profiles default to **Unmetered network only**. Older
 profiles keep their original connection behavior and can opt in. Editing
 this setting invalidates any existing review. During a restricted run,
@@ -542,7 +733,7 @@ clears the flag. The file list stays in memory.
 
 [Apple's folder picker](https://developer.apple.com/documentation/uikit/providing-access-to-directories)
 
-### Manual two-way sync
+### Two-way sync
 
 Each account can save 16 pairs in a separate protected, backup-excluded
 record. Save checks the Files grant and the ordinary Personal or project
@@ -558,24 +749,175 @@ the descriptor it uses. A replacement directory at the same path requires
 a new pairing. Old development pairs with only path hashes cannot transfer.
 An evicted iCloud placeholder reserves its visible filename.
 
-Only direct children are eligible. A complete comparison requires at most
-10,000 distinct names. Each file is limited to 16 MiB and local fingerprinting
-to 256 MiB per scan. Deferred, hidden, encrypted and ambiguous entries cannot
+A comparison covers one directory at a time. Selecting a matching subfolder
+compares the exact same relative path under both grants. It creates no folders.
+The path binds up to 64 individual names and 4,096 UTF-8 bytes to device
+directory identities and cloud resource IDs. Each access walks from the
+original grant, checks spelling and aliases, and refuses hidden, encrypted,
+unavailable and replaced folders. DAV traversal requires complete parent
+listings. Local traversal uses directory descriptors without following links.
+Exclusive publication checks the chain again before and after rename.
+
+An explicit read-only scan can summarize matching subfolders beneath the
+reviewed folder. Each step uses the same ordinary child comparison, checks
+the original account, scene and pair revision and observes the original
+three-minute deadline. Repeated local or remote folder identities, a
+changed path, an incomplete listing or a limit breach abort the summary.
+The scan covers up to 256 descendants and 10,000 comparison rows including
+the starting folder. A summary carries counts and the bound path. Opening
+one requests a fresh comparison before any action can be reviewed.
+
+A direct comparison or the read-only subfolder overview can offer a selection
+of changes. The picker starts empty. It binds each choice to its exact
+comparison, relative path, direction and observed versions. Up to eight
+changes can total 128 MiB. A replacement counts the larger of the old and new
+sizes. The review identifies cloud replacements and separate device copies.
+The user selects **Review**, then **Apply changes**.
+
+Before the first transfer, check all selected parents and their remaining
+choices. Recheck each action again before transfer. The original deadline
+applies through upload submission and exclusive device rename. Record only
+verified results. Keep pending markers and completed receipts after an
+interruption. Compare again before another action. Restores, unresolved
+conflicts and uncertain copies need separate review.
+
+**Review missing folders** offers up to eight folders under the same parent.
+Check all source names and IDs before the first creation. Recheck each
+proposal and the destination before creating an empty folder. Verify the
+exact name, identity and emptiness after creation. Compare again before
+reviewing any contents. An uncertain response leaves the folder in place
+for inspection. A server-side parent replacement during MKCOL cannot be
+prevented atomically by this client.
+
+The protected sync record uses version 1 for basic root-only pairs, version 2
+for nested history, version 3 for charging restrictions, and version 4 for
+edit consent or an uncertain root edit. Version 5 covers subfolder consent
+or an uncertain nested edit. The highest applicable version takes priority.
+Up to 256 nested paths per pair can hold independent receipts, including pending downloads and sibling copies, within
+the existing 4 MiB account limit. At the branch limit, additional paths
+remain browsable but cannot offer transfers or new history. Existing paths
+and the root remain usable. Reservations include known nested directory
+identities across accounts, even when the visible provider paths differ.
+An older app that understands version 1 alone cannot open version 2.
+
+A complete comparison requires at most 10,000 distinct names. Fingerprinting
+reads in chunks of at most 64 KiB, including files larger than 16 MiB. The old
+16 MiB limit applies only to callers requesting a single in-memory Data value.
+Deferred, hidden, encrypted and ambiguous entries cannot
 prove absence. A single-use review expires after three minutes. The app
 recompares before the confirmed copy and checks the scene, account, pair
 revision, local folder and server identity again. Interruption revokes the
-copy. Neither scheduling nor delete propagation is enabled.
+copy. Deletions never propagate.
 
-When a comparison offers two through eight new files, the user can review
-all their names and directions together and explicitly start copying. The
-limit bounds the combined file sizes to 128 MiB. Larger sets keep individual
-actions. Replacements, restores and server copies always require a separate
-decision. Each step requires the original review deadline, the exact revision
-from the previous verified copy and a fresh comparison of all pending names.
-On cancellation or failure, completed receipts stay recorded. A new comparison
-is required to proceed.
+Foreground transfers use a private, protected temporary file and incremental
+SHA-256. Each stage requires free space for its exact expected length plus
+16 MiB. The upload and its readback can coexist, and the destination provider
+also needs space for a downloaded partial. Device publication rechecks the
+bytes, parent and vacancy before exclusive rename. For each staged PUT,
+Raiun rereads the private file in chunks of up to 64 KiB and checks SHA-256
+against the sealed digest from the reviewed source. It rechecks authorization
+and file identity after this pass. A mismatch stops the upload before PUT.
+Conditional writes and server readback still apply because verification and
+transfer are separate operations. A failed or ambiguous response leaves the
+operation unverified.
+Raiun removes only its own scratch files and never retries a PUT automatically.
 
-A new upload requires a fresh listing, HEAD 404, one PUT with
+**Automatic downloads** requires an explicit choice after comparing the root
+of a saved pair. The app consumes the three-minute review and checks both
+folders before saving the choice. Missing consent in an earlier record is off.
+An active unlocked scene checks the current account's opted-in pairs on a
+15-minute clock. Leaving the scene cancels the active work. Returning can
+resume a due check. Quitting the app loses the clock, but keeps the preference.
+**Allow background sync** separately binds an opt-in identifier to the pair.
+A version 7 sync record carries that consent. Earlier records grant none.
+The current process requests the next eligible pair before starting a pass.
+A busy browser or backup keeps the pair due. A claimed pair advances its
+deadline so another due pair can go next. An interrupted read alone does
+not trigger a review warning. An unconfirmed write keeps its receipt.
+An iOS refresh checks the account, lock state, schedule, pair and consent again.
+It requires App Lock off and available protected data. Its 25-second budget
+can end earlier on foreground return or OS cancellation. Pending operations
+survive interruption and need review. The request grants no cold-start access. Automatic DAV requests exclude cellular,
+expensive and constrained connections. An expired credential requiring renewal
+stops this pass.
+
+**Only while charging** is a separate per-pair preference confirmed with
+automatic downloads. A due foreground pass waits if power is unavailable or
+unknown. It accepts charging or full battery state, checks during admission,
+cancels on loss of power and releases its battery observer when done.
+Disabling automatic downloads also clears the charging preference.
+
+A pass selects up to 32 transfers within 128 MiB across the pair.
+A file larger than that can run alone. For a device edit, the budget uses
+the larger of the local upload and the verified prior cloud length. A missing
+cloud length requires review. A length change invalidates a stable edit sample
+even if the ID and ETag still match. Each selected name requires a
+fresh comparison of its parent before transfer. The default scope covers new
+cloud files in the paired root. **Include matching subfolders** is a separate
+choice. It covers existing ordinary directories with the same exact names on
+both sides. The scheduler resolves the device and cloud identity of each
+path before planning. A repeated directory identity, incomplete inventory
+or expired comparison stops the scan before any transfer. A scan allows 256
+descendants, 64 levels, 4,096 UTF-8 path bytes and 10,000 total rows. Before
+each transfer, the app checks the full path again and writes the receipt in
+that folder's history. Earlier downloads-only settings remain root-only.
+Stop cancels a run. Turning off automation revokes future runs and clears the
+pair's observation history. Existing download preferences never acquire edit
+permission.
+
+**Create missing folders on this device** requires a fresh comparison and
+separate consent to check matching subfolders. Every proposed cloud folder
+identity must be unique within the traversal. File copies take precedence.
+Before each exclusive local creation, save the pending parent, name and
+cloud identity in the pair. A matching post-check can clear that state
+and record the new branch. An interrupted attempt suspends the pair until
+the user inspects it, disables automation, compares and opts in again.
+Contents always wait for a new pass.
+
+**Sync edits** requires separate opt-in when confirming automation. Each
+activation has a new random ID. For a nonempty device edit, two checks
+between 60 seconds and 24 hours apart must agree on activation, exact path
+and folder identities, device file identity, size, SHA-256, previous digest,
+cloud resource ID and strong ETag. Only fingerprints and a monotonic timestamp are retained in
+process memory between checks. Restarting requires two new observations.
+The app checks the original cloud bytes, rereads the source, uses If-Match
+for replacement, checks the server identity and readback, and verifies the
+local file again before updating the shared baseline.
+
+Native two-way sync supplies the verified stage as a single-use request
+body stream. It rechecks admission and the stage before supplying the stream.
+A request for a replacement stream or a nonzero offset fails the upload.
+The existing conditional request and readback still determine success.
+Ordinary one-way backup uses the standard file-backed upload.
+
+When just the cloud version changed, the device original must still match
+the verified baseline. Save the new version under a distinct name with
+exclusive publication, retain the original and flag the pair for review.
+The sibling cannot establish a common baseline. Deleting a saved sibling
+does not authorize automatic restoration. Before an automatic replacement
+or sibling publication, mark the original receipt as pending while keeping
+its previous evidence. If completion is uncertain, skip that name until a
+manual review verifies the bytes or finishes a reviewed transfer.
+
+Unpaired device uploads stay manual because the server has no verified
+atomic create guarantee. Cloud folder creation, restores, conflicts,
+pending copies and deletions stay outside the automatic selection.
+
+The selection uses comparison identity and row position. Copies follow
+comparison order. A partial selection requires a new comparison to continue.
+The selection and transfer paths both enforce the count and byte limits.
+
+**Check for identical files** compares one reviewed page of up to eight
+unresolved originals. A shared discovery listing precedes conditional reads.
+Each file has a separate readback identity check and a fresh local read.
+The entire reviewed page must still match the pair, relative path, revision,
+deadline and both inventories before a single history update. Only equal
+bytes establish a baseline. This operation leaves the copy time unchanged.
+
+New uploads and replacements reread the reviewed device file after server
+preflight and before PUT. No local or DAV check can atomically bind both
+systems across the write. A new upload requires a fresh listing, HEAD 404,
+one PUT with
 `If-None-Match: *`, HTTP 201, a new listing and matching readback. Concurrent
 creation still depends on end-to-end enforcement of the conditional PUT by
 the deployment. The confirmation warns about simultaneous edits. A failed
@@ -599,11 +941,29 @@ old receipt stays valid throughout restoration. For a changed cloud file
 or conflicting edits the user can save a versioned server copy beside the
 original. Its separate receipt cannot authorize a replacement of either file.
 
+### File checks
+
+File checks keeps separate views for duplicates and text search. Downloaded
+checks match account-scoped, versioned offline records to the current folder.
+The optional subfolder scope uses the admitted browser catalog and follows
+only proven ordinary descendants. The saved record and catalog revision must
+stay current while reading each file. Hidden files follow the browser setting.
+The persisted Gallery catalog retains media only. Other descendants can enter
+a local check after browsing their folders in the current session.
+
+Cloud duplicate checks use DAV metadata. The recursive choice verifies the
+current Personal or project folder, then lists ordinary descendants within
+the same Space. It checks identities, versions and paths again before
+returning hints. It excludes hidden entries according to the browser setting
+and never follows an encrypted boundary. Each scan is limited to 128 folders,
+32 levels, 2,048 eligible files and 10,000 ordinary entries. The controller
+stops on account or scene revocation. No check modifies files.
+
 ### Photo backup review
 
 Files opens Camera backup for a current ordinary folder. Permission request,
 date-range review and confirmed backup are separate user actions. A review
-uses visible local-library metadata for a maximum of 31 days, 500 assets and
+normally uses visible local-library metadata for up to 31 days, 500 assets and
 16 resources per asset. Limited access uses the current Photos selection.
 Original photo, video and both Live Photo components use their creation month
 for destination planning. The review holds metadata in memory.
@@ -612,8 +972,14 @@ The user can save the date range and network preference per account in the
 protected local backup record. The settings are available when the user opens Camera backup from the
 same account, server, Space and folder. The binding uses the exact Space
 and folder identifiers and URLs. The record contains a digest of this
-destination, the dates, their time zone and the network preference. It contains no source Photos
-identifiers, URLs, access status or review results. The user can remove the
+destination, the dates, their time zone, media filter, initial policy and
+network preference. **New files only** requires full Photos access and a
+separately confirmed starting point. It saves SHA-256 digests of up to 10,000
+eligible visible local Photos identifiers, scoped to the selected media type.
+Manual review uses additions since that point, independent of capture date, and
+refuses more than 500 new assets. This includes later imports of older photos.
+Changing the media type requires a matching starting point. No raw Photos
+identifiers, URLs, access status or review results are persisted. The user can remove the
 settings from that folder. Saving settings for another folder replaces them.
 Account removal clears the settings. Reopening a
 saved setup still requires a new review with current Photos access and a
@@ -633,7 +999,7 @@ PhotoKit reads one original at a time with network access disabled. An
 the operation. Cancellation revokes admission before upload submission and
 retains cleanup ownership. A stopped run can leave created folders, completed
 files or one component of a Live Photo. Native Photos, live-server and
-physical acceptance, change tracking and scheduled execution remain pending.
+physical acceptance and change tracking remain pending. See scheduled one-way backups above.
 
 ### Server document apps
 
@@ -795,7 +1161,7 @@ the verified folder and selects Files only after these checks succeed.
 
 See [shortcut limits](dev-limits.md#dev-limitios-019-saved-folder-shortcut-requires-an-admitted-scene).
 
-### Read-only encrypted Space browser
+### Encrypted Space browser
 
 The separately linked browser discovers encrypted Spaces for the selected
 account. It checks the exact Space root again before it asks for a vault
@@ -812,8 +1178,8 @@ field is cleared on submit or revocation. The mutable password copy is wiped
 if it has not reached the codec. SwiftUI text storage and retained rendering
 buffers do not have a guaranteed erasure contract.
 
-The browser reads names and kinds. The codec bridge can decode a complete
-nonempty ciphertext object up to 128 KiB of plaintext. It needs the expected
+The browser reads names and kinds. The short text preview decodes a complete
+nonempty ciphertext object up to 256 KiB of text. It needs the expected
 length from admitted object metadata and verifies each rclone block before
 supplying a temporary byte view through the actor. The bridge clears its
 plaintext buffers after use. Tapping an eligible `.txt` file decodes UTF-8
@@ -828,12 +1194,215 @@ See [`DEV-LIMIT(IOS-020)`](dev-limits.md#dev-limitios-020-read-only-encrypted-sp
 
 RaiunCore can keep a direct child's opaque file ID, path, strong ETag and
 expected length in a handle for one vault epoch. The content client uses an
-in-memory conditional GET for this path. It limits the object to 131,136
-ciphertext bytes and checks the exact response URL, ETag and length before it
+in-memory conditional GET for this path. The text handle retains its 262,240-byte ciphertext ceiling.
+Preview, individual offline media and snapshot entries use a separate
+32 MiB plaintext limit. Same-vault copies use the file-backed transfer path.
+File-backed transfers require signed 64-bit framed sizes and sufficient
+staging space with a 16 MiB reserve. A restart from a full response to a
+range request checks the additional space before replacing a partial file. The client
+checks the exact response URL, ETag and length before it
 returns the bytes. It checks caller admission before the GET, while reading
 and before it returns. The ETag identifies the version at the requested path
 under the server's HTTP contract. The codec must authenticate the content
 before the app uses it.
+
+#### Online vault scans and copies
+
+The scan camera opens in the active vault folder or from a clean online
+editor. A PDF or one JPEG is encoded in memory. The linked codec encrypts
+the buffer into an app-private ciphertext stage. The app retains no scan
+in Photos. Camera permission and scene transitions still need native testing.
+
+Copy uses the current vault browser to pick an existing destination. It
+authenticates the selected cloud revision in blocks using protected temporary
+files. Only ciphertext is staged for upload. A digest binds the stage to the verified input. The
+client refetches the original route and listing before submission. It
+never deletes the original or exports a draft. Copying preserves identical
+ciphertext, so the server can recognize that two stored objects match.
+
+Both paths display a UUID-suffixed name, recheck the destination, reserve
+the operation in protected storage, send a conditional create and check
+the saved ciphertext by version-bound readback. An uncertain response
+requires inspection. Random naming reduces collisions without eliminating
+the server race.
+
+#### Encrypted text editing and camera backup review
+
+The offline editor needs an exact saved text copy with
+the same account, scene and unlocked codec owner. The editor retains up to
+256 KiB of nonempty UTF-8 source in memory. Read-only and editor Markdown previews share a
+local renderer that parses up to 16 KiB at a time. The source editor uses
+separate pages targeting 32 KiB. Saving combines all pages, preserves the
+source byte order mark and retains the original version binding. The existing bridge encrypts the draft before it
+is stored. A device-only Keychain key protects the
+vault ciphertext and its file binding. Device drafts use a separate record
+from offline copies. Updating a draft retains its original path and version
+evidence. Account removal deletes both draft and offline records.
+
+An explicit save to the cloud checks the authenticated root and each
+folder ID again. It reads the reviewed original under its strong ETag and
+checks the saved ciphertext digest. The client sends one conditional PUT
+of ciphertext and confirms the resource identity, new ETag and ciphertext
+by reading it back. The app discards the exact draft only after verification.
+An uncertain reply keeps the draft. The next write needs a new review.
+
+An unlocked online editor can also save an encrypted sibling from an
+unchanged, saved draft revision. The user confirms the generated name.
+The attempt is reserved before the conditional upload. A missing reply
+blocks another copy of that revision. The original and local draft stay
+in place. A random suffix reduces collision risk but the server still
+needs to enforce the create condition through publication.
+
+Camera review uses one source per sign-in. Choose a nested folder in an unlocked
+vault. Explicitly choosing Photos replaces any previous camera source. Version 4
+stores a capture cutoff and an optional hashed page cursor in the sealed
+account and destination setup. It stores no Photos grant, raw identifier,
+file name or vault key. No existing setup enables Photos. The Photos and
+Files activation checks reject each other's records. Forget the setup to
+remove the cursor and cutoff. Attempt records stay in place to avoid repeats.
+
+Photos requires full authorization. Only visible assets from the user library
+with a creation date after setup qualify. The index checks at most 20,000
+matching asset identifiers. Stop if the complete index does not fit. Order by
+identifier digest before paging. Keep Live Photo components on the same
+eight-resource page, with separate receipts per destination, asset and resource
+kind. Verify the exact original again after ten seconds, before and after
+reading, and at upload admission. An unavailable local original does not
+trigger an iCloud download. A failed write stops the pass. Completed passes
+and explicit page navigation can update the cursor. Reaching the end clears
+the cursor for a new pass. Recheck saved setup and account when advancing.
+
+PhotoKit supplies chunks without an original byte count. The app removes the
+name of an empty, owner-only, Complete-protected temporary file before asking
+for the original. It holds separate read and write descriptors, checks the
+framed size and storage budget as data arrives, then closes the writer. The vault codec reads the
+verified length from the original descriptor. That descriptor closes before
+the network submission. The path used for upload contains ciphertext only.
+Photos uses the same randomized encrypted name, reservation and conditional
+readback as the Files workflow. Uploads can stop between Live Photo components.
+
+A version 3 setup seals its own
+Files bookmark and display name inside the protected record. The folder
+identity must still match the pick when the user saves. A profile-backed
+version 2 setup references the exact grant without duplicating it. Version 1
+keeps its profile-list revision constraint. Reading older records does not
+migrate them. Explicit replacement creates a new activation. Forgetting
+removes the camera setup alone. The destination fingerprint and source
+identity are checked again on review. The final Files scan follows the
+remote listing so a slow response cannot hide a change during that request.
+The source scan follows no subfolders. Reject distinct source names that
+can address the same destination name before offering any page.
+Two metadata scans at least ten seconds apart select stable local photos
+and videos modified after activation. Each page reviews up to 16 of the
+2,048 eligible observations. Later pages recheck the selected metadata
+and occupied names in the same vault folder. A new scan is required for
+items that arrived after the review started. With explicit approval, the
+foreground worker encrypts one file at a time under an encrypted name that
+includes a random suffix, reserves the attempt in protected storage, and
+checks the conditional upload by reading the ciphertext back. Vault lock
+or loss of access stops new work. Original names without a random suffix
+still require verified server-side create protection.
+
+**Back up while open** separately authorizes an immediate scan and another
+15 minutes after each pass. It skips previously attempted pages and admits
+at most one eligible page per pass. The approval exists only for that
+visible review. Stopping, closing the view or locking invalidates it.
+A separate per-review continuation can let one reserved, uniquely named
+ciphertext upload finish for up to 20 seconds after leaving the foreground.
+It requires App Lock off and protected data. Closing the vault stops new
+preparation and prevents a new body stream. The system can expire the
+assertion earlier. Check interrupted uploads after reopening the vault.
+This mode never schedules a background vault unlock.
+
+**Back up on vault unlock** is a separate, persisted opt-in. Earlier setups
+and replacements have no consent. The sealed setup stores a consent ID and
+a sequence of folder fingerprints bound to the proof and destination.
+A successful online unlock of the same vault resolves the saved route using
+complete fresh listings. Each step requires exactly one matching child and
+the same parent chain. A missing, ambiguous or replaced folder stops the run.
+Browsing elsewhere in the vault does not change the backup destination.
+
+The foreground task shares the one-page review limits and attempt journal.
+A run starts after leaving setup or unlocking, then waits 15 minutes between
+passes. Pause retires the run until the next unlock. Disabling preserves the
+source, cutoff and receipts. The saved approval includes the same short
+ciphertext continuation with App Lock off. Each transfer owns its assertion.
+The main actor reserves the receipt after transport preflight, immediately
+before starting the task. An interruption after reservation always needs
+verification. Only the owner scene can retire an established presentation
+through a window change. Loss of protected data revokes access globally.
+Cancellation, lock and background transitions prevent new preparation. This
+task uses neither a cold launch nor unattended key access.
+
+#### Reviewed vault changes and transfers
+
+Creation first requests a new, empty location and then writes the
+password-derived integrity proof. The client requires an authenticated
+OpenCloud capability response, verifies the new resource, checks for
+an existing proof and reads back the exact value. No cleanup request or
+automatic retry follows an uncertain result.
+
+Only a currently unlocked encrypted project can supply the temporary
+management context. Membership and changes to server-visible metadata
+recheck Graph classification, DAV root identity and the original integrity
+proof. The editor sends one field per confirmation and checks both Graph
+and DAV afterwards. Graph provides no final compare-and-set for this
+operation. All Graph pages must remain on the original endpoint. Ordinary Space
+discovery continues to exclude vaults.
+
+Folder-root sharing checks the exact encrypted folder and an internal user
+before sending a direct view and download grant. The client rechecks the
+grant list after submission or revocation. This flow excludes groups, public
+links, guests, editing and resharing. It never sends the vault password.
+
+An encrypted folder root rename must stay under the same parent. A new
+URL would change existing protected record bindings. Refuse the operation
+when local dependencies cannot be ruled out. The app requests a unique
+destination, checks the same identity at the new address and closes the
+old session even when the move result is uncertain.
+
+Raiun Trash is a regular encrypted directory at the verified root. The
+confirmation binds the session, source, version and unique destination.
+If missing, the directory is created and checked before the move. A
+collision, incomplete listing, replaced parent or lost response halts
+the operation. Recovery uses the ordinary in-vault move command. There
+is no expiration timer or automatic removal.
+
+Online-only text and Markdown drafts have a separate suffix and
+authenticated format. The editor mounts up to 64 KiB of source at once
+and previews Markdown by page. The whole source can still occupy memory.
+The 32 MiB limit and memory checks apply before larger operations. Apply
+checks the original ciphertext digest and version, writes once through
+the resource ID and verifies the ciphertext read back from the server.
+The smaller offline format remains compatible.
+
+
+Folder creation, moves and renames show the final name before submission.
+The app binds a move to the vault session, both folder routes and the source
+identity and version. It checks again after recording the attempt, sends one
+request and checks both directories. The server can still change either side
+during a move. Inconclusive results require manual inspection. No delete is
+used to complete a move.
+
+Copies within a vault authenticate the downloaded file before sending its
+unchanged encrypted bytes under a reviewed name. The upload stage verifies
+the complete ciphertext digest again after authentication. A missing reply
+can be checked using the same receipt flow as an import.
+
+A Files import keeps one encrypted package per account, vault and folder.
+Only one scene at a time can use that package.
+Approval checks the package and records the attempt before the conditional
+upload. When a reply is missing, verification compares the complete remote
+ciphertext against the protected receipt and rechecks the directory entry.
+Unconfirmed attempts stay reserved. A new upload cannot reuse the old approval.
+
+Save to Files keeps one account-scoped ciphertext checkpoint under a file
+lock. A partial response must match the requested range, version and length.
+A full response starts over. The codec verifies the entire file before the
+app offers any bytes to the external provider. It writes through an unlinked
+protected descriptor. Publication requires a fresh source check and a provider
+that supports exclusive creation. An exported copy survives vault lock.
+
 
 #### Selected encrypted files on this device
 
@@ -852,5 +1421,44 @@ and vault unlock. **Open saved copy** then reads the exact listed version
 locally. A changed version or invalid envelope stops the local operation.
 App Lock, scene withdrawal and account change close the admitted vault.
 Account removal drains current vault work, removes the account's device key
-and deletes its vault files through the existing removal journal. Folder
-retention and a fully disconnected vault launch remain open.
+and deletes its vault files through the existing removal journal.
+
+A user can also capture a complete selected folder and descendants, including
+hidden files, as one vault snapshot. Capture rechecks the route and authenticates
+each file before publishing the account-bound AES-GCM envelope. The foreground
+capture admits 128 files, 64 directories and 512 MiB of ciphertext on disk.
+A sealed manifest identifies a generation of protected members by digest.
+Opening an item checks its length and digest before decoding. Older inline
+snapshots keep their original 8 MiB bound. Text and Markdown allow 256 KiB
+per file. JPEG, PNG and PDF allow 32 MiB each, including individual downloads. A single-document capture rechecks the selected identity before and
+after reading and omits its siblings. Each new entry stores the draft address
+and base revision digests inside the sealed manifest. They allow local draft
+editing, with no cloud write authority. Only a fresh online listing can
+authorize a version-bound replacement. An older snapshot without a draft binding is preview-only. Existing bindings remain usable.
+An older draft using the first envelope format needs the live identity for
+its first reopen. The next explicit save updates its binding. Replacing
+or removing the snapshot leaves individual downloads and drafts intact.
+A fresh online vault unlock is required by default. Separate offline-unlock
+consent allows one exact snapshot generation per sign-in to open
+with a password from Settings and an active account. Device-only Keychain
+storage retains the sealed approval and vault proof. The approval contains
+no password or vault decryption key.
+Replacement or removal revokes approval. The offline route makes no DAV
+requests. Normal app startup may still attempt a refresh. Unseen password or
+revocation changes cannot be detected offline.
+
+
+### Ordinary selection and external copies
+
+The browser captures up to 20 strong versions from one folder. A review
+belongs to the selected account, scene, connection and file listing. Each
+operation rechecks the source and relevant destination. Folder deletion
+checks the tree for encrypted boundaries and ambiguous entries. Stop or an
+uncertain result ends the batch without replay or rollback. Server behavior
+can still allow a concurrent change after the final check.
+
+Save copies to Files asks the user for one destination and requires a
+separate confirmation. A current parent, resource ID, size, strong version
+and exact bytes are checked for each ordinary file. The publisher requires
+exclusive creation and reports uncertain publication separately. It never
+registers a live Files location or shares account credentials.

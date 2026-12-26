@@ -1,5 +1,21 @@
 # Development limits
 
+## Ordinary draft handoff
+
+The local iOS implementation requires the original ordinary folder to
+remain open and a verified Personal root on the same account. A pending new
+draft needs a valid name. The v1 payload is limited to 256 KiB of text or
+note bytes. Sending needs a connection. A recipient who kept the encrypted
+package offline can open it from **Offline** with the code. The copy must
+belong to the active account and come from the top level of Personal.
+Older copies without a saved Personal location require a matching Personal
+Space in the current session. Disconnected access cannot detect a remote
+change or revocation. Import creates an unpublished local draft. Upload
+requires separate destination checks and confirmation. Code display is
+ephemeral and requires a verified server readback. Interrupted transfers
+can leave an encrypted file without a retrievable code. Physical transfer,
+Apple scene capture and the complete editor UI require native checks.
+
 ## Folder timeline and local checks
 
 The synthetic browser displays photo placeholders and uses an empty set
@@ -263,7 +279,7 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   iPad. Check account changes, replaced folders, and interrupted requests
   with synthetic server data.
 
-## DEV-LIMIT(IOS-020) Read-only encrypted Space browser
+## DEV-LIMIT(IOS-020) Bounded encrypted vault access
 
 - **Control** The Files menu, browser and hosted tests require
   `RAIUN_VAULT_LINKED`. The unlinked iOS preflight keeps this control disabled.
@@ -274,7 +290,7 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   revokes the open vault.
 - **Text preview** An eligible `.txt` file opens a read-only UTF-8 preview
   inside the admitted vault browser. It fetches one complete nonempty object
-  up to 128 KiB of plaintext, verifies the version, exact length and all
+  up to 256 KiB of text, verifies the version, exact length and all
   authenticated blocks, and rechecks admission before display. The view
   clears its text on close or revocation.
 - **Verification** Hosted source tests cover sealed admission, sample account
@@ -283,8 +299,91 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   capture, physical backgrounding and live-server acceptance remain pending.
 - **Content transport** The candidate content client accepts epoch-bound,
   directly listed files with a strong ETag and an encoded length that fits
-  the 128 KiB plaintext preview limit. The client returns ciphertext in
-  memory for the separate authenticated decoder.
+  the 256 KiB text limit. Online JPEG, PNG and PDF previews
+  and encrypted scan uploads use separate 32 MiB limits. Still images
+  retain the 4,096-pixel edge and 8,388,608-pixel source ceilings. PDFs retain
+  a 100-page limit. Individual offline media downloads allow 32 MiB.
+  The client returns ciphertext in memory for the separate authenticated decoder.
+
+- **Editing** The linked development candidate edits saved nonempty text
+  and Markdown up to 256 KiB. Source pages target 32 KiB and retain
+  the full document when saving a draft. iOS can submit a version-bound
+  replacement in the foreground. Larger online edits support up to 32 MiB
+  with sufficient free memory. Their separate protected drafts require a
+  live vault and support page preview and verified replacement. Save as
+  and offline editing remain limited to the smaller format. A draft needs
+  fresh online verification before replacing its original.
+- **Photos in encrypted backup** Full Photos access, an active scene and an
+  unlocked vault are required. The app indexes up to 20,000 eligible captures
+  after setup. It stops if the index is incomplete. Each page admits up to
+  eight original resources, one at a time. It skips unavailable
+  originals without requesting iCloud downloads. The session-only watch ends when
+  the review closes. The separate saved opt-in restarts after online unlock
+  and requires an active vault to prepare new files. A continuation of up
+  to 20 seconds covers one encrypted upload
+  already in progress under a unique name, with App Lock off. Test actual PhotoKit permission changes, memory, storage,
+  cancellation and Live Photo recovery before raising these bounds.
+- **Files in encrypted backup** iOS checks stable direct media against a selected vault
+  subfolder. Original-name uploads need verified create-only server behavior. The
+  descriptor writer checks regular files against storage and framing limits. The sealed account-bound camera setup
+  persists across launches and rechecks the exact saved Files grant, folder
+  identity and vault destination. A dedicated Files choice uses a protected
+  record of at most 112 KiB including the bookmark. An existing profile
+  reference or Photos setup allows 1 KiB, or 4 KiB with the optional
+  destination chain and approval. To switch back, forget the dedicated
+  setup and select the existing profile. This resets the cutoff. Older setups retain the profile-list
+  revision rule until explicitly replaced. A review can inspect up to 2,048 eligible files in pages
+  of 16. A page change checks the source and destination again. Users may approve one page for foreground upload using unique encrypted names. The vault must stay unlocked.
+
+- **Encrypted transfers** Files import, copies in the same vault, camera uploads and exports support
+  nonempty originals with signed 64-bit framed lengths and a 16 MiB staging reserve. Allow space for multiple copies while
+  preparing or exporting. Only one download checkpoint per account survives.
+  A different selection can replace it. Files exports require a provider that
+  supports exclusive publication. Interrupted uploads use readback only after
+  submission. There is no byte-offset upload resume or unattended vault unlock.
+- **Vault folders** Moves and renames require a stable ID, a strong version
+  tag and the same vault. Concurrent changes can still race the server.
+  Move to Raiun Trash is a reviewed move within one vault. Permanent
+  deletion, folder copying and moving between vaults remain unavailable.
+- **Vault roots** Creation and proof storage are two server operations.
+  Check any partial result before starting again. Folder rename needs an
+  unused name, unchanged parent and proof, no related biometric enrollment
+  and no possible private records for the account. Legacy opaque records
+  from a different vault can also block this operation. Project metadata
+  editing requires a confirmed vault project with matching drive and root
+  IDs. A simultaneous manager edit can still race the Graph update.
+- **Selection** Bulk changes handle up to 20 ordinary entries in one folder.
+  Changes are sequential. Another client could change an item between the
+  final check and a move or deletion. Save copies to Files handles files up
+  to 16 MiB each and requires an exclusive write in the chosen destination.
+- **Version restore** Verified historical contents can replace an existing
+  writable ordinary file. This requires an eligible resource ID and strong
+  current and historical tags. Empty or unknown-length versions and
+  versions above 100 MiB cannot be restored through this action.
+- **Snapshot** One foreground snapshot per vault can cover one supported file or a folder including hidden
+  descendants, capped at 128 files, 64 directories and 512 MiB of ciphertext.
+  Text and Markdown allow 256 KiB per file. JPEG, PNG and PDF allow 32 MiB each.
+  New captures keep ciphertext members on disk with a sealed manifest. Legacy
+  inline envelopes remain limited to 8 MiB. Verify peak memory during native decoding. Browsing normally requires a fresh
+  online unlock. Separate opt-in permits password-only access to one
+  exact generation per sign-in through Settings with an active account. The
+  device-only Keychain approval retains the vault proof. It contains no password or vault key.
+  Replacement or removal revokes approval. Offline access cannot detect unseen
+  password or revocation changes. The route makes no DAV requests, though
+  normal startup may refresh. Individual downloads and drafts remain separate.
+  Background capture is unavailable. Native acceptance remains pending.
+- **Markdown** Preview parses pages of up to 16 KiB within the 256 KiB text
+  limit. Formatting can differ across page boundaries. Links and images
+  are disabled.
+- **Automatic folder creation** Separate default-off consent allows empty
+  ordinary folders on the device only, with matching subfolders enabled.
+  Checks include up to 256 matching or proposed descendants and create
+  at most 32 folders in a pass without file transfers.
+  Contents wait for the next check. An uncertain creation suspends the pair
+  until explicit review and re-enabling. Cloud creation, restores and deletes
+  stay manual. Edits require separate consent. Foreground scheduling requires an unlocked session and unmetered network.
+  Optional background checks require the same process, App Lock off and available
+  protected data. iOS decides when to run and can stop a pass before 25 seconds. Native and physical acceptance remain pending.
 
 ## DEV-LIMIT(IOS-021) Shared with me inventory
 

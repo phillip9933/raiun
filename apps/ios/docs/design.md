@@ -34,12 +34,19 @@ videos marked with a play icon. Undated items appear last. Tap
 **Show files** to return to the previous layout, sort and file type.
 The date filter applies to both views.
 
-Choose **View and history → Check local files** to find duplicates or
-search inside downloaded text files on the current page. Turn on **Read
-images on device** to include English and Japanese text in downloaded JPEG
-and PNG images. This choice resets when you close the panel. The check
-reads local copies only and warns if it cannot finish all checks.
-Tap a result to open it normally, or **Done** to return to the folder.
+Open **File checks** from **View and history**, or choose **Find duplicates**
+in the drawer while a folder is open. **Duplicates** starts with **Downloaded
+files**. Choose **Cloud files** in ordinary Personal and project folders to
+compare server checksums. **Search text** checks saved text and Markdown.
+Turn on **Read images and PDFs on device** to include English and Japanese
+recognition on supported saved files.
+
+Select **Include subfolders** to extend the check. Local checks use saved
+copies with matching versions in previously browsed subfolders. Cloud
+checks list ordinary descendants and show each match with its folder.
+The check starts when you select its action. Cloud matches are hints for
+manual review. Tap a downloaded result to open its saved copy, or choose
+**Done** to return to the folder.
 
 The drawer shows the other destinations, Deleted files and Vaults when
 available, and Settings. In a nested folder, the Menu and Back buttons remain
@@ -109,11 +116,19 @@ and accessibility checks remain pending.
 Planned screen groups from Android source:
 
 - On iPhone, the profile button opens Accounts. On iPad, use Accounts in the sidebar. Add account appears first. Each card shows an initial, identity and server. Tap the initial to set a color. A filled circle identifies the selected account. Removal requires confirmation.
-- Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. It does not read the network name or save a certificate. Permissions explains that original media can include GPS data.
+- Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. Choose **Local address on Wi-Fi** while connected to your preferred network. Enter a private IPv4 address, choose **Test and enable on current Wi-Fi** and grant the requested permissions. Repeat the test after granting permission if needed. The selection lasts for this sign-in. Choose **Use local address for file changes** separately for picker uploads, folder creation, rename, copy, move and single-file deletion. Refresh after an uncertain result. The local route and Files client certificate cannot be active together. Permissions explains that original media can include GPS data.
 - On compact screens, Encrypted Spaces replaces the Settings stack in the same window. Closing revokes the vault before returning to Settings. The privacy window still covers inactive scenes.
 - In **Bottom navigation**, each pinned row has an outline around the entire row and handle during drag editing. **Use arrows** switches to inline move controls.
 - Open **Backup & sync** from the drawer or iPad sidebar. **Backups** shows the folder profiles and camera backup. Use **+** for a new folder backup or **Manage** to reveal a saved profile’s controls.
-- Under **Two-way sync**, choose **Add sync**, a device folder and a cloud folder. **Save & review** opens the saved pair without copying anything. **Compare files** shows the changes. Confirm one new file or an eligible restore at a time. **Back** returns to the sync tab. Removing a pair forgets its history and keeps both folders.
+- **Initial backup** offers **All files**, **New files only**, **Skip identical files** and **Only upload missing files**. The explanation changes with the selection. A folder profile can **Start paused**. For camera backup, **Set starting point** confirms the visible library snapshot. Review and starting the run remain separate actions. The review counts eligible source files. Cloud comparisons run after confirmation. The result separates identical files from occupied names.
+- **Upload backups automatically** reveals **Create missing backup folders** for ordinary folder and Photos backups. Leave it off to use existing folders only. Turn it on to allow new date folders and subfolders under the chosen destination. If the result is uncertain, check the destination manually.
+- During one-way backup, **Skip this file** continues the current review. **Cancel all conflicts** stops this run, including later files without conflicts. Previously uploaded files stay in place. The Transfers screen keeps its separate manual conflict controls.
+- Under **Two-way sync**, choose **Add sync**, a device folder and a cloud folder. **Save & review** opens the saved pair without copying anything. **Compare files** shows the changes. Open a matching subfolder or choose **Compare matching subfolders** for a read-only overview. Select a result for a fresh review. In the change picker, start with no selection and choose up to eight changes totaling 128 MiB. A replacement counts the larger file size. Choose **Review** to check exact paths, directions and cloud replacements. Choose **Apply changes** to start. A separate device copy keeps the original. Restores and unresolved conflicts need individual review. Compare again for remaining changes.
+- **Review missing folders** opens a separate selection for up to eight empty folders under the same parent. Review the destination of each folder before choosing **Create empty folders**. Compare again to review their contents. **Check for identical files** reads the listed files without copying them. **Back** goes up one level, then returns to the sync tab. Removing a pair forgets its history and keeps both folders.
+- **Automatic downloads** is off by default. Compare the paired folder first. With **Sync edits** off, confirming enables only new cloud downloads. Checks run every 15 minutes while Raiun is active and unlocked on an unmetered connection. **Only while charging** is optional. **Allow background sync** also lets iOS schedule short checks while the device is unlocked and App Lock is off. Both options start off. **Stop** ends the current run. Turning off automation also cancels future checks.
+- To enable **Sync edits**, turn off any existing download schedule, compare the paired folder, switch on **Sync edits** and confirm **Turn on automatic sync**. Raiun waits for two matching observations of a nonempty device edit before replacing a previously verified cloud file. A cloud edit saves separately beside the unchanged device original. The pair shows when an edit is waiting or needs review. New device files, restores, conflicts and interrupted copies require review. Deletions never propagate.
+- Choose **Include matching subfolders** after comparing the paired root to extend an automatic schedule to ordinary folders that already exist on both sides. Switch off an existing schedule before changing its scope. **Sync edits** controls whether eligible edits also transfer. Separately enable **Create missing folders on this device** to create empty local folders; contents wait until the next check. Cloud folder creation stays manual.
+- Open **Photo gallery** in the drawer. Each tile identifies its Space and folder. Day headings use camera dates from eligible local copies and label modification dates when used. Start with photos only. The toolbar has Refresh and Gallery settings. The settings use the same source and video preferences as **Settings → Data → Photo gallery**. Use **Done** to close the compact settings sheet.
 - Temporary local files offers a confirmed cleanup for the selected account. Active previews block the action. Offline files and active import copies stay in place.
 - Personal files, search, favorites, recents, offline files, trash, and file details/previews.
 - Spaces list, Space members, and encrypted Space flows.
@@ -219,6 +234,17 @@ and the Storm surface color. The empty field shows **Start writing**. Both
 fields use the native iOS keyboard, cursor and text selection. Light and
 dark captures at standard and large text sizes are pending.
 
+Tap **Done** above the keyboard to return to the document controls.
+**More editor actions** contains the copy and draft actions for ordinary
+text and Markdown files. **Send draft** in a new or existing ordinary
+editor takes a snapshot including pending changes. **Create encrypted
+copy** uploads it to Personal. Keep the code screen open while entering
+the code on the receiving device. Canceling before confirmation leaves
+both the cloud file and the saved draft untouched. To continue without a
+connection, keep the package offline first. Tap its entry in **Offline**
+and enter the code. Opening the same package again creates another local
+draft. Reconnect and review the destination before uploading.
+
 For an existing `.txt` or `.md` file, Save as opens a form with the original
 account, server, Space and folder. Enter a different name. The form shows the
 full name with its extension before it enables Save a copy. It shows the result
@@ -278,7 +304,7 @@ The controls stack at accessibility text sizes. **Change scan destination**
 chooses another ordinary folder before batch review. Scanning to encrypted
 folders and native appearance and VoiceOver checks for the batch remain pending.
 
-### Read-only Version history
+### Version history and recovery
 
 An eligible ordinary file opens Version history from its context menu or a
 separate 44-point Actions button in list/grid layouts. Primary file activation
@@ -303,10 +329,7 @@ ETag snapshot. Connected rows offer Preview only for a strong revision tag and
 known length within the existing temporary-preview cap. The history sheet closes
 before cancellable preview progress and native Quick Look presentation. Refresh
 or reopen history if the selected metadata no longer matches. The protected
-historical copy does not enter Offline, Transfers or Recents. Restore and saving
-historical copies remain unavailable. New hosted boundaries are prepared, not
-executed; actual sheet teardown, native presentation and accessibility remain
-pending.
+historical copy does not enter Offline, Transfers or Recents. Use **Save as local draft** for supported text if the current server file should stay intact. **Restore version** shows the current filename and the selected record before replacement. A lost reply requires a fresh check. Native presentation and accessibility checks remain pending.
 
 Metadata-only sample fixtures retain their shorter disclosure and have no
 content Preview route. Historical maximum-text evidence shows a smaller notice,
@@ -317,8 +340,8 @@ the original strict `.all` checkpoints and functional checks.
 1. **Connect:** enter a server address and use the native browser flow, or select the app-password alternative. Current source uses AppAuth/PKCE, returns to Raiun and selects the new account; native integration acceptance is pending. Include cancellation, invalid server, browser-return failure and expired-session recovery.
 2. **Browse and act:** browse account/Space content, filter the current folder, or search the account. Download ordinary files to Offline and preview saved copies with QuickLook. Use separate native forms for Rename, Copy, Move and Upload, with account/Space context, name validation and cancellation. Search, Favorites and Recents entries must pass a fresh location check before the app shows their folder. Favorites identifies saved versus checked membership; Recents identifies local preview presentation history. Synthetic UI tests cover selected edit/cancel journeys; live mutation acceptance remains pending. Online Preview now has source for a file context action, in-place cancellable progress and a shared native QuickLook viewer. It creates no Offline entry. Failed temporary cleanup remains visible and retryable. Native execution, appearance and accessibility checks are pending. Conflict resolution remains pending.
 3. **Share:** the native item Sharing sheet shows ordinary/public OCS share metadata and the item and account. It provides protected view-link creation, explicit Copy, Revoke confirmation and internal user/group selection. View and download are enabled. Edit and reshare are optional. Folders also offer add and delete. The create form resets its permissions when reopened. The edit form starts with the selected direct ordinary grant's current permissions. **Save** checks the grant again. A failed or unconfirmed refresh retains read-only metadata and blocks further changes until another check. Guest invitation management has its own form. Guest recipients use the server web client. Native results and live acceptance are tracked in [PARITY.md](PARITY.md).
-4. **Use an encrypted location:** not implemented. Any future unlock, browse, preview, queue, lock or offline flow needs a separate approved storage and key lifecycle design.
-5. **Back up:** use the current Files folder as a destination, choose a source directory in the system picker, and save date grouping and exclusion preferences. **Backups** shows the saved profiles and pause controls. After an interruption, choose **Review again** to scan the folder again, or dismiss the reminder. Camera backup uses a separate Photos permission and date review for locally available originals. Choose **Save camera backup settings** to keep the date range and network preference for the current account. Reopen Camera backup from the same folder, then review the current Photos selection. Confirm a foreground run and use Transfers to check uploaded, occupied and stopped destinations. Scheduling remains pending.
+4. **Use an encrypted location** from the encrypted inventory. Add creates a new location. Unlock first to manage the root or its content. Show the actual destination name for every move. Keep local removal separate from moving an item to Raiun Trash.
+5. **Back up:** use the current Files folder as a destination, choose a source directory in the system picker, and save date grouping and exclusion preferences. **Backups** shows the saved profiles and pause controls. After an interruption, choose **Review again** to scan the folder again, or dismiss the reminder. Camera backup uses a separate Photos permission and date review for locally available originals. Choose **Save camera backup settings** to keep the date range and network preference for the current account. Reopen Camera backup from the same folder, then review the current Photos selection. Confirm a foreground run and use Transfers to check uploaded, occupied and stopped destinations. Optional scheduled checks and uploads depend on an admitted session and iOS availability.
 6. **Configure a connection:** select a local HTTPS route or certificate identity, scope it to exact origins, review the saved choice, and fail visibly when the route or trust checks fail. Never offer an HTTP or certificate-check bypass.
 
 Every applicable screen needs loading, empty, error, success, disabled, cancellation and recovery states. Preserve the account/resource context when showing destructive actions, permission failures or transfer errors.
@@ -775,10 +798,77 @@ live-server validation are pending.
 
 An unlocked vault can preview `.md` and `.markdown` files in memory. The vault
 checks the encrypted version and authenticates the whole file before supplying
-the text. Markdown up to 16 KiB uses the existing renderer with links and images
-disabled. Larger text within the vault's existing size limit appears as plain
-text. Preview access follows the vault's existing admission and scene lifecycle.
+the text. Markdown uses the existing renderer in pages of up to 16 KiB with links and images
+disabled. Formatting may differ across page boundaries. Preview access follows the vault's existing admission and scene lifecycle.
 Native and physical acceptance are pending.
+
+In a vault, keep an eligible text or Markdown file offline. Open its
+file actions and choose **Edit saved text**. Longer sources open in pages
+of about 32 KiB within the 256 KiB offline editor limit. Use the page buttons to move
+through the source. Markdown formatting, undo and selection work on the current page. Use **Done** above the source field to dismiss the keyboard.
+**Save encrypted draft** keeps all pages on this device, with the original
+UTF-8 bytes outside the edited text. Markdown preview uses the whole document
+and renders one page at a time. A draft can reopen after removing its offline
+copy if the current listing still identifies the file. **Save to vault** asks
+for confirmation before replacing the exact reviewed version. A changed cloud
+version or an uncertain save leaves the draft available.
+
+If you have unsaved edits, choose **Back to folder**. Select **Save encrypted
+draft** to keep your changes on this device and return to the folder.
+If the local save fails, the editor stays open. **Discard unsaved edits**
+keeps the last saved draft. **Cancel** returns to the editor. To remove
+the saved draft, use **More editor actions** after you save or discard
+your unsaved edits. Locking Raiun or leaving the active scene clears
+unsaved edits.
+
+In an unlocked online vault, use **+** for **New folder** or **Upload file**.
+Hold a file or folder to move or rename it. Choose the destination, review
+the unique name and confirm. If another person is editing, wait until they
+finish. Hold a supported file and choose **Save to Files** to export a
+permanent unencrypted copy. Use **Check interrupted uploads** after a lost
+reply. Verification downloads the full encrypted copy.
+
+In a nested vault folder, open **Camera backup review**. Choose **Use Photos**
+and confirm the source change. The saved date shows when coverage starts.
+Full Photos access is required. **Review new camera files** lists up to eight
+originals, including the video part of a Live Photo. Check the page before
+choosing **Back up this page with unique names**. You can instead approve
+**Back up while open** for this review. Choose **Stop automatic backup**,
+return to the folder or lock the vault to stop. **Finish manual uploads in
+the background** lets a current encrypted upload finish briefly with App Lock off.
+
+Turn on **Back up on vault unlock** to use the same source and destination
+on later visits. Checks start when you leave setup or unlock the vault online.
+Keep the vault open for checks every 15 minutes. The status row shows progress
+and **Pause until next unlock**. Open **Camera backup review** to turn the
+setting off. New files use unique encrypted names. Mobile data may be used.
+With App Lock off, an upload already in progress can finish briefly after
+you leave the app. Reopen the vault to check interrupted uploads.
+
+Use **Choose folder
+in Files** for a dedicated source or select a saved folder from Backup & sync.
+Choosing a folder leaves the previous setup unchanged until you select **Save
+camera review setup** and confirm any replacement. A dedicated source needs
+no ordinary backup. Review direct photos and videos modified after setup. Raiun compares the source twice and shows only stable files
+with free encrypted names. Use **Next page** to review additional files in
+groups of 16. The saved cutoff survives relaunches and edits to unrelated
+backups for new setups. Moving or replacing the selected Files folder, changing
+its grant, or changing the vault destination requires explicit replacement.
+Older setups keep their original revision check until replaced.
+Review alone does not submit uploads. Native layout and accessibility checks
+are pending.
+
+Use **Keep folder offline** or **Keep this vault offline** to save a bounded
+encrypted snapshot. Confirm inclusion of all descendants and hidden files.
+**Browse saved snapshot** shows saved versions after online unlock. Separately
+choose **Allow offline unlock** to open one snapshot per sign-in from
+**Settings → Offline vault snapshot** with the vault password and an active
+account. You can save text and Markdown changes as encrypted drafts. JPEG, PNG and PDF files up to 32 MiB each can use individual downloads or
+**Save snapshot** within its 512 MiB ciphertext budget. Replacing or removing the snapshot revokes
+offline approval and leaves individual downloads and drafts separate.
+Offline access cannot detect unseen password or revocation changes. A pending
+automatic folder creation shows a warning and requires checking both folders,
+turning off automation, comparing and explicitly enabling it again.
 
 ## Raiun 2 and Storm teal
 
@@ -867,3 +957,10 @@ Each action closes the group before it
 opens another view. Account, folder, access or activation changes clear the
 group. The same permission and recovery checks still apply. Native validation,
 large-text captures and accessibility acceptance remain pending.
+
+
+### Selection and protected changes
+
+For ordinary files, show the account, source, selected names and destination before a bulk operation. Label the final command with its effect. Keep Stop visible during work. Distinguish completed, skipped, unconfirmed and unstarted items. Show a separate Files location picker and a warning about external copies before export.
+
+In an unlocked vault, **Move to Raiun Trash** explains how to recover the item. Avoid permanent deletion controls. Keep **Remove download** in the saved-copy actions. Larger documents use **Edit text online**. Explain the need to save before leaving the app and label Markdown preview with its current-page scope.

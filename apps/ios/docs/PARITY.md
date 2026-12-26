@@ -1,8 +1,287 @@
 # Android feature parity
 
-The feature baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/releases/tag/android-v1.7.1), source `361fdb7`. Android source and test paths identify each feature. The iOS source includes native account and Space browsing, foreground transfers, an account-scoped offline catalog, Quick Look and journaled account removal.
+The published baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/releases/tag/android-v1.7.1), source `361fdb7`. The December 21 comparison also uses Android’s local 2.0.0-beta.14 changes on that base. Android source and test paths identify each feature. The iOS source includes native account and Space browsing, foreground transfers, an account-scoped offline catalog, Quick Look and journaled account removal.
 
 ## Current iOS validation
+
+### Local mobile 2.0 additions
+
+* **Allow background sync** is a separate choice after comparing a folder pair. iOS can wake the current session for a short check on an unmetered network while protected data is available and App Lock is off. Existing sync preferences still apply. A background check cannot create new cloud files or folders, restore files or propagate deletions. Timing depends on iOS. After quitting Raiun, reopen it to resume checks.
+
+* **Offline editing** opens a saved text or Markdown file from an approved vault snapshot, even after a disconnected restart. You can also save just one document when other files in its folder cannot be pinned. Choose **Allow offline unlock** after saving. You can edit and save an encrypted draft without a server session. Reopen the original online to review and apply it. A newer snapshot cannot silently change the draft’s starting version. Only older snapshots missing a draft binding need a new capture to enable editing.
+* **Backup & sync** has separate, default-off switches for checking and uploading. Ordinary uploads use existing folders by default and append a random suffix before the extension. A separate opt-in permits missing date folders and subfolders below the chosen backup destination. An unconfirmed creation blocks that branch for review. Transfers shows the original name. New names in two-way sync still require confirmation. The next scheduled check survives relaunch. Scheduled Photos checks page through up to 20,000 asset identifiers. Manual review still accepts up to 500 assets.
+* **Encrypted camera backup** accepts Photos or a Files source in a nested vault folder. Choose **Use Photos** to include local photos and videos taken after setup. Full Photos access is required. Review up to eight originals from Photos or 16 files from Files, then approve unique encrypted names. **Back up while open** lasts for the review. **Back up on vault unlock** separately approves checks on later online unlocks and every 15 minutes while the vault stays open. Pause stops this run. Closing the vault stops new uploads. With App Lock off, a scheduled upload or a manual upload with **Finish manual uploads in the background** enabled can finish sending one encrypted file already in progress for up to 20 seconds. After a lost reply, **Check interrupted uploads** verifies the encrypted file without sending it again. Native acceptance is pending.
+* **Scan** in an unlocked online vault saves a PDF or a single JPEG in the current folder. Save pending text edits before opening the camera. Online JPEG, PNG and PDF previews accept up to 32 MiB. Individual offline media also allow 32 MiB. **Save snapshot** allows up to 512 MiB of ciphertext on disk across eligible files.
+* **Copy within vault** opens the folder picker in the current vault. Choose **Copy here** and review the proposed name. The source stays in place. Copies use the selected cloud revision and accept nonempty originals when there is enough temporary storage. Local draft text stays on this device. Copying folders and copying between vaults remain unavailable.
+* In an unlocked online vault use **New folder** or hold an item and choose **Move within vault** or **Rename**. Review the full name, including its unique ending. Another client could still change the source or destination during the operation. If the result is uncertain, check both locations. Snapshots and drafts retain their original paths.
+* **Upload file** prepares a single encrypted copy per folder from Files. Reopen the folder after an interruption to approve a prepared copy or verify a submitted one. **Save to Files** exports an unencrypted copy after a warning. A partial download can resume for the same version. Both actions support nonempty files larger than 512 MiB when space permits. Offline pin and preview limits are separate.
+* **Recover a version** saves a checked earlier text or Markdown revision to a separate local draft. **Save as** in an unlocked online vault can create a new encrypted sibling from a saved draft. Both leave the original file untouched.
+* **Deleted files** can select a full list or the first 20 entries for explicit review. A second confirmation is required. A refresh clears the selection. For eligible individual files, **Restore with a unique name** shows a proposed filename in the original folder. Confirm once. Check the original folder after an uncertain result. Restoring under the original name remains unavailable.
+* **Wi-Fi & certificates** offers a memory-only client certificate and a cellular switch for Files listings, previews, Search, server thumbnails and reviewed offline downloads. Gallery also applies these choices when rechecking a folder or opening an item. Sign-in and unrelated requests retain their own settings. For one sign-in, **Local address on Wi-Fi** can route supported reads over a chosen network while keeping the public HTTPS name. **Use local address for file changes** separately enables Files picker uploads, folder creation, rename, copy, move and single-file deletion. Use either the local route or the client certificate. Native testing is pending.
+
+* **Select** up to 20 ordinary items from one folder to review a copy, move or deletion. Occupied names are skipped. Stop leaves earlier changes in place. **Save copies to Files** exports supported files up to 16 MiB each. Choose a folder and confirm. Files manages the exported copies independently.
+* **Restore version** replaces an eligible ordinary file with the selected historical contents after confirmation. It requires a nonempty revision up to 100 MiB, a verified current version and an eligible resource ID. Saving a local draft remains a separate action.
+* **Encrypted Spaces** and **Encrypted Folders** offer Add in their online lists. Creation checks an empty root and reads back its integrity proof. If setup stops, inspect the proposed location before trying again. Unlock a project Space to manage members, name, description or storage limit where supported. The server sees these details. Use **Share encrypted folder** to grant view and download access to an internal user or revoke a direct grant. Send the password separately. An encrypted folder root can be renamed only when Raiun can rule out saved data tied to the old path.
+* **Move to Raiun Trash** shows the exact new name. The trash folder is inside the same vault. To recover an item, open that folder and choose **Move within vault**. This is independent of Deleted files and has no automatic expiry.
+* **Edit text online** handles eligible encrypted text and Markdown up to 32 MiB. Larger drafts require an online vault to reopen. The offline editor and snapshot text limit stays at 256 KiB.
+
+The [mobile screen comparison](MOBILE-SCREENS.md) covers 43 user journeys. A Raiun browsing location in Apple Files still needs separate extension and materialization checks. The existing picker and export flow works on explicitly selected copies.
+
+The local tests use synthetic files and platform adapters. Native acceptance is pending. See [backup and vault behavior](architecture.md) and [phone checks](PHONE-TESTING.md).
+
+### December 20 two-way sync upload safeguard
+
+The native two-way sync transport supplies a verified upload body stream
+once and refuses replacement and resumed streams. The conditional write,
+readback and pending edit rules still apply. Ordinary one-way backups keep
+their file-backed upload transport. Local tests cover a single body read,
+a replaced stage, a nonzero resume offset and an empty file.
+[Simulator run 50605135231](https://github.com/phillip9933/raiun/actions/runs/50605135231)
+passed 95 focused core tests on each of iOS 18.5 and 27.2 at `dddcd3d5`.
+The disposable HTTPS fixture verified one empty create, one empty replacement
+and one nonempty replacement per simulator with the expected preconditions.
+The successful responses do not establish retry behavior after a lost reply.
+
+### December 20 local changes following the simulator candidate
+
+Against Android’s local beta 14, manual review starts empty. **Select
+changes** and **Select changes in subfolders** include new files, verified
+device edits that will replace the original cloud file, and eligible cloud
+edits saved under a separate local name. Check the paths, sizes and direction
+before **Apply changes**. All selected parents pass preflight before transfer.
+Each file is checked again. A delayed credential refresh or read cannot
+extend the comparison’s three-minute deadline. Submitted writes still need
+verification. Unconfirmed replacements retain a pending marker. Recompare
+before proceeding. Conflicts and restores are separate actions.
+
+**Select folders** reviews up to eight proposals under the same parent.
+Only empty folders are created. A fresh comparison is required for the
+contents. Two-way sync requires manual confirmation for new cloud names on both platforms.
+Ordinary one-way backups keep their own rules.
+
+Gallery refresh reauthorizes the visible page first. Unverified tiles, old
+counts and navigation stay hidden while the global order is recalculated.
+The encrypted editor offers to save before closing. Compact keyboards have
+a **Done** action and the paged editor retains the full draft. Camera review
+can use a dedicated Files folder. Equivalent source names block the scan.
+Encrypted camera uploads with unique names are a later addition described above.
+
+**Send draft** includes unsaved changes from named new drafts and existing
+ordinary text, Markdown and OpenCloud notes. Creating a copy is a separate
+confirmation. The sender verifies the encrypted bytes before showing the
+code. A package saved from the Personal root can be opened from **Offline**
+with its code, even after a disconnected launch. The app checks the saved
+account, location and local copy again before creating a separate draft.
+A request to sign in or an ambiguous Personal Space blocks import. Older
+copies without an origin require a current Personal listing. Native and
+cross-device acceptance remain open. Android v1 excludes vault drafts.
+
+The portable tests covered a missing or changed root, account and access
+changes, removal, replacement, repeat import and offline reopening. Local
+tests also checked that account removal releases its share of background
+time before transfer cleanup and that a second account keeps its transfer.
+The camera planner withdraws a stale folder selection and retains the saved
+setup. A temporary provider failure allows another review. These checks use
+platform adapters. The current Apple app and provider behavior need native
+verification.
+
+The local Linux suites passed 248 sync, Gallery and backup tests, 157 linked
+vault, DAV and related tests, and nine separate v1 codec tests. The harnesses
+use synthetic data and platform adapters. All 60 Android automatic decisions,
+six capacity rows and eleven large-file rows matched. These revisions need
+native compilation and UI checks. Earlier results below describe their
+respective candidates.
+
+### December 20 paged vault editing and camera source binding
+
+The encrypted source editor supports pages of about 32 KiB within the
+existing 256 KiB total. Saving combines all pages, keeps the original draft
+base and seals the complete source. A pending edit prevents discarding the
+saved draft. New camera review setups preserve their original activation
+when another backup changes. A moved or replaced source folder requires
+a new setup. The older format still checks the full backup profile revision.
+
+Local checks covered the source model, a linked-vault save and reopen, a
+re-pin to a newer cloud version, protected camera activation and the
+camera review controller. The later session backup option is described above.
+Larger encrypted edits, unattended encrypted uploads, native layout and Files
+provider validation remain open.
+
+### December 20–21 local vault and automatic folder follow-up
+
+An unlocked vault can save one complete encrypted snapshot of the selected
+folder and its descendants, including hidden files. It replaces the previous
+snapshot for that vault. The foreground capture holds at most 128 files,
+64 directories and 512 MiB of ciphertext on disk. Supported text and Markdown
+are limited to 256 KiB per file. JPEG, PNG and PDF allow 32 MiB each within that total. Browse saved
+versions after a fresh online unlock. A separate **Allow offline unlock**
+opt-in permits password-only access to one snapshot per sign-in
+through Settings with an active account. Approval is tied to the exact
+generation and revoked on replacement or removal. Offline access cannot detect
+unseen password or revocation changes. Individual downloads and drafts remain
+separate. Capture runs in the foreground.
+
+For up to 256 eligible changes in matching subfolders, **Select changes
+in subfolders** lists relative paths, sizes and directions. Each confirmed
+selection can contain up to eight files and 128 MiB combined. The picker
+disables additions that exceed either limit. No copy starts until confirmation.
+The app checks all selected folders before the first transfer and checks
+each file again before copying. A new scan invalidates the previous selection.
+Conflicts, restores and uncertain transfers require individual review.
+
+Camera review now retains the selected Files source, vault destination and
+activation date in protected account storage. Reopening requires the same
+source settings and verified vault destination. It reviews stable direct media
+in pages of 16. Each page checks the source and destination again.
+Original-name encrypted uploads still need verified create-only support. The reader
+and editor preview Markdown in 16 KiB pages within the 256 KiB file limit. Page boundaries can affect formatting.
+
+Automatic sync offers a separate, default-off option to create empty folders
+on the device when matching subfolders are enabled after a fresh root
+comparison. Contents wait for the next check. No automatic cloud folder
+creation, restores or deletions are enabled. Edits require separate consent.
+An uncertain folder creation pauses the pair until the user checks both
+folders, disables automation, compares and explicitly enables it again.
+The local Swift test harness passed 169 sync and backup cases and 126
+vault, reader, DAV and related cases. The latter linked the real Rust vault
+bridge. It used synthetic identities, a test Keychain and Linux file metadata.
+The controller check confirmed that Back during a PDF page change returns to
+the listing and that a revoked approval prevents the listing from reopening.
+The PDF renderer was simulated. The 77 shared Android planning, capacity and
+large-file rows matched. The native Swift package still requires Apple
+CryptoKit. SwiftUI compilation, Keychain access, real Files providers,
+physical devices and live transfers remain unverified for this follow-up.
+
+### December 20 encrypted text and camera review
+
+After a live vault unlock, iOS can open a saved text or Markdown file
+with encrypted drafts, local Markdown preview and explicit
+conditional replacement. The edit limit is 256 KiB. The draft retains its
+base version if the cloud file changes. Confirmed writes require matching
+identity, version and ciphertext before the original is replaced, then
+readback before draft removal.
+
+Encrypted camera backup review can select a saved Files folder and look
+for stable new media in a verified vault subfolder. The protected setup
+persists across launches and is revalidated before review. Opening the review starts no uploads. The iOS editor now supports saving
+a draft as an encrypted sibling. Android also offers larger online page edits
+and background operation. Both limit offline encrypted drafts to 256 KiB. Exact-name creation requires a verified server guarantee. Native, Files
+provider and live-server testing remain pending.
+
+### December 20 File checks
+
+The drawer and folder menu now open **File checks** with **Duplicates** and
+**Search text**. Duplicates starts with downloaded files. Choose **Cloud
+files** for server checksum candidates. An optional subfolder scope applies
+to either mode. Cloud checks list ordinary descendants and recheck versions.
+Local checks use exact saved copies from previously browsed subfolders.
+The persisted Gallery catalog keeps media metadata only, so local text
+search in other subfolders requires browsing them in the current session.
+The check begins only on request.
+
+Scripted DAV tests passed for cross-folder grouping, hidden and encrypted
+exclusions, version changes, duplicate identities and access revocation.
+Local catalog tests verify descendant selection and removal of old paths.
+Native navigation, layout, Files access and live acceptance remain pending.
+
+### December 20 automatic subfolder sync
+
+**Include matching subfolders** extends an automatic schedule only after new
+consent and a fresh root comparison. It checks matching ordinary folders on
+both sides, confirms the complete bounded tree and checks the exact parent
+again for each transfer. With **Sync edits** on, the same consent and
+verification rules apply at all selected levels. Uploads under a new name
+and cloud folder creation stay manual. Empty device folders have their own
+opt-in. The Android team confirmed that the current OpenCloud code
+still lacks a verified atomic create guarantee.
+
+Local tests cover root-only consent, nested downloads and edits, shared
+transfer limits, directory aliases, replacement during a download and
+interrupted receipt recovery. Native SwiftUI, Apple Files providers and live
+transfers remain unverified.
+
+### December 20 local two-way sync follow-up
+
+The working tree on `18ac9d97` adds **Sync edits** as a separate opt-in
+after comparing the paired root. Existing automatic downloads retain their
+scope. Stable, nonempty device edits to previously synced files use a
+conditional replacement and readback. Changed cloud files save beside an
+unchanged local original. Both-edited conflicts, interrupted writes and
+restores require review. No automatic new-name upload is enabled. The Android
+team still lacks evidence for atomic create across concurrent writers on
+OpenCloud 9.2.0.
+
+Local Linux checks passed 144 policy, controller and file tests, 78 scripted
+DAV and comparison tests, and 34 project script tests. The synthetic paths
+cover lost responses, interrupted publication, renewed consent, revocation
+just before replacement, provider identity changes and conflict handling.
+The shared planner, capacity and streaming outputs matched all 77 Android
+fixture rows. The planner comparison uses both directions for new files.
+The live controller still requires manual creation of new cloud names.
+Native compilation, SwiftUI, Files and live transfers remain unverified.
+
+### December 20 local backup follow-up
+
+The local iOS changes on top of `18ac9d97` implement the four one-way
+initial backup choices from Android issue #103 for folders and camera
+originals. New and legacy profiles start with **All files**. **New files
+only** uses a local starting point, including for a folder saved paused.
+**Only upload missing files** skips occupied names without fetching their
+contents. **Skip identical files** requires a version-bound comparison,
+a second source read and fresh destination checks. Neither permits an
+overwrite. **Cancel all conflicts** ends the remaining reviewed run on iOS.
+Automatic one-way uploads can be disabled independently of scheduled checks. Manual transfer
+history and two-way sync remain separate.
+
+Opt-in foreground automatic downloads now offer **Only while charging**.
+Unknown power defers the pass. Power loss cancels it. Server-side atomic
+creation is still unverified, so new device files need manual upload.
+
+Linux synthetic tests passed 124 local policy, controller and file cases
+and 78 scripted DAV and comparison cases. The 34 Python project checks
+also passed. Apple frameworks, Files grants, Photos access, battery
+notifications and real uploads were simulated or omitted. SwiftUI,
+accessibility, native compilation and phone acceptance are pending.
+No new install was made in this pass.
+
+### December 14 local follow-up to Android beta 12
+
+The local changes after `18ac9d97` have synthetic Linux coverage only.
+The 11 shared file lengths and SHA-256 values, 60 planner decisions and
+six batch-capacity cases agree with the Android fixtures. Synthetic app
+checks cover disabling downloads and losing foreground or account access
+during a transfer.
+
+A synthetic same-size change to a private stage reached the upload transport
+for both creation and replacement when the damage preceded the file metadata
+snapshot. The uploader now verifies the staged SHA-256 again before PUT.
+Both cases stopped before transmission. A damaged server copy also left
+the original file intact and no partial copy. These checks used scripted
+transports and temporary directories.
+
+The installed SE build remains `21541d90`. Native SwiftUI, Apple Files provider
+behavior, AVFoundation metadata and on-device transfers with the new
+features still need verification.
+
+| Area | Local evidence | Remaining work |
+| --- | --- | --- |
+| Manual two-way sync | Compare matching subfolders recursively on request. Open a result to review its files. The 257th untracked history branch stays read-only. A synthetic nested transfer copied one file in each direction, verified both and refused replay. The grouped review also passed for two different parent folders. Scripted DAV and local tests reject changed ancestors and changed sources before PUT. | Real provider, server and provider alias checks remain open. |
+| Large transfers | Local hashing and staged transfers use 64 KiB chunks. Manual groups keep the eight-file, 128 MiB limit. Larger files can run individually. | Native URLSession, protected storage, provider capacity and interruptions on hardware. |
+| Automatic sync | Root comparison and consent required. Foreground, unlocked, unmetered checks support new cloud downloads. Separate options cover charging, matching subfolders, verified edits and empty device folders. | New-name uploads need atomic creation evidence. Cloud folder creation and background schedules remain unavailable. Ambiguous local creation requires manual review and renewed consent. Native power, network and cancellation checks are pending. |
+| Missing folders | All 56 proposal decisions matched the Android fixtures. Manual confirmation creates up to eight selected empty folders in one parent. Tests checked exact names, stale sources, prior history and a fresh review before any contents move. | Test with real Files providers and a live server. The server cannot atomically bind MKCOL to the parent ID. |
+| Matching originals | Explicit byte checks on pages of up to eight, independent of whether a conflict-copy name is free. Equal files advance history together. Android and Swift agreed on 60 base decisions, 18 filename comparisons and 10 conflict-copy names. | Native review, cancellation and larger real folders. |
+| Account Gallery | All Spaces, Current folder and Selected Spaces, hidden-file policy, videos off by default, refresh, scene and version checks, saved and cloud posters. Swift and Android matched 40 synthetic Gallery outputs across two time zones. Grouping before pagination matched the full 141-photo Android order in 12-item windows. A protected per-sign-in cache now retains ordinary media and ancestor metadata. | Native cache protection, layout, large offline collections and real saved-media metadata still need verification. |
+| Other parity | Ordinary foreground transfers, bounded encrypted Markdown editing, paged preview, encrypted snapshots and durable camera review setup are in local source. | Larger vault edits, unattended encrypted uploads, Files provider, durable background transfers, Share extension signing and device acceptance remain open. |
+
+The [earlier batch-copy build](https://github.com/phillip9933/raiun/actions/runs/49092702965)
+at `18ac9d97` passed on iOS 18.5 and 27.2. Each ran 1,016 core tests and
+passed 172 app and 20 UI tests, with one physical-only check skipped.
+The local recursive comparison, folder creation and Gallery changes came later.
+
+The [conditional upload matrix](https://github.com/phillip9933/raiun/actions/runs/49089632971)
+passed on both simulator versions at `d1ecdce3`, including the unmodified
+drawer regression. Each passed 172 hosted and 20 UI cases with a single
+physical-only skip. The earlier timeout at `5bcad861` remains recorded.
 
 ### December 13 follow-up to Android beta 11
 
@@ -44,8 +323,10 @@ precondition failures and a successful replacement need native acceptance.
 **Review new files** groups two to eight new files for an explicit foreground
 copy after showing the user the name and direction of each transfer. The local
 tests cover a mixed upload and download, changed pending files, an interrupted
-batch and preview expiry. The SE still needs a mixed batch check. This does
-not enable automatic sync, nested folders or propagation of deletions.
+batch and preview expiry. The SE still needs a mixed batch check.
+Manual subfolder navigation followed this build. The December 14 candidate
+adds opt-in foreground downloads for new files in the paired root.
+Deletion propagation remains disabled.
 
 ### December 13 local review
 
@@ -77,8 +358,8 @@ algorithm shared by the group. Missing or incomparable evidence can
 leave results incomplete. A check accepts at most 2,048 files and a
 16 MiB DAV response. The existing local check still hashes downloaded
 copies on the device. Android can compare files in different folders.
-Cross-folder checks, live folder acceptance and native UI validation
-remain open on iOS.
+See the December 20 follow-up for iOS cross-folder checks. Live folder
+acceptance and native UI validation remain open.
 
 [Android design reference](../../android/docs/SHARED-DESIGN.md)
 
@@ -105,9 +386,9 @@ drawer separately because the hosted test fixture does not offer Vaults.
 | Backup & sync | Drawer and iPad sidebar open one destination with Backups and Two-way sync tabs. Manual sync uses a separate pair list and explicit foreground copies. | See the December 13 follow-up for limits and pending checks. |
 | Backup health | Foreground folder backup reports the reviewed file count and the current upload. Known byte totals permit determinate progress. | Historical counts by profile, scheduled scans and durable background progress still need work. A completed transfer does not verify remote integrity. |
 | Photo and media timelines | Group photos or photos and videos in the current folder by local modification day. Show elapsed time on saved MP4 and MOV tiles when the poster reader can load it. Invalidation and eviction remove the duration with the poster. | Verify duration, playback, touch targets and return to the previous view on SE. A server thumbnail alone carries no duration. The timeline does not use EXIF capture dates. |
-| Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | Test real saved copies and cancellation during App Lock. Recursive search and vault files are outside this scan. |
+| Duplicate files and text search | Check visible, version-matched downloads on request. Compare contents by SHA-256 or search decoded text. Opening a result uses the normal file preview. | See the December 20 follow-up for optional subfolders. Test real saved copies and cancellation during App Lock. Vault files remain outside this scan. |
 | On-device recognition | Optional English and Japanese text recognition in downloaded JPEG, PNG and PDF files. The switch starts off. | The synthetic recognition checks passed in both simulators on `725c5a9c`. Physical testing with synthetic files remains open. Encrypted documents are excluded. |
-| DraftContinuation and DraftHandoffCodec | Send draft creates a separate encrypted file in Personal from a saved text, Markdown or OpenCloud note draft. Opening the package in the Personal root requests the code and creates a new local draft. | Twelve native checks passed per simulator, including a Java v1 fixture. Test the native screens and transfers between signed-in devices in both directions. Sending edits of existing server files and vault drafts remains open. |
+| DraftContinuation and DraftHandoffCodec | Send draft includes current edits from new and existing ordinary text, Markdown and OpenCloud notes in an encrypted copy in Personal. Open the package in Personal or its saved copy in Offline and enter the code to create a new local draft. | Twelve native checks passed per simulator, including a Java v1 fixture. Test the native screens and transfers between signed-in devices in both directions. Verify pending edits and readback on Apple platforms. Vault drafts are excluded from v1. |
 
 The [compact text run](https://github.com/phillip9933/raiun/actions/runs/48931302166)
 at `725c5a9c` passed 135 of 136 focused cases on each simulator. The iOS 18.5
@@ -118,7 +399,7 @@ and synthetic scan review. The simulator does not exercise the camera.
 
 Draft transfer uses the Android v1 server and Personal drive binding. The
 sender checks the saved revision and creates a random .raiundraft file with
-a create-only upload. The code appears after acknowledgement. Closing the
+a create-only upload. The code appears after acknowledgement and verified byte readback. Closing the
 sheet, losing activity or starting capture drops the displayed code. Keep it
 separate from the file. A code can open the same file again. Each import
 creates a new local draft. The app never removes the remote file automatically.
@@ -143,7 +424,7 @@ changing the destination after capture. JPEG batches offer an explicit
 foreground retry for pages known to be unsent after a preflight failure.
 The Linux harness covered 168 combinations with a simulated transfer service.
 Camera capture, folder selection and actual transfers still need an SE check.
-Recovery after relaunch and scanning into encrypted folders remain open.
+Recovery of an interrupted scan after relaunch remains open. The later vault scanner is described above.
 
 The Android work following beta 6 also covers manual two-way folder sync,
 encrypted camera backup, offline encrypted editing and additional cross-device
@@ -468,12 +749,12 @@ size limits. Native gesture and accessibility checks are pending.
 
 The encrypted PDF preview candidate renders a single page at a time in
 memory. It offers page navigation and the same zoom controls as image
-previews. It accepts up to 128 KiB of authenticated PDF content and up to
+previews. The online reader now accepts up to 32 MiB of authenticated PDF content and up to
 100 pages. Each displayed bitmap is limited to 2,048 pixels per edge and
 four million pixels total. Raiun keeps the encrypted snapshot for page
 changes and releases the decrypted input after rendering. Password-protected
 PDFs and larger documents are outside the current preview scope. All six
-native Quartz tests passed on iOS 27.2, including rotated authenticated
+earlier native Quartz tests passed on iOS 27.2 at the 128 KiB limit, including rotated authenticated
 content and tamper rejection. Physical page navigation is pending.
 [Simulator results](https://github.com/phillip9933/raiun/actions/runs/48676479972)
 
@@ -695,9 +976,9 @@ existing exclusions and date rules. Earlier saved profiles open as
 providers remain open.
 
 An unlocked vault can open an eligible JPEG or PNG on tap. The preview
-uses authenticated content up to 128 KiB and produces a bitmap up to
+uses authenticated content up to 32 MiB online and produces a bitmap up to
 512 pixels per side for the owning active scene. Inline thumbnails,
-larger images and encrypted offline copies remain open. Native rendering
+and larger source dimensions remain open. Individual offline media now allow 32 MiB. Native rendering
 and device acceptance are pending.
 
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected
@@ -769,8 +1050,7 @@ For ordinary downloads, the follow-up can request a short iOS continuation
 period after the server response passes validation and protected staging
 has started. The initiating scene must still be active, and App Lock must
 be off. The normal offline commit checks still apply. Expiry cancels the
-transfer. Durable restart recovery and automatic backup scheduling remain
-open. Native and physical validation are pending.
+transfer. Durable restart recovery remains open. One-way backup scheduling is separate. Native and physical validation are pending.
 
 At `8521b02`, iOS 18.5, iOS 26.5 and iOS 27.2 iPhone SE each passed 695 core
 and 187 selected native tests. Each simulator reported one physical-only
@@ -939,7 +1219,7 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | Android feature | Android evidence | iOS implementation and tests |
 | --- | --- | --- |
 | OpenCloud sign-in, browser-based OIDC/PKCE, saved accounts and account switching | `feature/auth`, `feature/account`; `docs/AUTHENTICATION.md` | Partial source: app-password connection, account storage and AppAuth/PKCE flow. Hosted auth/session cases are included in the 158 passes per completed lane at 98009d5; live sign-in and Keychain acceptance remain pending. |
-| Wi-Fi-specific server routing and scoped TLS client certificates | `feature/settings` and `docs/SERVER-CONNECTIONS.md` | Server connection can test one selected PKCS#12 certificate against the active account server. It imports the identity into memory, uses system trust, and checks the active account and scene. The iOS 26.5 simulator passed eight tests, including the synthetic TLS 1.3 exchange and server-side checks for requests that must carry no identity. The device picker and real server acceptance remain open, as do Wi-Fi-specific routing and certificates for ordinary account traffic. [Native TLS run](https://github.com/phillip9933/raiun/actions/runs/48684983645) |
+| Wi-Fi-specific server routing and scoped TLS client certificates | `feature/settings` and `docs/SERVER-CONNECTIONS.md` | Server connection can test one selected PKCS#12 certificate against the active account server. It imports the identity into memory, uses system trust, and checks the active account and scene. The iOS 26.5 simulator passed eight tests, including the synthetic TLS 1.3 exchange and server-side checks for requests that must carry no identity. The local candidate extends certificate use to selected Files reads. Chosen-network routing is in local source. Device picker, live server, Wi-Fi routing acceptance and other certificate-bound requests remain open. [Native TLS run](https://github.com/phillip9933/raiun/actions/runs/48684983645) |
 | Account identity and per-account color; app lock; appearance, language and file-opening preferences | `feature/account`, `feature/settings`, `core/security`; `docs/SHARED-DESIGN.md` | iOS has account colors, light/dark/system appearance and native app-language settings. The palette candidate brings Android's five named presets and three custom colors to Settings. System color pickers and optional hex input edit a draft that applies on Save. The selected palette retains separate light and dark contrast. The focused App Lock source passed five SE simulator journeys. The combined source adds the Settings activation and delay controls through device authentication. Updated palette, combined native and physical acceptance are pending. |
 | Ordinary folder file display | `feature/settings`, `feature/files`, `core/ui` | iOS has local switches for size, modification date, extensions and dot-prefixed names in Files. The size and date controls apply to the list. Name and visibility controls apply to list and grid. Native acceptance is pending. |
 | Current-folder quick filters | `feature/files/FolderQuickFilters.kt`, `core/database/ResourceDirectoryPaging.kt` | iOS uses the current DAV listing to filter ordinary files in list and grid by media type and modification date. Name search suspends the filters until the query is cleared. Refresh keeps the filter for the same admitted account, Space and folder. Native acceptance is pending. |
@@ -948,19 +1228,19 @@ For comparison, [run 46630296597](https://github.com/phillip9933/raiun/actions/r
 | Personal files and Spaces browsing, including encrypted Spaces | `feature/files`, `feature/spaces`; `app` route composition | Graph Space discovery and ordinary DAV browsing are present. The Spaces list can create one ordinary project Space when Graph confirms create permission. The app sends a reviewed name once. It stores the operation before sending and checks the returned ID in the current account’s Spaces list before it shows success. The focused macOS checks passed for the Graph client and the operation journal in [run 48168476120](https://github.com/phillip9933/raiun/actions/runs/48168476120). Native creation, live server and phone checks remain pending. The linked vault supports password-gated encrypted Space navigation. |
 | Search, favorites, recents and offline inventories | `feature/search`, `feature/files` | Partial source: current-folder search, account-wide REPORT search, Favorites, protected per-account Recents, and the Offline catalog are implemented. Maximum Files and Maximum Search passed on the iOS 18.5 phone and SE in run 47141598337, attempt 2. Earlier tablet and ordinary UI findings remain open. Physical acceptance remains pending. |
 | Upload, download, copy, move, conflict handling, cancellation and transfer history | `feature/files`, `feature/transfers`, `core/sync` | Partial source: foreground ordinary-file downloads use protected staging and ETag/size checks before offline publication. Uploads use conditional PUT, create-only HEAD preflight, bounded responses and private staging. Picker receipts, per-account preparation/upload history, cancellation and local-cleanup retry are connected. In the run above, all 10 upload queue/recovery cases and 14 picker boundary cases passed per device; one picker and one staging physical-protection observation were skipped per device. System-picker open/cancel/reopen passed on iOS 18.5 phone/tablet and iOS 26.5 phone; the SE journey is incomplete after its individual allowance. Copy/move has a native destination browser and confirmation, checks source version and destination before sending the request, and refuses encrypted descendants. Mutation-time guarantees depend on the server. All nine core placement and seven hosted relocation cases passed per runner. Synthetic rename and copy/move edit/cancel UI cases passed in all four configurations. These tests do not prove live mutation or physical protection. Interrupted transfers are marked on restore and do not resume. Measured byte progress is integrated; three core and two hosted progress cases passed per lane, without proving real-network delegate callbacks or live server success. Local source adds confirmed cancellation of the selected account’s active uploads and downloads while keeping transfer history. The hosted regression and native interface checks remain unrun. A separate confirmed clear waits for captured work and removes completed, already-present and cancelled-download history. A new local confirmation marks only captured, settled, confirmed preflight conflicts as cancelled. Clear can then remove their history. Uncertain uploads and recovery cases stay visible. The three new hosted conflict cases passed on iOS 18.5; native interface checks remain pending. Picker PUTs can request a short iOS continuation period when App Lock is off. The app must be active when it submits the PUT. Native and physical validation of the continuation remains pending. The picker upload form now offers one alternate name after confirming the original name is occupied. It checks the destination again and stops if the alternate is also occupied. You can enter another name from the review without choosing the file again. Native and live verification, recovery after an uncertain upload, and scheduled or durable background transfers remain pending. |
-| Deleted-file inventory, restoration and permanent deletion | `feature/files/DeletedFilesScreen.kt`, `DeletedFilesBinTest.kt` | The read-only inventory passed 16 core and 15 hosted cases per lane at `8c29eda`. View and history exposes the native list and detail sheet. The local source adds confirmed permanent deletion for one checked item and a refresh barrier after an uncertain result. Current-source acceptance and clearing the entire bin remain pending. A safe restore needs an atomic no-overwrite server operation. OpenCloud 9 checks the destination before its Trash MOVE reaches the default POSIX driver, where rename may replace a file created after the check. Android 1.7.1 sends the same header. iOS leaves restore unavailable until the server can enforce the condition at completion. |
+| Deleted-file inventory, restoration and permanent deletion | `feature/files/DeletedFilesScreen.kt`, `DeletedFilesBinTest.kt` | The read-only inventory passed 16 core and 15 hosted cases per lane at `8c29eda`. View and history exposes the native list and detail sheet. The local source adds confirmed permanent deletion for up to 20 individually checked items and a refresh barrier after an uncertain result. Current-source acceptance and clearing the entire bin remain pending. A safe restore needs an atomic no-overwrite server operation. OpenCloud 9 checks the destination before its Trash MOVE reaches the default POSIX driver, where rename may replace a file created after the check. Android 1.7.1 sends the same header. iOS offers a confirmed, single-file restore using a randomized leaf in the same verified folder. It refuses known collisions. The server race remains, so the original name is unavailable. |
 | Account removal and local-data cleanup | `feature/account`, `core/security` | Partial source: iOS has a durable removal journal, cancels and awaits active transfers, then removes Keychain credential, offline files, upload staging/picker copies and transfer history. Core journal and hosted recovery tests passed. Physical Keychain and active live-download removal remain pending. |
 | Shared with me inventory | `feature/shares`; `core/network/IncomingSharesClient.kt`, `SharedFolderAccessClient.kt` | The Files menu opens the selected account's Graph inventory. It shows folder, file and hidden status. Selecting a folder with a verified DAV address and current browsing permission lists its entries. Select an ordinary child folder to navigate up to eight levels below the share root. Rows stay in memory while the scene and account have access. Confirm Hide or Unhide to change the selected ordinary folder’s visibility for the current account. The list has a Show hidden folders switch. iOS refreshes server state before displaying the result. Native and live checks remain pending. |
 | Ordinary sharing, public links, shared folders, and guest invitation management | `feature/shares`; `docs/OPENCLOUD-9.md` | Native Sharing provides protected public links and ordinary user/group creation and revocation. The edit form can change a verified direct ordinary grant. It checks the grant before sending the requested permissions and checks the list again afterward. View and download remain enabled. Files can grant edit and reshare. Folders also offer add and delete. Guest invitation creation, role and expiry changes, and revocation use a separate capability-gated flow. Guest recipients use the server web client. Current native UI, live use and confirmation of server permission mapping remain pending. |
-| File and folder previews, text editing, version history, file activity and server document-app handoff | `feature/files`; `docs/SERVER-DOCUMENT-APPS.md` | Partial source: saved ordinary files and temporary online copies use QuickLook. The earlier full matrix passed the three native preview lifetime cases; the later SE dismissal/receipt case failed. Recents and preview testing on a physical device remain open. Read-only version core/admission/controller passed combined validation at `8c29eda` on all four configurations: 16 new core and 16 new hosted cases per lane. Version history now has a native read-only sheet and guarded visible Actions/context-menu entry in source, with ten native journeys and seven Actions guard cases. Integrated native, strict accessibility and Release validation remain pending; prior isolated results do not establish acceptance. Activity has a native read-only sheet and a bounded item-scoped Libre Graph client in source. Native and live checks are pending. Files can also offer Share a copy for an ordinary file up to 16 MiB. The app checks the DAV identity, version and length before opening the system share sheet. The iOS 18.5 focused checks passed for the data handoff and revocation in [run 48170073114](https://github.com/phillip9933/raiun/actions/runs/48170073114). System recipient choice and device tests remain pending. Ordinary text editing, protected per-account drafts and conditional replacement are connected in local source. iOS adds a native Markdown preview in the ordinary editor. It formats headings, lists and text locally. Links and images have no actions. New local table layout uses Foundation’s table attributes. Columns scroll at ordinary sizes and rows wrap at accessibility text sizes. Hosted and native verification of the table layout remains open. Files can start an ordinary plain-text or Markdown draft in a verified folder. The Offline tab can reopen either format and the editor previews Markdown locally. The user reviews the exact saved revision and its original ordinary folder before submitting it through the create-only queue. An interrupted send records the filename and requires a destination check before a new attempt. Existing ordinary `.txt` and `.md` files offer Save as for the text shown in the editor. The copy uses a different name in the same reviewed folder and keeps an independent protected draft. Native and live verification remain pending. The editor for an existing ordinary OpenCloud note can use Save as to create an independent copy with a distinct name in the same reviewed folder. The focused iOS 18.5 checks passed for typed storage, replay protection and copy naming in [run 48184967139](https://github.com/phillip9933/raiun/actions/runs/48184967139). Live and phone checks remain pending. The offline iOS viewer imports one local OpenCloud note and opens read-only. Source adds explicit editing and create-only Save a copy to a folder chosen in the system Files picker, preserving original bytes when the snapshot is unchanged. An isolated iOS 27.2 SE fixture verified the pinned Android editor handshake. Native app, file provider and physical acceptance remain pending. Existing ordinary server notes now open read-only through the same viewer after a version-checked read. New OpenCloud note drafts can be edited and saved on this device, using typed protected storage and the same rich editor. A saved note draft can be explicitly uploaded to its original ordinary folder through the create-only queue. An uncertain send requires a separate destination check before another upload. Existing ordinary server notes now offer Edit and keep a protected local draft. The editor checks the current file version before it queues a replacement. When a newer server version exists, the user must review it before continuing with the draft. The focused iOS 18.5 checks passed for the editor bridge, reader and local import. The Swift core checks passed for versioned draft recovery. The end-to-end conditional replacement, Save as to another server folder, live and phone checks remain open. Ordinary file Details shows dimensions and available camera metadata from a matching protected offline image up to 32 MiB. The read requires the same account, Space, current revision and scene. It performs no network access and does not display location or device identifiers. Native checks of this feature are pending. Historical read preflight and a native temporary Quick Look handoff are connected in source, with strict revision/body validation and no Offline, Transfers or Recents entry. New hosted boundaries are prepared, not executed; native historical presentation, document-app handoff and current-source acceptance remain pending. The OpenCloud 9.0 and 9.2 in-place restore endpoint drops the conditional request that protects newer edits, so iOS leaves that action unavailable. |
-| Encrypted folders and Spaces: password unlock, optional biometric access, browsing, preview, editing, scanning, copy/move and management | `app` vault route; `core/crypto`, `core/security`, `core/sync`; `docs/ENCRYPTED-VAULTS-PLAN.md`, `docs/ENCRYPTED-SECURITY-REVIEW.md` | The linked app contains the Apple codec and notices. The isolated native codec check passed in [run 47264107688](https://github.com/phillip9933/raiun/actions/runs/47264107688). The latest source adds **Encrypted Folders** to the current folder's menu. Whole Spaces and nested folder vaults use password unlock, read-only browsing and an in-memory preview for small authenticated text files. Nested entry confirms Graph, the ordinary parent and the selected child's DAV identity and integrity token. Physical acceptance of the biometric unlock flow, legacy proof fallback and encrypted writes remain pending. |
-| Encrypted offline access and prepared background transfers | `core/sync` and encrypted-vault docs | Source adds explicit retention for one eligible encrypted file at a time. After a fresh online root check, directory listing and unlock, the current saved revision can open locally. The existing 128 KiB plaintext preview limit applies. The app stores authenticated ciphertext in its private account storage and removes it with the account. Native tests and device acceptance are pending. Folder retention, fully disconnected vault launch, prepared background transfers and safe upload resume remain open. |
-| Folder and camera backup with date-based destinations, exclusions and pause controls | `feature/files`, `core/sync` | Source connects foreground folder backup with protected Files grants, dates, exclusions, pause controls, a reminder to review again after an interruption, and confirmed create-only upload. Camera backup adds a date-range review and confirmed foreground copy of locally available originals under full or limited Photos access. The iOS app can save a date range and an unmetered-network preference for each account. Reopen the same folder to use the saved settings in a new review. The unmetered preference also applies to foreground folder backup. Live Photo components use separate transfers. Saved folder profiles can edit their exclusions with revision-checked local persistence and a new review before upload. Native validation of this editor remains pending. Scheduling, change tracking and native, live and physical acceptance remain pending. |
-| PDF/JPEG scan to ordinary or encrypted locations | `feature/files`; pinned scanner artifact in `apps/android/third_party` | Add → Scan opens the camera, then offers the format, filename and folder. Multipage PDF, single JPEG and a foreground batch of up to 20 JPEG files use protected create-only uploads. Four portable flow tests passed. Camera, destination changes and batch upload need device checks. Restart recovery and encrypted scans remain pending. |
+| File and folder previews, text editing, version history, file activity and server document-app handoff | `feature/files`; `docs/SERVER-DOCUMENT-APPS.md` | Partial source: saved ordinary files and temporary online copies use QuickLook. The earlier full matrix passed the three native preview lifetime cases; the later SE dismissal/receipt case failed. Recents and preview testing on a physical device remain open. Read-only version core/admission/controller passed combined validation at `8c29eda` on all four configurations: 16 new core and 16 new hosted cases per lane. Version history can save eligible earlier revisions as local drafts or replace verified ordinary files after confirmation. It has a native sheet and guarded visible Actions/context-menu entry in source, with ten native journeys and seven Actions guard cases. Integrated native, strict accessibility and Release validation remain pending; prior isolated results do not establish acceptance. Activity has a native read-only sheet and a bounded item-scoped Libre Graph client in source. Native and live checks are pending. Files can also offer Share a copy for an ordinary file up to 16 MiB. The app checks the DAV identity, version and length before opening the system share sheet. The iOS 18.5 focused checks passed for the data handoff and revocation in [run 48170073114](https://github.com/phillip9933/raiun/actions/runs/48170073114). System recipient choice and device tests remain pending. Ordinary text editing, protected per-account drafts and conditional replacement are connected in local source. iOS adds a native Markdown preview in the ordinary editor. It formats headings, lists and text locally. Links and images have no actions. New local table layout uses Foundation’s table attributes. Columns scroll at ordinary sizes and rows wrap at accessibility text sizes. Hosted and native verification of the table layout remains open. Files can start an ordinary plain-text or Markdown draft in a verified folder. The Offline tab can reopen either format and the editor previews Markdown locally. The user reviews the exact saved revision and its original ordinary folder before submitting it through the create-only queue. An interrupted send records the filename and requires a destination check before a new attempt. Existing ordinary `.txt` and `.md` files offer Save as for the text shown in the editor. The copy uses a different name in the same reviewed folder and keeps an independent protected draft. Native and live verification remain pending. The editor for an existing ordinary OpenCloud note can use Save as to create an independent copy with a distinct name in the same reviewed folder. The focused iOS 18.5 checks passed for typed storage, replay protection and copy naming in [run 48184967139](https://github.com/phillip9933/raiun/actions/runs/48184967139). Live and phone checks remain pending. The offline iOS viewer imports one local OpenCloud note and opens read-only. Source adds explicit editing and create-only Save a copy to a folder chosen in the system Files picker, preserving original bytes when the snapshot is unchanged. An isolated iOS 27.2 SE fixture verified the pinned Android editor handshake. Native app, file provider and physical acceptance remain pending. Existing ordinary server notes now open read-only through the same viewer after a version-checked read. New OpenCloud note drafts can be edited and saved on this device, using typed protected storage and the same rich editor. A saved note draft can be explicitly uploaded to its original ordinary folder through the create-only queue. An uncertain send requires a separate destination check before another upload. Existing ordinary server notes now offer Edit and keep a protected local draft. The editor checks the current file version before it queues a replacement. When a newer server version exists, the user must review it before continuing with the draft. The focused iOS 18.5 checks passed for the editor bridge, reader and local import. The Swift core checks passed for versioned draft recovery. The end-to-end conditional replacement, Save as to another server folder, live and phone checks remain open. Ordinary file Details shows dimensions and available camera metadata from a matching protected offline image up to 32 MiB. The read requires the same account, Space, current revision and scene. It performs no network access and does not display location or device identifiers. Native checks of this feature are pending. Historical read preflight and a native temporary Quick Look handoff are connected in source, with strict revision/body validation and no Offline, Transfers or Recents entry. New hosted boundaries are prepared, not executed; native historical presentation, document-app handoff and current-source acceptance remain pending. The OpenCloud 9.0 and 9.2 in-place restore endpoint drops the conditional request that protects newer edits, so iOS leaves that action unavailable. |
+| Encrypted folders and Spaces: password unlock, optional biometric access, browsing, preview, editing, scanning, copy/move and management | `app` vault route; `core/crypto`, `core/security`, `core/sync`; `docs/ENCRYPTED-VAULTS-PLAN.md`, `docs/ENCRYPTED-SECURITY-REVIEW.md` | The linked app contains the Apple codec and notices. The isolated native codec check passed in [run 47264107688](https://github.com/phillip9933/raiun/actions/runs/47264107688). The latest source adds **Encrypted Folders** to the current folder's menu. Whole Spaces and nested folder vaults use password unlock, authenticated previews, local drafts and checked replacement of eligible text files. Nested entry confirms Graph, the ordinary parent and the selected child's DAV identity and integrity token. Physical acceptance of the biometric unlock flow, legacy proof fallback and encrypted writes remain pending. |
+| Encrypted offline access and prepared background transfers | `core/sync` and encrypted-vault docs | Source adds explicit retention of eligible individual files and a bounded recursive snapshot. After a fresh online root check, directory listing and unlock, the current saved revision can open locally. Individual image and PDF downloads are limited to 128 KiB. Snapshots allow JPEG, PNG and PDF files within the shared 8 MiB ciphertext limit. Text editing supports 256 KiB. The app stores authenticated ciphertext in its private account storage and removes it with the account. Native tests and device acceptance are pending. A bounded recursive encrypted snapshot supports separately opted-in password-only offline reading and encrypted draft editing of one generation per sign-in. No background snapshot or safe upload resume is available. Offline reading cannot detect unseen revocations. |
+| Folder and camera backup with date-based destinations, exclusions and pause controls | `feature/files`, `core/sync` | Source connects foreground folder backup with protected Files grants, dates, exclusions, pause controls, a reminder to review again after an interruption, and confirmed create-only upload. Camera backup adds a date-range review and confirmed foreground copy of locally available originals under full or limited Photos access. The iOS app can save a date range and an unmetered-network preference for each account. Reopen the same folder to use the saved settings in a new review. The unmetered preference also applies to foreground folder backup. Live Photo components use separate transfers. Saved folder profiles can edit their exclusions with revision-checked local persistence and a new review before upload. Native validation of this editor remains pending. Scheduled checks and optional unique-name uploads are in local source. Encrypted backup from Photos has its own source approval, capture cutoff and foreground-only checks. Background delivery, live transfers and physical acceptance remain pending. |
+| PDF/JPEG scan to ordinary or encrypted locations | `feature/files`; pinned scanner artifact in `apps/android/third_party` | Add → Scan opens the camera, then offers the format, filename and folder. Multipage PDF, single JPEG and a foreground batch of up to 20 JPEG files use protected create-only uploads. Four portable flow tests passed. Camera, destination changes and batch upload need device checks. The vault scanner separately accepts PDF and single JPEG with a reviewed unique encrypted name. Restart recovery and native acceptance remain pending. |
 | Android file picker/provider access and incoming shared-file workflows | `core:documentsprovider`, `feature/files`, `feature/shares` | iOS uses the native Files picker. Local source stages incoming shares privately, reviews the ordinary destination and queues an explicit upload. The Share extension target and App Group need signing and device acceptance. A Files provider for browsing server files from other apps remains pending. |
-| Video thumbnails, server notifications, Space membership and home-screen folder shortcuts | `feature/files`, `feature/spaces`, `app` | Source displays bounded server thumbnails in the Files list and grid, supports confirmed dismissal of one notification or the selected snapshot of notifications and lists project Space members. The focused iOS 18.5 tests covered the dismissal controller and account authorization. Saved Items holds up to 16 ordinary files and folders per account. The same private shelf opens from Files or the generic iOS App Shortcut. A saved file is rechecked and opens through Quick Look in the admitted scene. Existing Saved Folders entries remain readable. Source adds confirmed role changes for existing members when the server advertises permission to update and both roles are supported. The app refreshes and verifies the role before reporting success. A second candidate adds a confirmed invitation for one ordinary user or group. It verifies the canonical Graph identity, checks for an existing grant, and reads back the exact new grant. Native invitation and role testing, member removal and native shortcut verification remain pending. |
+| Video thumbnails, server notifications, Space membership and home-screen folder shortcuts | `feature/files`, `feature/spaces`, `app` | Source displays bounded server thumbnails in the Files list and grid, supports confirmed dismissal of one notification or the selected snapshot of notifications and lists project Space members. The focused iOS 18.5 tests covered the dismissal controller and account authorization. Saved Items holds up to 16 ordinary files and folders per account. The same private shelf opens from Files or the generic iOS App Shortcut. A saved file is rechecked and opens through Quick Look in the admitted scene. Existing Saved Folders entries remain readable. Source adds confirmed role changes for existing members when the server advertises permission to update and both roles are supported. The app refreshes and verifies the role before reporting success. A second candidate adds a confirmed invitation for one ordinary user or group. It verifies the canonical Graph identity, checks for an existing grant, and reads back the exact new grant. Member removal also requires explicit confirmation and a fresh permission check. Native invitation, removal, role and shortcut tests remain pending. |
 | In-app Android release checks and verified APK installation | Android `README.md`, `feature/settings`, `apps/android/docs/APP-UPDATES.md` | iOS distribution and updates are planned through TestFlight for beta and the App Store for release. A signed candidate and physical update acceptance remain pending. |
-| English, German, French, Spanish, European Portuguese and Japanese; independent app-language selection | Android `README.md`, `feature/settings`, Android localized resources | The linked iOS catalog covers 290 interface keys across all six languages, including Camera backup, Share ingestion, transfer controls, JPEG batches, Saved Items, share permission forms, Shared with me and encrypted folder entry. Permission texts and the Share extension use separate catalogs. Settings opens the native per-app language choice. The remaining translations and native localized layout and device acceptance remain pending. |
+| English, German, French, Spanish, European Portuguese and Japanese; independent app-language selection | Android `README.md`, `feature/settings`, Android localized resources | The iOS catalog includes translations across all six languages, including Camera backup, Share ingestion, transfer controls, JPEG batches, Saved Items, share permission forms, Shared with me and encrypted folder entry. Permission texts and the Share extension use separate catalogs. Settings opens the native per-app language choice. The remaining translations and native localized layout and device acceptance remain pending. |
 
 The local received-folder candidate can display eligible plain UTF-8 text in memory.
 It refreshes the original share, proves its ordinary ancestry, checks the file's

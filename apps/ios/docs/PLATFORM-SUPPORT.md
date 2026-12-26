@@ -68,7 +68,7 @@ overlay load failure. The validation workflow records and checks the Simulator
 executable's actual deployment target. iPhone and iPad device builds target
 iOS 18.0. [WebKit bug 293831](https://bugs.webkit.org/show_bug.cgi?id=293831)
 
-Apple permits Xcode development and installation on a developer's own devices without paid program membership. App Store Connect, TestFlight, distribution certificates and provisioning resources require Apple Developer Program membership and account access. Raiun has no production signing or distribution setup in this candidate.
+Apple permits Xcode development and installation on a developer's own devices without paid program membership. App Store Connect, TestFlight, distribution certificates and provisioning resources require Apple Developer Program membership and account access. An internal TestFlight build of 0.1.0 was processed. Public distribution and validation of the 2.0.0 candidate are separate steps.
 
 Before claiming device acceptance, install a current-source, appropriately signed build on a physical iPhone and iPad, record exact app/build/OS identity, and exercise sign-in and server trust, account switching/removal, file browse/download/offline reopen/cancel/relaunch, locked-device storage behavior, VoiceOver and Dynamic Type. Use a dedicated test server/account and synthetic files. Record failures and unsupported cases. This project has not completed that physical acceptance matrix.
 

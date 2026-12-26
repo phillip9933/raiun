@@ -2,7 +2,7 @@
 
 This Rust static library reuses `apps/desktop/crates/raiun-vault`.
 The linked iOS development target calls the bridge for password verification,
-name decoding and session disposal. The Swift app owns network and storage
+name decoding, bounded encryption and session disposal. The Swift app owns network and storage
 access. The [C header](include/raiun_vault_bridge.h) declares the bridge functions.
 
 `raiun_vault_unlock` derives the existing rclone-compatible keys with
@@ -77,7 +77,7 @@ Recoverable Rust unwinds map to a fixed internal status; invalid pointers,
 process aborts and out-of-memory termination are outside the normal-return
 contract. The bridge installs no process-global panic hook or mutable registry.
 
-## Decode a complete small file
+## Decode a complete file
 
 `raiun_vault_decode_content` takes one complete rclone ciphertext object and
 its expected plaintext length. Obtain the length from metadata that the app
@@ -85,9 +85,15 @@ has already admitted for the exact object and version. Never calculate this
 expectation from the bytes received in the decode call. The bridge requires a
 canonical ciphertext length before decoding and verifies all content tags
 with the existing codec. An object of zero plaintext bytes has no tag in
-the rclone format, so the bridge rejects it. The limits are 131,072 bytes
-of plaintext and 131,136 bytes of ciphertext. This bounds the buffers for
+the rclone format, so the bridge rejects it. The limits are 262,144 bytes
+of plaintext and 262,240 bytes of ciphertext. This bounds the buffers for
 the candidate preview use under `DEV-LIMIT(IOS-020)`.
+
+The separate `raiun_vault_decode_media` entry point authenticates an online
+media preview or same-vault file copy. Its limits are 33,554,432 plaintext
+bytes and 33,562,656 ciphertext bytes. `raiun_vault_encrypt_scan` accepts an
+in-memory scan up to the same plaintext limit. Neither path changes the
+original text, draft or saved-file contract.
 
 The bridge clears the full admitted output buffer on entry. It copies
 plaintext only after all checks pass and leaves the unused tail at zero.
@@ -229,3 +235,36 @@ from that host. It produces no Apple linkage or build evidence.
 ```sh
 python3 apps/ios/scripts/vault_bridge_notices.py --output /tmp/raiun-vault-notices
 ```
+
+
+## Encrypt with the verified owner
+
+The writer exposes the existing codec's portable name encoder and
+transactional file writer. The edit entry point wipes its admitted input
+and creates a new private ciphertext file. It accepts one through 262,144
+plaintext bytes. The descriptor entry point borrows a regular source and
+accepts an exact length whose ciphertext fits in a signed 64-bit file offset.
+The bridge reads one block at a time and creates no plaintext staging file.
+Both entry points refuse a destination that already exists. The descriptor
+entry point stops between reads on cancellation and removes the incomplete
+ciphertext. The Swift owner also checks cancellation after the bridge returns.
+The app checks available staging space and session access before upload.
+The descriptor entry point has synthetic codec coverage.
+
+## Decrypt to private staging with the verified owner
+
+The file reader authenticates a complete local ciphertext with a trusted,
+nonzero plaintext length and a ciphertext length that fits in a signed 64-bit
+file offset. It reads a private regular input one block at a time
+and writes to a distinct empty, unlinked regular file with permissions
+`0600`. The caller keeps both descriptors live and private. The owner
+returns only after complete authentication, a size and source stability check,
+and its own cancellation check. The app must separately admit the current
+account, scene and vault before it reads or publishes any output.
+
+An authentication, cancellation or staging failure discards the admitted plaintext by
+truncation. Close the unpublished descriptor on every failure, including
+when the app withdraws admission. Unlinked staging and file protection
+limit access to partial plaintext. The reader does not promise erasure of
+physical disk blocks. A header-only empty object has no authenticated
+content block.
