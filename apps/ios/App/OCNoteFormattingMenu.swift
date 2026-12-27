@@ -1,6 +1,12 @@
 import SwiftUI
 
+@MainActor @Observable
+final class OCNoteFormattingIndicator {
+  var state: OCNoteFormattingState?
+}
+
 struct OCNoteFormattingMenu: View {
+  var state: OCNoteFormattingState? = nil
   let format: @MainActor (OCNoteFormattingCommand) -> Void
 
   @AppStorage("editor-toolbar-order.ocnote") private var savedOrder = ""
@@ -21,7 +27,9 @@ struct OCNoteFormattingMenu: View {
     Action(command: .italic, title: "Italic", symbol: "italic"),
     Action(command: .underline, title: "Underline", symbol: "underline"),
     Action(command: .strike, title: "Strikethrough", symbol: "strikethrough"),
-    Action(command: .heading, title: "Heading", symbol: "textformat.size"),
+    Action(command: .heading1, title: "Heading 1", symbol: "1.square"),
+    Action(command: .heading, title: "Heading 2", symbol: "2.square"),
+    Action(command: .heading3, title: "Heading 3", symbol: "3.square"),
     Action(command: .bullets, title: "Bulleted list", symbol: "list.bullet"),
     Action(command: .numbered, title: "Numbered list", symbol: "list.number"),
     Action(command: .tasks, title: "Checklist", symbol: "checklist"),
@@ -99,6 +107,10 @@ struct OCNoteFormattingMenu: View {
     }
   }
 
+  private func available(_ command: OCNoteFormattingCommand) -> Bool {
+    state?.available(command) ?? (command != .undo && command != .redo)
+  }
+
   private func actionButton(_ action: Action) -> some View {
     Button {
       format(action.command)
@@ -106,9 +118,15 @@ struct OCNoteFormattingMenu: View {
       Image(systemName: action.symbol)
         .font(.system(size: 19))
         .frame(width: controlExtent, height: controlExtent)
+        .background(
+          Color.accentColor.opacity(state?.active.contains(action.command) == true ? 0.16 : 0),
+          in: RoundedRectangle(cornerRadius: 10)
+        )
         .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+    .disabled(!available(action.command))
+    .accessibilityAddTraits(state?.active.contains(action.command) == true ? .isSelected : [])
     .accessibilityLabel(action.title)
     .accessibilityIdentifier("ocnote.formatting.\(action.id)")
   }
@@ -119,8 +137,12 @@ struct OCNoteFormattingMenu: View {
         Button {
           format(action.command)
         } label: {
-          Label(action.title, systemImage: action.symbol)
+          Label(
+            action.title,
+            systemImage: state?.active.contains(action.command) == true
+              ? "checkmark" : action.symbol)
         }
+        .disabled(!available(action.command))
       }
       if !hidden.isEmpty { Divider() }
       Button("Edit", systemImage: "arrow.up.arrow.down") {

@@ -17,6 +17,8 @@ check_bundle() {
 }
 check_bundle "$app" app.raiun.ios
 check_bundle "$extension" app.raiun.ios.share
+check_bundle "$app/PlugIns/RaiunQuickActions.appex" app.raiun.ios.actions
+test -s "$app/PlugIns/RaiunQuickActions.appex/RaiunQuickActions"
 test -s "$app/VaultBridgeNotices/inventory.json"
 test -s "$app/Raiun"
 echo "Verified Raiun archive identities, privacy manifests and vault notice inventory."

@@ -877,7 +877,9 @@ enum AppLockSceneHost {
               self.recordDockOwnerProbe(
                 admitted: admitted, presentationCurrent: presentationCurrent)
             #endif
-            guard presentationCurrent, self.privacy.isHidden else { return nil }
+            guard presentationCurrent, self.privacy.isHidden, host.presentedViewController == nil,
+              self.window.rootViewController?.presentedViewController == nil
+            else { return nil }
             return self.shortcutSceneEpoch
           }
         )

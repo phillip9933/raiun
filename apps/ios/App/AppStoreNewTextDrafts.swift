@@ -10,6 +10,8 @@ struct NewTextDraftAccess: Identifiable, Sendable {
   fileprivate let scene: AppLockSceneState.ID
   fileprivate let sceneRevision: UUID
 
+  var quickNoteFormatKey: String { "quickNote.format." + account.id }
+
   fileprivate var cloudAccount: CloudAccount {
     CloudAccount(id: account.id, server: account.server, displayName: account.displayName)
   }
@@ -31,6 +33,7 @@ final class NewTextDraftSession {
   fileprivate let destination: OrdinaryFolderDestination?
   fileprivate let requireCopyDestination: (@MainActor @Sendable () throws -> Void)?
   fileprivate var draftID: UUID?
+  fileprivate(set) var isQuickNote = false
 
   fileprivate init(
     access: NewTextDraftAccess, origin: NewTextDraftOrigin,
@@ -63,6 +66,37 @@ struct DraftUploadReview: Identifiable, Sendable {
 }
 
 extension AppStore {
+  func beginQuickNote(_ access: NewTextDraftAccess) throws -> QuickNotePresentation {
+    try requireLocalTextDraftAccess(access)
+    // An origin binds a draft, it never authorizes a write. Filing still
+    // needs the current folder, a fresh grant and explicit confirmation.
+    if case .failed(_, needsSignIn: true) = spaceDiscovery { throw CancellationError() }
+    let cache = try QuickNotePersonalOriginStore(library: FileLibraryDisk.root())
+    let origin: NewTextDraftOrigin
+    if let personal = draftHandoffPersonal {
+      origin = try cache.origin(for: personal, account: access.cloudAccount)
+    } else {
+      if case .loaded = spaceDiscovery { throw CancellationError() }
+      guard spaces.isEmpty, library.isAccountAdmitted(access.account.id) else {
+        throw CancellationError()
+      }
+      if let previous = try cache.load(account: access.cloudAccount) {
+        origin = previous
+      } else {
+        let saved = library.offline.compactMap { SavedDraftHandoff.origin(for: $0, in: self) }
+        guard let first = saved.first, saved.allSatisfy({ $0.matchesLocation(first) }) else {
+          throw CancellationError()
+        }
+        origin = first
+      }
+    }
+    let stored = UserDefaults.standard.string(forKey: access.quickNoteFormatKey)
+    let kind = stored.flatMap(NewTextDraftKind.init(rawValue:)) ?? .markdown
+    let session = NewTextDraftSession(access: access, origin: origin, kind: kind)
+    session.isQuickNote = true
+    return QuickNotePresentation(session: session)
+  }
+
   func openLocalTextDrafts(ownerScene: AppLockSceneState.ID?) throws -> NewTextDraftAccess {
     let admission = try appLock.captureAdmission()
     guard let account = selectedAccount, let ownerScene,
@@ -168,6 +202,44 @@ extension AppStore {
   func localTextDrafts(_ access: NewTextDraftAccess) throws -> NewTextDraftInventory {
     try requireLocalTextDraftAccess(access)
     return try library.localTextDraftDisk().list(account: access.cloudAccount)
+  }
+
+  func existingDocumentDrafts(_ access: NewTextDraftAccess) throws -> ExistingDocumentDraftInventory
+  {
+    try requireLocalTextDraftAccess(access)
+    return try TextDraftStore(library: FileLibraryDisk.root()).inventory(
+      account: access.cloudAccount, spaces: spaces)
+  }
+
+  func showExistingDocumentDraftFolder(
+    _ summary: ExistingDocumentDraftSummary, access: NewTextDraftAccess
+  ) async throws {
+    try requireLocalTextDraftAccess(access)
+    guard let context = searchContext() else { throw AccountSearchError.unavailable }
+    let transport = browsingTransport(access.account, admission: access.admission) {
+      try self.requireLocalTextDraftAccess(access)
+    }
+    let hydrator = SearchHydrator(account: access.cloudAccount, transport: transport)
+    let authorization = try await credential(access.account)
+    try requireLocalTextDraftAccess(access)
+    let location = try await checkedSearchResult(context: context) {
+      try await hydrator.resolveOrdinaryFile(
+        id: summary.itemID, url: summary.originalURL, in: summary.space, credential: authorization)
+    }
+    try requireLocalTextDraftAccess(access)
+    let disk = try TextDraftStore(library: FileLibraryDisk.root())
+    let currentRevision: UUID?
+    if summary.kind == .openCloudNote {
+      let scope = try CloudNoteDraftScope(
+        account: access.cloudAccount, space: location.space, item: location.item)
+      currentRevision = try disk.loadCloudNote(scope)?.revision
+    } else {
+      let scope = try TextDraftScope(
+        account: access.cloudAccount, space: location.space, item: location.item)
+      currentRevision = try disk.load(scope)?.revision
+    }
+    guard currentRevision == summary.id else { throw TextDraftError.changed }
+    try installSearchLocation(location, context: context)
   }
 
   func newDraftRecoveries(_ access: NewTextDraftAccess) throws -> NewTextDraftRecoveryInventory {
@@ -305,15 +377,18 @@ extension AppStore {
   }
 
   func saveLocalTextCopy(
-    _ document: TextEditorDocument, basename: String, session: NewTextDraftSession
+    _ document: TextEditorDocument, basename: String, session: NewTextDraftSession,
+    recoveryBytes: Data? = nil
   ) throws -> SavedNewTextDraft {
     try Task.checkCancellation()
     guard isLocalTextDraftSessionCurrent(session), session.draftID == nil,
       session.kind == NewTextDraftKind(copyingTextNamed: document.item.name)
     else { throw CancellationError() }
-    let saved = try library.localTextDraftDisk().createTextCopy(
+    _ = try NewTextDraftStore.copyFilename(
+      basename, kind: session.kind, differentFrom: document.item.name)
+    let saved = try library.localTextDraftDisk().create(
       account: session.access.cloudAccount, origin: session.origin, basename: basename,
-      document: document)
+      body: recoveryBytes ?? document.encodedBytes, kind: session.kind)
     session.draftID = saved.summary.id
     return saved
   }
@@ -410,6 +485,7 @@ extension AppStore {
 
   func uploadDraft(
     _ review: DraftUploadReview, session: NewTextDraftSession,
+    verifyCopy: Bool = false,
     requireOrigin: @escaping @MainActor @Sendable () throws -> Void = {}
   ) async throws -> ScanBatchUpload.Outcome {
     try Task.checkCancellation()
@@ -461,7 +537,22 @@ extension AppStore {
             _ = try self.checkedDraftUpload(review, session: session)
           }
           return credential
-        })
+        },
+        verifyWrite: verifyCopy
+          ? { authorization in
+            try lease.require()
+            try requireOrigin()
+            let client = self.makeClient(account)
+            let richNote = session.kind == .openCloudNote
+            try await self.network {
+              try await client.verifyGeneratedDocumentCopy(
+                at: review.url, in: destination.space, parent: destination.folder,
+                parentID: destination.folderItemID, credential: authorization, bytes: expectedBytes,
+                richNote: richNote, requireCurrent: requireOrigin)
+            }
+            try lease.require()
+            try requireOrigin()
+          } : nil)
     else { return .notSent }
     let library = library
     await withTaskCancellationHandler {

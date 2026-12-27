@@ -145,7 +145,10 @@ extension AppStore {
     let admission = try appLock.captureAdmission()
     let client = makeClient(destination.session.account)
     let targets = try ScanBatchTarget.review(baseName: baseName, count: count) { name in
-      try client.childURL(name: name, parent: destination.folder, in: destination.space)
+      if let workflow = try workflowScanUpload(choice, destination: destination, name: name) {
+        return workflow.logicalURL
+      }
+      return try client.childURL(name: name, parent: destination.folder, in: destination.space)
     }
     return ScanBatchReview(
       baseName: baseName.trimmingCharacters(in: .whitespacesAndNewlines), targets: targets,
@@ -184,12 +187,17 @@ extension AppStore {
           choice == nil || choice?.scope.scene == operation.ownerScene,
           !library.pendingLocalRecoveryAccounts.contains(account.id)
         else { return nil }
+        let workflow: WorkflowScanUpload?
+        do {
+          workflow = try workflowScanUpload(choice, destination: destination, name: target.name)
+        } catch { return nil }
         return library.upload(
           generated: page, maximumBytes: Int64(ScanEncoder.maximumJPEGPageBytes),
           contentType: ScanFormat.jpeg.mimeType, name: target.name,
           destination: target.url, space: destination.space, account: account,
           checkAdmission: { try lease.require() }, receipt: receipt,
           beforeSubmit: scanDestinationBeforeSubmit(destination, choice: choice),
+          workflowScan: workflow,
           credential: { [weak self] in
             guard let self else { throw CancellationError() }
             if let choice {

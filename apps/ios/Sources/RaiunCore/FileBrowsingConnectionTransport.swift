@@ -159,6 +159,11 @@ public struct FileBrowsingConnectionTransport: HTTPTransport {
     selecting(.thumbnail(try FileThumbnailClient.previewURL(for: item, in: space, server: server)))
   }
 
+  public func forDrawingThumbnail(for item: CloudItem, in space: CloudSpace) throws -> Self {
+    selecting(
+      .thumbnail(try FileThumbnailClient.drawingPreviewURL(for: item, in: space, server: server)))
+  }
+
   private func selecting(_ purpose: FileBrowsingRequestScope.Purpose) -> Self {
     var result = self
     result.purpose = purpose

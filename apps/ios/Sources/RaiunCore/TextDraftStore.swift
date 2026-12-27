@@ -48,6 +48,12 @@ public struct SavedTextDraft: Sendable {
   public let originalURL: URL
   public let text: String
   public let hasUTF8BOM: Bool
+
+  public var encodedBytes: Data {
+    var bytes = hasUTF8BOM ? Data([0xef, 0xbb, 0xbf]) : Data()
+    bytes.append(contentsOf: text.utf8)
+    return bytes
+  }
 }
 
 /// Scope for the protected draft of an existing ordinary OpenCloud Note.
@@ -77,6 +83,24 @@ public struct SavedCloudNoteDraft: Sendable {
   }
 }
 
+public struct ExistingDocumentDraftSummary: Identifiable, Sendable, Equatable {
+  public let id: UUID
+  public let space: CloudSpace
+  public let itemID: String
+  public let originalURL: URL
+  public let kind: NewTextDraftKind
+  public let editedAt: Date
+  public let transferID: String?
+
+  public var filename: String { originalURL.lastPathComponent }
+  public var folder: String { originalURL.deletingLastPathComponent().lastPathComponent }
+}
+
+public struct ExistingDocumentDraftInventory: Sendable {
+  public let drafts: [ExistingDocumentDraftSummary]
+  public let hasSkippedRecords: Bool
+}
+
 /// Store only in Raiun's existing private, backup-excluded Library. The account
 /// owner must cancel/drain editors before journaled account cleanup.
 @MainActor
@@ -100,6 +124,10 @@ public final class TextDraftStore {
     let baseETag: String
     let text: String
     let hasUTF8BOM: Bool
+    // Optional fields keep records from earlier builds readable.
+    let savedSpace: CloudSpace?
+    let editedAt: Date?
+    var transferID: String? = nil
 
     var draft: SavedTextDraft {
       SavedTextDraft(
@@ -125,18 +153,92 @@ public final class TextDraftStore {
     guard try disk.exists(directory, isDirectory: true) else { return nil }
     let file = leaf(scope, kind: kind, in: directory)
     guard try disk.exists(file, isDirectory: false) else { return nil }
+    let record = try readRecord(file)
+    try validate(record, scope: scope, kind: kind)
+    return record
+  }
+
+  private func readRecord(_ file: URL) throws -> Record {
     do {
       let handle = try FileHandle(forReadingFrom: file)
       defer { try? handle.close() }
       guard let data = try handle.read(upToCount: Self.maximumRecordBytes + 1),
         data.count <= Self.maximumRecordBytes
       else { throw TextDraftError.invalidRecord }
-      let record = try JSONDecoder().decode(Record.self, from: data)
-      try validate(record, scope: scope, kind: kind)
-      return record
+      return try JSONDecoder().decode(Record.self, from: data)
     } catch let error as TextDraftError { throw error } catch {
       throw TextDraftError.invalidRecord
     }
+  }
+
+  /// File names and timestamps are available only in the current ordinary account.
+  /// Older records may need a Space from the current listing for their locator.
+  public func inventory(account: CloudAccount, spaces: [CloudSpace]) throws
+    -> ExistingDocumentDraftInventory
+  {
+    var drafts: [ExistingDocumentDraftSummary] = []
+    var incomplete = false
+    for kind in [Kind.text, .cloudNote] {
+      let directory = try accountDirectory(account.id, kind: kind)
+      guard try disk.exists(directory, isDirectory: true) else { continue }
+      var readFailed = false
+      let traversed = FileManager.default.enumerator(
+        at: directory, includingPropertiesForKeys: [.contentModificationDateKey],
+        options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants],
+        errorHandler: { _, _ in
+          readFailed = true
+          return false
+        })
+      guard let traversed else { throw TextDraftError.localStorage }
+      for (index, entry) in traversed.enumerated() {
+        if index == 512 {
+          incomplete = true
+          break
+        }
+        guard let file = entry as? URL else {
+          incomplete = true
+          continue
+        }
+        do {
+          drafts.append(
+            try draftSummary(at: file, in: directory, kind: kind, account: account, spaces: spaces))
+        } catch { incomplete = true }
+      }
+      incomplete = incomplete || readFailed
+    }
+    return ExistingDocumentDraftInventory(
+      drafts: drafts.sorted { lhs, rhs in
+        if lhs.editedAt != rhs.editedAt { return lhs.editedAt > rhs.editedAt }
+        return lhs.id.uuidString < rhs.id.uuidString
+      }, hasSkippedRecords: incomplete)
+  }
+
+  private func draftSummary(
+    at file: URL, in directory: URL, kind: Kind, account: CloudAccount, spaces: [CloudSpace]
+  ) throws -> ExistingDocumentDraftSummary {
+    guard file.pathExtension == "json", try disk.exists(file, isDirectory: false) else {
+      throw TextDraftError.invalidRecord
+    }
+    let record = try readRecord(file)
+    let matches = spaces.filter { same($0.id, record.spaceID) }
+    guard let space = record.savedSpace ?? (matches.count == 1 ? matches.first : nil) else {
+      throw TextDraftError.invalidRecord
+    }
+    let item = CloudItem(
+      id: record.itemID, name: record.originalURL.lastPathComponent, url: record.originalURL,
+      isFolder: false, size: nil, modifiedAt: nil, etag: record.baseETag)
+    let scope = try TextDraftScope(account: account, space: space, item: item)
+    try validate(record, scope: scope, kind: kind)
+    guard same(file.lastPathComponent, leaf(scope, kind: kind, in: directory).lastPathComponent)
+    else { throw TextDraftError.invalidRecord }
+    let editedAt =
+      try record.editedAt ?? file.resourceValues(forKeys: [.contentModificationDateKey])
+      .contentModificationDate ?? .distantPast
+    return ExistingDocumentDraftSummary(
+      id: record.revision, space: space, itemID: record.itemID, originalURL: record.originalURL,
+      kind: kind == .cloudNote
+        ? .openCloudNote : NewTextDraftKind(copyingTextNamed: item.name) ?? .plainText,
+      editedAt: editedAt, transferID: record.transferID)
   }
 
   /// Use the revision returned by load/write. A stale editor cannot overwrite a
@@ -155,7 +257,8 @@ public final class TextDraftStore {
     let record = Record(
       version: 1, revision: UUID(), accountID: scope.accountID, server: scope.server,
       spaceID: scope.space.id, itemID: scope.item.id, originalURL: scope.item.url,
-      baseETag: document.baseETag, text: document.text, hasUTF8BOM: document.hasUTF8BOM)
+      baseETag: document.baseETag, text: document.text, hasUTF8BOM: document.hasUTF8BOM,
+      savedSpace: scope.space, editedAt: .now)
     try write(record, scope: scope, kind: .text)
     return record.draft
   }
@@ -204,9 +307,29 @@ public final class TextDraftStore {
       version: 1, revision: UUID(), accountID: scope.accountID, server: scope.server,
       spaceID: scope.space.id, itemID: scope.item.id, originalURL: scope.item.url,
       baseETag: document.baseETag, text: try VersionedCloudNote.decode(document.encodedBytes),
-      hasUTF8BOM: false)
+      hasUTF8BOM: false, savedSpace: scope.space, editedAt: .now)
     try write(record, scope: scope, kind: .cloudNote)
     return noteDraft(record)
+  }
+
+  public func recordTransfer(_ id: String, in scope: TextDraftScope, revision: UUID) throws {
+    try recordTransfer(id, in: scope, kind: .text, revision: revision)
+  }
+
+  public func recordNoteTransfer(_ id: String, in scope: CloudNoteDraftScope, revision: UUID)
+    throws
+  {
+    try recordTransfer(id, in: scope.file, kind: .cloudNote, revision: revision)
+  }
+
+  private func recordTransfer(_ id: String, in scope: TextDraftScope, kind: Kind, revision: UUID)
+    throws
+  {
+    guard UUID(uuidString: id) != nil, var record = try loadRecord(scope, kind: kind),
+      record.revision == revision
+    else { throw TextDraftError.changed }
+    record.transferID = id
+    try write(record, scope: scope, kind: kind)
   }
 
   public func discard(_ scope: TextDraftScope, expectedRevision: UUID) throws {
@@ -229,6 +352,7 @@ public final class TextDraftStore {
   public func removeAccount(_ accountID: String) throws {
     try disk.removeAccount(accountID, prefix: Kind.text.rawValue)
     try disk.removeAccount(accountID, prefix: Kind.cloudNote.rawValue)
+    try QuickNotePersonalOriginStore(library: disk.library).removeAccount(accountID)
     try NewTextDraftStore(library: disk.library).removeAccount(accountID)
   }
 
@@ -269,6 +393,17 @@ public final class TextDraftStore {
       same(record.itemID, scope.item.id), record.originalURL.absoluteString.utf8.count <= 16_384,
       record.text.utf8.count + (record.hasUTF8BOM ? 3 : 0) <= TextEditorDocument.maximumBytes
     else { throw TextDraftError.invalidRecord }
+    if let space = record.savedSpace {
+      guard same(space.id, scope.space.id), same(space.rootItemID, scope.space.rootItemID),
+        same(space.davRoot.absoluteString, scope.space.davRoot.absoluteString),
+        SpaceMembersParser.validText(space.rootItemID, maximum: 4_096),
+        SpaceMembersParser.validText(space.name, maximum: 4_096),
+        space.davRoot.absoluteString.utf8.count <= 16_384
+      else { throw TextDraftError.invalidRecord }
+    }
+    if let id = record.transferID, UUID(uuidString: id) == nil {
+      throw TextDraftError.invalidRecord
+    }
     do {
       _ = try OpenCloudClient.strongETag(record.baseETag)
       try EndpointPolicy(server: scope.server).resource(

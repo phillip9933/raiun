@@ -119,6 +119,7 @@ struct LocalTextDraftsView: View {
     "Drafts could not be listed. Unlock your device and try again."
 
   let access: NewTextDraftAccess
+  var openDraftFolder: (() -> Void)? = nil
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -130,6 +131,8 @@ struct LocalTextDraftsView: View {
   @State private var recoveryFailure: LocalizedStringKey?
   @State private var pendingRecoveryRemoval: NewTextDraftRecovery.Summary?
   @State private var session: NewTextDraftSession?
+  @State private var existingDrafts: ExistingDocumentDraftInventory?
+  @State private var existingDraftsError = false
 
   private var current: Bool {
     scenePhase == .active && store.isLocalTextDraftAccessCurrent(access)
@@ -178,14 +181,21 @@ struct LocalTextDraftsView: View {
           Button("Retry") { refresh() }
         }
       }
+      Section {
+        QuickNoteFormat(preference: access.quickNoteFormatKey)
+      }
       recoverySections
+      ExistingDocumentDraftRows(
+        access: access, inventory: existingDrafts, failed: existingDraftsError,
+        openDraftFolder: openDraftFolder, refresh: refreshExistingDrafts)
       if let inventory {
         if inventory.unreadableCount > 0 {
           Section { Text("Some drafts could not be read.") }
         }
         if inventory.drafts.isEmpty && inventory.unreadableCount == 0,
           let recoveries, recoveries.available.isEmpty, recoveries.outdated.isEmpty,
-          recoveries.unreadableCount == 0
+          recoveries.unreadableCount == 0, let existingDrafts,
+          existingDrafts.drafts.isEmpty, !existingDrafts.hasSkippedRecords
         {
           ContentUnavailableView("No drafts on this device.", systemImage: "doc.text")
         }
@@ -363,6 +373,7 @@ struct LocalTextDraftsView: View {
     failure = nil
     pendingRemoval = nil
     refreshRecoveries()
+    refreshExistingDrafts()
     do {
       inventory = try store.localTextDrafts(access)
     } catch {
@@ -409,7 +420,20 @@ struct LocalTextDraftsView: View {
     refresh()
   }
 
+  private func refreshExistingDrafts() {
+    guard current else { return }
+    do {
+      existingDrafts = try store.existingDocumentDrafts(access)
+      existingDraftsError = false
+    } catch {
+      existingDrafts = nil
+      existingDraftsError = true
+    }
+  }
+
   private func clear() {
+    existingDrafts = nil
+    existingDraftsError = false
     pendingRemoval = nil
     pendingRecoveryRemoval = nil
     recoveries = nil
@@ -457,6 +481,7 @@ private struct NewTextDraftEditor: View {
   @State private var handoff: EditorDraftHandoff?
   @Environment(\.isSceneCaptured) private var captured
   @State private var markdownPreview: [MarkdownPreviewBlock]?
+  @State private var readingPosition = MarkdownReadingPosition()
   @State private var rejectedFields: Set<Field> = []
   @State private var closing = false
   @State private var loaded = false
@@ -531,7 +556,10 @@ private struct NewTextDraftEditor: View {
       Button("Discard unsaved edits", role: .destructive, action: discardAndExit)
       Button("Cancel", role: .cancel) {}
     }
-    .onAppear { restore() }
+    .onAppear {
+      restore()
+      if session.isQuickNote { focused = .text }
+    }
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { exit() }
     }
@@ -559,14 +587,36 @@ private struct NewTextDraftEditor: View {
           .focused($focused, equals: .name)
           .disabled(publishing)
           .accessibilityIdentifier("text-draft.name")
+        if name.isEmpty,
+          let suggestion = QuickNoteName.suggestion(String(decoding: text, as: UTF8.self))
+        {
+          Button {
+            edit($name, field: .name).wrappedValue = suggestion
+          } label: {
+            Label {
+              Text(verbatim: suggestion).lineLimit(1)
+            } icon: {
+              Image(systemName: "wand.and.stars")
+            }
+          }
+          .accessibilityHint("Use the first line as the file name")
+          .disabled(publishing)
+        }
         inputRejection(.name)
       } footer: {
         Text(nameHelp)
       }
       Section(documentLabel) {
         if let markdownPreview {
-          VStack(alignment: .leading, spacing: 12) {
-            MarkdownEditorPreview(blocks: markdownPreview)
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+              MarkdownEditorPreview(blocks: markdownPreview)
+            }.scrollTargetLayout()
+          }
+          .frame(minHeight: 280, idealHeight: 380, maxHeight: 480)
+          .scrollPosition(id: $readingPosition.block, anchor: .top)
+          .onScrollPhaseChange { _, phase in
+            if phase == .interacting { readingPosition.userScrolled = true }
           }
           .accessibilityIdentifier("text-draft.markdown-preview")
         } else {
@@ -576,7 +626,7 @@ private struct NewTextDraftEditor: View {
             onRestore: restoreEditorState)
           TextEditor(text: edit($text, field: .text), selection: $textSelection)
             .font(.system(.body, design: .monospaced))
-            .frame(minHeight: 160)
+            .documentSourceLayout(String(decoding: text, as: UTF8.self))
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .focused($focused, equals: .text)
@@ -587,14 +637,25 @@ private struct NewTextDraftEditor: View {
           inputRejection(.text)
         }
         if isMarkdown {
-          Button(markdownPreview == nil ? "Preview Markdown" : "Edit Markdown source") {
-            focused = nil
-            textSelection = nil
-            if markdownPreview != nil {
+          Button(markdownPreview == nil ? "Preview" : "Source") {
+            let source = String(decoding: text, as: UTF8.self)
+            if let blocks = markdownPreview {
               markdownPreview = nil
+              if let range = readingPosition.selection(in: source, lines: blocks.map(\.sourceLine))
+              {
+                textSelection = DocumentEditorHistory.textSelection(range, in: source)
+              }
+              readingPosition = MarkdownReadingPosition()
             } else {
-              markdownPreview = MarkdownPreviewBlock.render(String(decoding: text, as: UTF8.self))
+              let blocks = MarkdownPreviewBlock.render(source)
+              let selection = textSelection.map {
+                DocumentEditorHistory.selectionOffsets($0, in: source)
+              }
+              readingPosition = MarkdownReadingPosition(
+                source: source, selection: selection, lines: blocks.map(\.sourceLine))
+              markdownPreview = blocks
             }
+            focused = nil
           }
           .disabled(publishing || rejectedFields.contains(.text))
           .accessibilityIdentifier("text-draft.markdown-mode")
@@ -779,6 +840,7 @@ private struct NewTextDraftEditor: View {
   private func clear() {
     handoff = nil
     textSelection = nil
+    readingPosition = MarkdownReadingPosition()
     history.reset()
     focused = nil
     confirmClose = false

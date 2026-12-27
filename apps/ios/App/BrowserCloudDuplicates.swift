@@ -11,6 +11,8 @@ struct BrowserCloudDuplicates: View {
   let isCurrent: @MainActor @Sendable () -> Bool
   @State private var report: CloudDuplicateReport?
   @Binding var includeSubfolders: Bool
+  let close: @MainActor () -> Void
+  let open: @MainActor (CloudItem) -> Void
   @State private var resultFolder: URL?
   @State private var request: UUID?
   @State private var failure: LocalizedStringKey?
@@ -18,7 +20,7 @@ struct BrowserCloudDuplicates: View {
   var body: some View {
     List {
       Text(
-        "Raiun compares server checksums. Review matches before removing any copies."
+        "Server checksums show possible matches. Review the files before removing any copies."
       )
       .fixedSize(horizontal: false, vertical: true)
       .raiunSettingsRowSurface()
@@ -49,13 +51,29 @@ struct BrowserCloudDuplicates: View {
               let file = group[offset]
               VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: file.name)
-                if let resultFolder, includeSubfolders {
+                if let resultFolder {
                   Text(
                     verbatim: FileCheckLocation.label(
                       file, below: resultFolder, named: store.breadcrumbs.last?.name)
                   )
                   .font(.caption).foregroundStyle(.secondary)
+                  if FileVersionsContext.sameURL(file.url.deletingLastPathComponent(), resultFolder)
+                  {
+                    Button("Preview") {
+                      guard isCurrent(),
+                        let visible = items.first(where: {
+                          FileVersionsContext.sameSource($0, file)
+                        })
+                      else { return }
+                      open(visible)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Preview \(file.name)")
+                    .frame(minHeight: 44)
+                  }
                 }
+                FileCheckFolderLink(
+                  item: file, scene: scene, isCurrent: isCurrent, onLocated: close)
               }
               .fixedSize(horizontal: false, vertical: true)
               .raiunSettingsRowSurface()
@@ -63,8 +81,7 @@ struct BrowserCloudDuplicates: View {
           } header: {
             if let size = group.first?.size {
               Text(
-                verbatim:
-                  "\(group.count) × \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) · \(match.algorithm)"
+                "\(group.count) possible matches · \(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)) · \(match.algorithm)"
               )
             }
           }

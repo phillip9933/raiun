@@ -2,6 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct OfflineView: View {
+  var openDraftFolder: (() -> Void)? = nil
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @Environment(\.scenePhase) private var scenePhase
@@ -158,7 +159,9 @@ struct OfflineView: View {
   private var libraryEditorSheets: some View {
     libraryNavigation
       .sheet(item: $savedDraftHandoff) { ReceiveDraftView(saved: $0) }
-      .sheet(item: $textDraftAccess) { LocalTextDraftsView(access: $0) }
+      .sheet(item: $textDraftAccess) { access in
+        LocalTextDraftsView(access: access, openDraftFolder: openDraftFolder)
+      }
       .sheet(item: $noteAccess) { LocalOCNoteView(access: $0) }
       .sheet(item: $folderPinsContext) { OfflineFolderPinsView(context: $0) }
       .sheet(isPresented: $showTemporaryFiles) {
@@ -723,6 +726,7 @@ struct TransfersView: View {
   @State private var pendingCancellation: CancellationScope?
   @State private var historyClearTask: Task<Void, Never>?
   @State private var filters = TransferListFilters()
+  @State private var filtersExpanded = false
   @State private var dateDraft: TransferDateDraft?
   @State private var textDraftAccess: NewTextDraftAccess?
   @State private var showTextDraftError = false
@@ -821,6 +825,7 @@ struct TransfersView: View {
       .onChange(of: store.contextGeneration) { _, _ in
         clearPresentation()
         filters = TransferListFilters()
+        filtersExpanded = false
       }
       .onChange(of: store.contentIsReady) { _, ready in
         if !ready {
@@ -883,6 +888,7 @@ struct TransfersView: View {
             } actions: {
               Button("Reset filters") {
                 filters = TransferListFilters()
+                filtersExpanded = false
                 dateDraft = nil
               }
               .accessibilityIdentifier("transfers.reset-filters")
@@ -1018,55 +1024,87 @@ struct TransfersView: View {
         Text(account.server.host ?? "").font(.caption).foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
       }
-      LazyVGrid(
-        columns: textSize.isAccessibilitySize
-          ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())],
-        alignment: .leading, spacing: 8
-      ) {
-        filterPicker("Direction", selection: $filters.direction, id: "direction")
-        filterPicker("File type", selection: $filters.fileType, id: "type")
-        filterPicker("Status", selection: $filters.status, id: "status")
-        Menu {
-          ForEach(TransferListFilters.DateRange.allCases, id: \.self) { choice in
-            Button {
-              if choice == .custom {
-                beginDateDraft()
-              } else {
-                filters.date = choice
-                dateDraft = nil
-              }
-            } label: {
-              if filters.date == choice {
-                Label(choice.label, systemImage: "checkmark")
-              } else {
-                Text(choice.label)
+      DisclosureGroup(isExpanded: $filtersExpanded) {
+        LazyVGrid(
+          columns: textSize.isAccessibilitySize
+            ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())],
+          alignment: .leading, spacing: 8
+        ) {
+          filterPicker("Direction", selection: $filters.direction, id: "direction")
+          filterPicker("File type", selection: $filters.fileType, id: "type")
+          filterPicker("Status", selection: $filters.status, id: "status")
+          Menu {
+            ForEach(TransferListFilters.DateRange.allCases, id: \.self) { choice in
+              Button {
+                if choice == .custom {
+                  beginDateDraft()
+                } else {
+                  filters.date = choice
+                  dateDraft = nil
+                }
+              } label: {
+                if filters.date == choice {
+                  Label(choice.label, systemImage: "checkmark")
+                } else {
+                  Text(choice.label)
+                }
               }
             }
+          } label: {
+            Text(filters.date.label)
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
           }
-        } label: {
-          Text(filters.date.label)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .accessibilityLabel("Date started")
+          .accessibilityValue(Text(filters.date.label))
+          .accessibilityIdentifier("transfers.filter.date")
         }
-        .accessibilityLabel("Date started")
-        .accessibilityValue(Text(filters.date.label))
-        .accessibilityIdentifier("transfers.filter.date")
+        if let draft = dateDraft {
+          customDateEditor(draft)
+        } else if filters.date == .custom, let start = filters.customStart,
+          let end = filters.customEnd
+        {
+          (Text(start, style: .date) + Text(verbatim: " – ") + Text(end, style: .date))
+            .font(.caption).foregroundStyle(theme.mutedText)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        Text(
+          "Transfer actions include items hidden by these filters."
+        )
+        .font(.caption).foregroundStyle(theme.mutedText)
+        .fixedSize(horizontal: false, vertical: true)
+      } label: {
+        Label("Filters", systemImage: "line.3.horizontal.decrease.circle")
+          .frame(minHeight: 44)
+          .accessibilityIdentifier("transfers.filters")
       }
-      if let draft = dateDraft {
-        customDateEditor(draft)
-      } else if filters.date == .custom, let start = filters.customStart,
-        let end = filters.customEnd
-      {
-        (Text(start, style: .date) + Text(verbatim: " – ") + Text(end, style: .date))
-          .font(.caption).foregroundStyle(theme.mutedText)
-          .fixedSize(horizontal: false, vertical: true)
+      if !filtersExpanded && !activeTransferFilterLabels.isEmpty {
+        activeTransferFilters
       }
-      Text(
-        "Transfer actions include items hidden by these filters."
-      )
-      .font(.caption).foregroundStyle(theme.mutedText)
-      .fixedSize(horizontal: false, vertical: true)
     }
     .padding(.horizontal).padding(.vertical, 8)
+  }
+
+  private var activeTransferFilterLabels: [LocalizedStringKey] {
+    [
+      filters.direction == .all ? nil : filters.direction.label,
+      filters.fileType == .all ? nil : filters.fileType.label,
+      filters.status == .all ? nil : filters.status.label,
+      filters.date == .all ? nil : filters.date.label,
+    ].compactMap { $0 }
+  }
+
+  private var activeTransferFilters: some View {
+    VStack(alignment: .leading, spacing: 4) {
+      ForEach(Array(activeTransferFilterLabels.enumerated()), id: \.offset) { _, label in
+        Text(label)
+      }
+      if filters.date == .custom, let start = filters.customStart, let end = filters.customEnd {
+        Text("\(start, style: .date) – \(end, style: .date)")
+      }
+    }
+    .font(.caption)
+    .foregroundStyle(theme.mutedText)
+    .accessibilityIdentifier("transfers.active-filters")
   }
 
   private func beginDateDraft() {
@@ -1240,6 +1278,7 @@ struct TransfersView: View {
         if downloadRetry.running {
           ProgressView("Retrying download…")
           Button("Cancel", role: .cancel) { downloadRetry.cancel(scopeID: scope.id) }
+            .accessibilityLabel("Cancel retry of \(entry.item.name)")
             .buttonStyle(.borderless)
             .frame(minHeight: 44)
         } else if report.result.saved == 1 {

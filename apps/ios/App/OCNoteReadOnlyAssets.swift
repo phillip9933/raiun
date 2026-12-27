@@ -24,8 +24,8 @@ final class OCNoteReadOnlyAssets: NSObject, WKURLSchemeHandler {
       mime: "text/html", bytes: 435,
       sha256: "1722e82d698d34948514ac68bcf40888b803be0baef75b5b9ef5d0a2f8668488"),
     "editor.js": Pin(
-      mime: "text/javascript", bytes: 458_226,
-      sha256: "1b23c9c31372e45acf70078a6772ac882bd1ec5708e8d976dfe723dbe56ebfca"),
+      mime: "text/javascript", bytes: 458_900,
+      sha256: "9e46e95c2e5caa4788be34ca1f9e64f1b0ca7a8bd5a3785acda70b98df2ff61f"),
     "editor.css": Pin(
       mime: "text/css", bytes: 1_103,
       sha256: "be8887a85f0a439970d0b43ee339da8d3a9530ee6a75603ac632b40f67e45cfa"),

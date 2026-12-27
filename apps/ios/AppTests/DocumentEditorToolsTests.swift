@@ -8,18 +8,24 @@ final class DocumentEditorToolsTests: XCTestCase {
   func testToolbarDefaultsMatchAndroidEditorActions() {
     XCTAssertEqual(
       DocumentEditorToolbarOrder.defaults(markdown: true),
-      ["bold", "italic", "heading", "bullet", "link", "code", "undo", "redo", "select-all"])
+      [
+        "bold", "italic", "heading", "bullet", "link", "code", "undo", "redo", "select-all", "find",
+        "tasks", "quote", "numbered",
+      ])
     XCTAssertEqual(
-      DocumentEditorToolbarOrder.defaults(markdown: false), ["undo", "redo", "select-all"])
+      DocumentEditorToolbarOrder.defaults(markdown: false), ["undo", "redo", "select-all", "find"])
   }
 
   func testToolbarOrderDropsUnknownAndDuplicateIDsAndAppendsMissingActions() {
     XCTAssertEqual(
       DocumentEditorToolbarOrder.decode("redo,unknown,redo,bold", markdown: true),
-      ["redo", "bold", "italic", "heading", "bullet", "link", "code", "undo", "select-all"])
+      [
+        "redo", "bold", "italic", "heading", "bullet", "link", "code", "undo", "select-all", "find",
+        "tasks", "quote", "numbered",
+      ])
     XCTAssertEqual(
       DocumentEditorToolbarOrder.decode("bold,code", markdown: false),
-      ["undo", "redo", "select-all"])
+      ["undo", "redo", "select-all", "find"])
   }
 
   func testToolbarOrderEncodingAndMovementStayWithinTheEditorMode() {

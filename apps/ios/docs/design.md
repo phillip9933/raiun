@@ -237,10 +237,16 @@ clears when the view loses its active scene or account.
 ### Ordinary text editing
 
 Edit text opens the selected document with its name and account visible.
-A protected local draft records in-progress edits. If the server file changed
-since the draft began, the editor shows the latest copy and asks the user
-whether to use the older draft. Save queues a version-checked replacement
-through Transfers.
+A protected local draft records edits. If the cloud file changed,
+**Compare versions** shows **Changes**, **My draft** and **Cloud file**.
+The Changes view labels inserted and removed lines. For a large change,
+open either full version. **Save as a new file** uses the original draft as
+a separate copy. **Save** queues a version-checked replacement and leaves
+the editor open. **View transfer** opens that upload. The status shows
+**Saved to cloud** after readback matches the uploaded bytes. For an uncertain
+result, reopen the file to check the current version before another save.
+**Offline → Drafts** lists protected edits to existing files. Tap an entry
+to open its verified folder, then open the original editor to resume.
 
 The text field in the file editor and in a local text draft uses an outline
 and the Storm surface color. The empty field shows **Start writing**. Both
@@ -258,7 +264,7 @@ connection, keep the package offline first. Tap its entry in **Offline**
 and enter the code. Opening the same package again creates another local
 draft. Reconnect and review the destination before uploading.
 
-For an existing `.txt` or `.md` file, Save as opens a form with the original
+For an existing text or Markdown file, Save as opens a form with the original
 account, server, Space and folder. Enter a different name. The form shows the
 full name with its extension before it enables Save a copy. It shows the result
 of the upload or directs the user to check the destination. The editor remains
@@ -282,9 +288,14 @@ choose its own default app for a file type.
 ### Existing OpenCloud Notes
 
 The ordinary note viewer opens in reading mode. Edit note shows the captured
-account, server, Space and filename. Save on this device keeps a protected
-draft. Save to server reviews the exact file before replacing its verified
-version. For an older draft, the view displays the current server note first.
+account, server, Space and filename. An admitted editor saves recovery
+checkpoints as it receives valid changes. Use **Save on this device** to
+check the latest snapshot. A failed checkpoint shows a retry action. After
+an interruption, reopen the note to load the last saved checkpoint.
+For an older draft, switch between independent read-only **Cloud file** and
+**My draft** views, or save the draft as a new file. **Save** replaces a
+matching cloud version and checks the result. A restored draft does not
+submit a change until the user selects Save.
 
 ### Guest invitations
 

@@ -7,6 +7,13 @@ struct TextEditingSession {
   let scope: TextDraftScope
   let document: TextEditorDocument
   let saved: SavedTextDraft?
+  let access: LocalOCNoteAccess
+}
+
+struct TextSaveAttempt: Identifiable {
+  let id: String
+  let revision: UUID
+  let receipt: GeneratedUploadReceipt
 }
 
 struct TextFileCopyReview: Identifiable, Sendable {
@@ -17,6 +24,7 @@ struct TextFileCopyReview: Identifiable, Sendable {
   fileprivate let target: FileActionsTarget
   fileprivate let document: TextEditorDocument
   fileprivate let ownerScene: AppLockSceneState.ID
+  fileprivate let recoveredDraft: SavedTextDraft?
 
   var originalName: String { document.item.name }
 }
@@ -45,8 +53,12 @@ enum TextEditingAdmissionError: LocalizedError {
 }
 
 extension AppStore {
-  func textEditorSession(_ target: FileActionsTarget) async throws -> TextEditingSession {
+  func textEditorSession(
+    _ target: FileActionsTarget, ownerScene: AppLockSceneState.ID?
+  ) async throws -> TextEditingSession {
     try requireTextEditingTarget(target)
+    let access = try captureLocalOCNoteAccess(ownerScene: ownerScene)
+    guard let revision = localOCNoteReadRevision(access) else { throw CancellationError() }
     let account = target.session.account
     let scope = try TextDraftScope(
       account: CloudAccount(
@@ -62,75 +74,115 @@ extension AppStore {
       try await reader.read(for: item, in: space, credential: credential)
     }
     try requireTextEditingTarget(target)
+    guard isLocalOCNoteReadCurrent(access, revision: revision) else { throw CancellationError() }
     let saved = try TextDraftStore(library: FileLibraryDisk.root()).load(scope)
-    return TextEditingSession(target: target, scope: scope, document: document, saved: saved)
+    return TextEditingSession(
+      target: target, scope: scope, document: document, saved: saved, access: access)
   }
 
   func saveTextDraft(
     _ document: TextEditorDocument, session: TextEditingSession, revision: UUID?
   ) throws -> SavedTextDraft {
-    try requireTextEditingTarget(session.target)
+    try requireTextEditorSession(session)
     return try TextDraftStore(library: FileLibraryDisk.root())
       .save(document, in: session.scope, expectedRevision: revision)
   }
 
   func discardTextDraft(_ draft: SavedTextDraft, session: TextEditingSession) throws {
-    try requireTextEditingTarget(session.target)
+    try requireTextEditorSession(session)
     try TextDraftStore(library: FileLibraryDisk.root())
       .discard(session.scope, expectedRevision: draft.revision)
   }
 
   func queueTextSave(
     _ document: TextEditorDocument, session: TextEditingSession, draft: SavedTextDraft
-  ) throws {
+  ) throws -> TextSaveAttempt {
+    try requireTextEditorSession(session)
+    guard let revision = localOCNoteReadRevision(session.access) else { throw CancellationError() }
     let target = session.target
-    try requireTextEditingTarget(target)
     let drafts = try TextDraftStore(library: FileLibraryDisk.root())
-    guard let current = try drafts.load(session.scope), current.revision == draft.revision,
-      current.baseETag.utf8.elementsEqual(document.baseETag.utf8),
-      current.text.utf8.elementsEqual(document.text.utf8),
-      current.hasUTF8BOM == document.hasUTF8BOM
-    else { throw TextDraftError.changed }
+    let requireDraft: @MainActor @Sendable () throws -> Void = { [weak self] in
+      guard let self else { throw CancellationError() }
+      try self.requireTextSaveScene(session, revision: revision)
+      guard let current = try drafts.load(session.scope), current.revision == draft.revision,
+        current.baseETag.utf8.elementsEqual(document.baseETag.utf8),
+        current.text.utf8.elementsEqual(document.text.utf8),
+        current.hasUTF8BOM == document.hasUTF8BOM
+      else { throw TextDraftError.changed }
+    }
+    try requireDraft()
     let account = target.session.account
-    let scope = session.scope
-    let revision = draft.revision
     let client = makeClient(account)
     let mimeType =
       UTType(filenameExtension: target.item.url.pathExtension)?.preferredMIMEType
       ?? "text/plain"
+    let receipt = GeneratedUploadReceipt()
     let identifier = library.upload(
       generated: document.encodedBytes, maximumBytes: Int64(TextEditorDocument.maximumBytes),
       contentType: mimeType, name: target.item.name, destination: target.item.url,
       space: target.space, account: account, condition: .replace(expectedETag: document.baseETag),
+      receipt: receipt, beforeSubmit: requireDraft,
       credential: { [weak self] in
         guard let self else { throw CancellationError() }
-        try self.requireTextEditingTarget(target)
+        try requireDraft()
         let authorization = try await self.credential(account)
-        try self.requireTextEditingTarget(target)
+        try requireDraft()
         let (item, space) = (target.item, target.space)
         _ = try await self.checkedSearchResult(context: target.session) {
-          try await client.checkedDownloadRequest(for: item, in: space, credential: authorization)
+          try await client.checkedDownloadRequest(
+            for: item, in: space, credential: authorization,
+            requireCurrent: { try await requireDraft() })
         }
-        try self.requireTextEditingTarget(target)
+        try requireDraft()
         return authorization
       },
       acknowledged: { [weak self] in
-        do {
-          try drafts.discard(scope, expectedRevision: revision)
-        } catch TextDraftError.changed {
-          // An editor saved a newer draft while these bytes were being uploaded.
-        } catch {
-          self?.library.message = "The file was saved. The local draft is still available."
+        guard let self, (try? self.requireTextSaveScene(session, revision: revision)) != nil else {
+          return
         }
+        do {
+          try drafts.discard(session.scope, expectedRevision: draft.revision)
+        } catch TextDraftError.changed {
+          // The matching write was verified; another window may have made a newer draft.
+        } catch {
+          self.library.message = "The file was saved. The local draft is still available."
+        }
+      },
+      verifyWrite: { [weak self] authorization in
+        guard let self else { throw CancellationError() }
+        try await self.verifyExistingEditorWrite(
+          target, previousETag: document.baseETag, expectedBytes: document.encodedBytes,
+          richNote: false, credential: authorization,
+          requireCurrent: { try self.requireTextSaveScene(session, revision: revision) })
       })
-    guard identifier != nil else { throw TextEditingAdmissionError.notQueued }
+    guard let identifier else { throw TextEditingAdmissionError.notQueued }
+    do {
+      try drafts.recordTransfer(identifier, in: session.scope, revision: draft.revision)
+    } catch {
+      library.cancel(identifier)
+      throw error
+    }
+    return TextSaveAttempt(id: identifier, revision: draft.revision, receipt: receipt)
+  }
+
+  private func requireTextEditorSession(_ session: TextEditingSession) throws {
+    try requireTextEditingTarget(session.target)
+    guard localOCNoteReadRevision(session.access) != nil else { throw CancellationError() }
+  }
+
+  private func requireTextSaveScene(_ session: TextEditingSession, revision: UUID) throws {
+    try requireTextEditorSession(session)
+    guard isLocalOCNoteReadCurrent(session.access, revision: revision) else {
+      throw CancellationError()
+    }
   }
 
   func reviewTextCopy(
-    _ document: TextEditorDocument, session: TextEditingSession, ownerScene: AppLockSceneState.ID?
+    _ document: TextEditorDocument, session: TextEditingSession, ownerScene: AppLockSceneState.ID?,
+    recovering draft: SavedTextDraft? = nil
   ) throws -> TextFileCopyReview {
     let target = session.target
-    try requireTextEditingTarget(target)
+    try requireTextEditorSession(session)
     guard let ownerScene, let kind = NewTextDraftKind(copyingTextNamed: document.item.name),
       target.matches(document.item),
       document.baseETag.utf8.elementsEqual(session.document.baseETag.utf8),
@@ -138,8 +190,15 @@ extension AppStore {
     else { throw TextEditingAdmissionError.unavailable }
     let review = TextFileCopyReview(
       destination: destination, kind: kind, access: try openLocalTextDrafts(ownerScene: ownerScene),
-      target: target, document: document, ownerScene: ownerScene)
+      target: target, document: document, ownerScene: ownerScene, recoveredDraft: draft)
     guard textCopyIsCurrent(review) else { throw UploadAdmissionError.destinationChanged }
+    if let draft {
+      let disk = try TextDraftStore(library: FileLibraryDisk.root())
+      guard let current = try disk.load(session.scope), current.revision == draft.revision,
+        current.encodedBytes == draft.encodedBytes,
+        current.originalURL.absoluteString.utf8.elementsEqual(target.item.url.absoluteString.utf8)
+      else { throw TextDraftError.changed }
+    }
     return review
   }
 
@@ -161,10 +220,31 @@ extension AppStore {
     let requireOrigin: @MainActor @Sendable () throws -> Void = {
       try Task.checkCancellation()
       guard self.textCopyIsCurrent(review) else { throw UploadAdmissionError.destinationChanged }
+      if let recoveredDraft = review.recoveredDraft {
+        let account = review.target.session.account
+        let clientAccount = CloudAccount(
+          id: account.id, server: account.server, displayName: account.displayName)
+        let scope = try TextDraftScope(
+          account: clientAccount, space: review.target.space, item: review.target.item)
+        let disk = try TextDraftStore(library: FileLibraryDisk.root())
+        guard let latest = try disk.load(scope), latest.revision == recoveredDraft.revision,
+          latest.encodedBytes == recoveredDraft.encodedBytes
+        else { throw TextDraftError.changed }
+      }
     }
     try requireOrigin()
     let destination = review.destination
-    let url = try makeClient(destination.session.account).childURL(
+    let target = review.target
+    let authorization = try await credential(target.session.account)
+    try requireOrigin()
+    let client = makeClient(target.session.account)
+    try await checkedSearchResult(context: target.session) {
+      _ = try await client.checkedDownloadRequest(
+        for: target.item, in: target.space, credential: authorization,
+        requireCurrent: { try await requireOrigin() })
+    }
+    try requireOrigin()
+    let url = try client.childURL(
       name: filename, parent: destination.folder, in: destination.space)
     guard !FileVersionsContext.sameURL(url, review.target.item.url) else {
       throw NewTextDraftError.invalidFilename
@@ -172,10 +252,13 @@ extension AppStore {
     let session = try await prepareNewTextDraft(
       in: destination, ownerScene: review.ownerScene, kind: review.kind)
     try requireOrigin()
-    let saved = try saveLocalTextCopy(review.document, basename: basename, session: session)
+    let saved = try saveLocalTextCopy(
+      review.document, basename: basename, session: session,
+      recoveryBytes: review.recoveredDraft?.encodedBytes)
     do {
       let upload = try reviewDraftUpload(session, revision: saved.summary.revision)
-      return try await uploadDraft(upload, session: session, requireOrigin: requireOrigin)
+      return try await uploadDraft(
+        upload, session: session, verifyCopy: true, requireOrigin: requireOrigin)
     } catch {
       // The copy is already in protected storage and can be opened from Offline.
       return .notSent

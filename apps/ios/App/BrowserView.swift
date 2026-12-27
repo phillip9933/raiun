@@ -20,6 +20,7 @@ struct BrowserView: View {
   private let isSpacesTab: Bool
   private let clearQueryRequest: UUID?
   private let fileChecksRequest: UUID?
+  private let nativeFolderRequest: NativeFolderRequest?
   private let folderAddRequest: FolderAddRequest?
   private let consumeFolderAddRequest: (@MainActor (UUID) -> Void)?
   private let sharedFolderSort: Binding<BrowserFolderSort>?
@@ -37,6 +38,8 @@ struct BrowserView: View {
   @State private var filesVisible = false
   @State private var toolbarPresentation: BrowserToolbarPresentation?
   @State private var fileCheck: BrowserToolbarScope?
+  @State private var checksPreferCloud = false
+  @State private var checksStartWithSearch = false
   @State private var openLinkScope: BrowserToolbarScope?
   @State private var folderFilter: ScopedFolderQuickFilter?
   @State private var localFolderSort = BrowserFolderSort()
@@ -83,9 +86,11 @@ struct BrowserView: View {
   @StateObject private var fileCopyShare = BrowserFileCopyShare()
   @State private var itemActivity: FileActionsTarget?
   @State private var textEditing: FileActionsTarget?
+  @State private var markdownReadingID: UUID?
   @State private var cloudNote: CloudOCNoteSelection?
   @State private var draftHandoff: DraftHandoffSelection?
   @State private var documentApps: FileActionsTarget?
+  @State private var nativePreview: FileActionsTarget?
   @State private var permanentLink: PermanentLinkCopy?
   @State private var fileOpeningChoice: FileOpeningChoiceTarget?
   @State private var pendingFileOpeningChoice: PendingFileOpeningChoice?
@@ -155,6 +160,7 @@ struct BrowserView: View {
     isSpacesTab: Bool = false,
     clearQueryRequest: UUID? = nil,
     fileChecksRequest: UUID? = nil,
+    nativeFolderRequest: NativeFolderRequest? = nil,
     folderAddRequest: FolderAddRequest? = nil,
     consumeFolderAddRequest: (@MainActor (UUID) -> Void)? = nil,
     sharedFolderSort: Binding<BrowserFolderSort>? = nil,
@@ -170,6 +176,7 @@ struct BrowserView: View {
     self.isSpacesTab = isSpacesTab
     self.clearQueryRequest = clearQueryRequest
     self.fileChecksRequest = fileChecksRequest
+    self.nativeFolderRequest = nativeFolderRequest
     self.folderAddRequest = folderAddRequest
     self.consumeFolderAddRequest = consumeFolderAddRequest
     self.sharedFolderSort = sharedFolderSort
@@ -381,9 +388,10 @@ struct BrowserView: View {
     let now = Date.now
     let space = store.selectedSpace
     return BrowserLocalChecks(
-      items: visibleItems,
+      startsWithSearch: checksStartWithSearch, items: visibleItems,
       canCheckCloud: !store.isUITest && scope.folderID != nil
         && (space?.isPersonal == true || space?.isProject == true),
+      preferCloud: checksPreferCloud,
       showHidden: display.showHidden,
       includesFile: { display.includes($0, matching: query) && filter.includes($0, at: now) },
       isCurrent: {
@@ -436,7 +444,19 @@ struct BrowserView: View {
         SearchView(
           context: context, initialPattern: folderQuery, includesSavedCopies: true, inline: true,
           isPresentationCurrent: { inlineAccountSearch?.id == context.id },
-          returnToFolder: folderSearchReturn(for: context, inline: true)
+          returnToFolder: folderSearchReturn(for: context, inline: true),
+          openDownloadedTextSearch: currentToolbarScope?.folder == nil
+            ? nil
+            : {
+              guard inlineAccountSearch?.id == context.id, store.searchContextIsCurrent(context),
+                !drawerOpen, !fileBatchIsRunning, let scope = currentToolbarScope,
+                scope.folder != nil
+              else { return }
+              inlineAccountSearch = nil
+              checksPreferCloud = false
+              checksStartWithSearch = true
+              fileCheck = scope
+            }
         ) {
           onChooseLocation()
           inlineAccountSearch = nil
@@ -632,6 +652,7 @@ struct BrowserView: View {
           inlineAccountSearch = nil
           toolbarPresentation = nil
         }
+        .onChange(of: nativeFolderRequest?.id) { _, _ in applyFolderRequest() }
         .onChange(of: fileChecksRequest) { _, request in
           guard request != nil, !drawerOpen, !fileBatchIsRunning,
             let scope = currentToolbarScope, scope.folder != nil,
@@ -639,6 +660,8 @@ struct BrowserView: View {
           else { return }
           searchFocused = false
           toolbarPresentation = nil
+          checksPreferCloud = false
+          checksStartWithSearch = false
           fileCheck = scope
         }
         .task(id: folderAddRequest?.id) {
@@ -898,7 +921,10 @@ struct BrowserView: View {
           ItemActivitiesView(context: context)
         }
         .sheet(item: $textEditing) { context in
-          TextFileEditorView(target: context)
+          TextFileEditorView(target: context, opensInPreview: markdownReadingID == context.id)
+        }
+        .sheet(item: $nativePreview) { context in
+          NativeFilePreviewView(target: context)
         }
         .sheet(item: $documentApps) { context in
           ServerDocumentAppsView(target: context)
@@ -1575,6 +1601,8 @@ struct BrowserView: View {
         Button("File checks", systemImage: "doc.text.magnifyingglass") {
           performToolbarAction(scope) {
             searchFocused = false
+            checksPreferCloud = false
+            checksStartWithSearch = false
             fileCheck = scope.scope
           }
         }
@@ -2453,6 +2481,18 @@ struct BrowserView: View {
       .disabled(fileCopyShare.preparing)
       .accessibilityIdentifier("files.share-copy")
     }
+    if !store.isUITest, let space = store.selectedSpace,
+      NativeFilePreview.supports(item, in: space), store.folderDestination() != nil
+    {
+      FileActionButton(
+        title: "Preview in Raiun", systemImage: "doc.text.magnifyingglass", inline: fullWidth,
+        dispatch: dispatch
+      ) {
+        if scenePhase == .active { nativePreview = store.serverDocumentAppsTarget(for: item) }
+      }
+      .disabled(store.loading || store.recoveryRequired || store.recoveryInProgress)
+      .accessibilityIdentifier("files.native-preview")
+    }
     if !store.isUITest && FileVersionsContext.ordinaryVersion(item) {
       FileActionButton(
         title: "Open in web app", systemImage: "safari", inline: fullWidth,
@@ -2694,6 +2734,32 @@ struct BrowserView: View {
     let kind: NewTextDraftKind
   }
 
+  private func applyFolderRequest() {
+    guard let request = nativeFolderRequest, scenePhase == .active, !drawerOpen,
+      !fileBatchIsRunning, !isSelectingFiles, store.folderSignInFailure == nil,
+      store.folderDestinationIsCurrent(request.destination),
+      let scope = currentFilterScope, let toolbar = currentToolbarScope
+    else { return }
+    searchFocused = false
+    searchExpanded = false
+    search = ""
+    inlineAccountSearch = nil
+    toolbarPresentation = nil
+    actions.dismiss()
+    inlineActions.clear()
+    switch request.action {
+    case .filter(let type):
+      folderFilter = ScopedFolderQuickFilter(scope: scope, selection: FolderQuickFilter(type: type))
+    case .duplicates:
+      folderFilter = nil
+      checksPreferCloud = true
+      checksStartWithSearch = false
+      fileCheck = toolbar
+    case .newNote:
+      draftDestination = DraftDestination(folder: request.destination, kind: .openCloudNote)
+    }
+  }
+
   private func createDraft(_ kind: NewTextDraftKind) {
     guard scenePhase == .active, let folder = store.folderDestination() else { return }
     draftDestination = DraftDestination(folder: folder, kind: kind)
@@ -2710,6 +2776,19 @@ struct BrowserView: View {
             "Open this encrypted draft from the top level of Personal on the original account.")
       }
       return
+    }
+    if !store.isUITest, scenePhase == .active, textEditing == nil,
+      MarkdownPreviewBlock.supports(fileName: item.name),
+      (try? TextEditorDocument.validateEligibility(for: item)) != nil,
+      let session = store.searchContext(), let space = store.selectedSpace
+    {
+      let target = FileActionsTarget(
+        session: session, space: space, folder: store.folder, item: item)
+      if target.isCurrent(in: store) {
+        markdownReadingID = target.id
+        textEditing = target
+        return
+      }
     }
     guard CloudOCNoteSelection.usesNoteViewer(item) else {
       store.preview(item, canRetry: true)

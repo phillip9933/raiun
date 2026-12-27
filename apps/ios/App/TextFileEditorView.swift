@@ -5,7 +5,9 @@ import SwiftUI
 struct TextFileEditorView: View {
   @Environment(\.raiunTheme) private var theme
   let target: FileActionsTarget
+  var opensInPreview = false
   @EnvironmentObject private var store: AppStore
+  @EnvironmentObject private var library: FileLibrary
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.raiunSceneID) private var sceneID
@@ -18,6 +20,8 @@ struct TextFileEditorView: View {
   @State private var draft: SavedTextDraft?
   @State private var textBytes = Data()
   @State private var markdownPreview: [MarkdownPreviewBlock]?
+  @State private var offlineMarkdown: OfflineMarkdownCopy?
+  @State private var previewingCloudSource = false
   @State private var copyReview: TextFileCopyReview?
   @State private var filesCopyReview: TextFilesCopyReview?
   @State private var activeFilesPicker: UUID?
@@ -26,13 +30,18 @@ struct TextFileEditorView: View {
   @State private var pendingAction: Confirmation?
   @State private var attemptedLoad = false
   @State private var resolvedOlderDraft = false
+  @State private var comparison: ExistingEditorComparison.Result?
+  @State private var showsComparison = false
+  @State private var readingPosition = MarkdownReadingPosition()
+  @State private var saveAttempt: TextSaveAttempt?
+  @State private var saveCompleted: ScanBatchUpload.Outcome?
+  @State private var showsTransfer = false
 
   private enum Confirmation {
-    case close, useOlderDraft, discardDraft
+    case close, discardDraft
     var title: LocalizedStringKey {
       switch self {
       case .close: "Keep this draft?"
-      case .useOlderDraft: "Use the saved text?"
       case .discardDraft: "Discard the saved draft?"
       }
     }
@@ -40,6 +49,8 @@ struct TextFileEditorView: View {
 
   private var current: Bool { !store.isUITest && target.isCurrent(in: store) }
   private var ready: Bool { current && scenePhase == .active }
+  private var canEdit: Bool { ready && !needsDraftReview && saveAttempt == nil }
+  private var draftSavedLocally: Bool { draft != nil && !unsaved }
 
   private var needsDraftReview: Bool {
     guard let session, let draft, !resolvedOlderDraft else { return false }
@@ -49,7 +60,7 @@ struct TextFileEditorView: View {
   }
 
   private var unsaved: Bool {
-    guard let session, !needsDraftReview else { return false }
+    guard let session, !needsDraftReview, saveAttempt == nil else { return false }
     let previous = draft?.text ?? session.document.text
     return Data(previous.utf8) != textBytes
   }
@@ -58,7 +69,7 @@ struct TextFileEditorView: View {
     Binding(
       get: { String(decoding: textBytes, as: UTF8.self) },
       set: { value in
-        guard ready, let session, !needsDraftReview, markdownPreview == nil else { return }
+        guard canEdit, let session, markdownPreview == nil else { return }
         do {
           _ = try session.document.replacingText(value)
           let current = String(decoding: textBytes, as: UTF8.self)
@@ -81,15 +92,38 @@ struct TextFileEditorView: View {
     NavigationStack {
       VStack(alignment: .leading, spacing: 12) {
         if ready {
-          if let markdownPreview {
-            markdownModeButton
+          if needsDraftReview {
             ScrollView {
-              LazyVStack(alignment: .leading, spacing: 12) {
+              VStack(alignment: .leading, spacing: 12) {
                 editorContext
-                MarkdownEditorPreview(blocks: markdownPreview)
                 editorFooter
               }
               .frame(maxWidth: .infinity, alignment: .leading)
+            }
+          } else if let markdownPreview {
+            if offlineMarkdown == nil {
+              markdownModeButton
+            }
+            ScrollView {
+              LazyVStack(alignment: .leading, spacing: 12) {
+                editorContext
+                if let offlineMarkdown {
+                  if store.isOfflineMarkdownCurrent(offlineMarkdown, target: target) {
+                    Text("Saved offline copy · Read-only").font(.footnote)
+                    MarkdownEditorPreview(blocks: markdownPreview)
+                  }
+                } else {
+                  if previewingCloudSource { Text("Cloud file").font(.footnote) }
+                  MarkdownEditorPreview(blocks: markdownPreview)
+                  if !previewingCloudSource { editorFooter }
+                }
+              }
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .scrollTargetLayout()
+            }
+            .scrollPosition(id: $readingPosition.block, anchor: .top)
+            .onScrollPhaseChange { _, phase in
+              if phase == .interacting { readingPosition.userScrolled = true }
             }
             .accessibilityIdentifier("text-editor.markdown-preview")
           } else {
@@ -103,6 +137,7 @@ struct TextFileEditorView: View {
               ProgressView("Opening text file…")
             }
             if typing {
+              saveStatus
               if let failure { Text(verbatim: failure).font(.footnote) }
             } else {
               editorFooter
@@ -112,7 +147,10 @@ struct TextFileEditorView: View {
       }
       .padding()
       .background(theme.canvas.ignoresSafeArea())
-      .navigationTitle("Edit text")
+      .navigationTitle(
+        offlineMarkdown != nil || (opensInPreview && markdownPreview != nil)
+          ? LocalizedStringKey("Preview Markdown") : "Edit text"
+      )
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -137,9 +175,6 @@ struct TextFileEditorView: View {
           Button("Keep draft", action: keepAndClose)
           Button("Discard unsaved edits", role: .destructive, action: close)
           Button("Keep editing", role: .cancel) {}
-        case .useOlderDraft:
-          Button("Use draft", action: useOlderDraft)
-          Button("Cancel", role: .cancel) {}
         case .discardDraft:
           Button("Discard", role: .destructive, action: discardDraft)
           Button("Cancel", role: .cancel) {}
@@ -147,10 +182,6 @@ struct TextFileEditorView: View {
       } message: { confirmation in
         switch confirmation {
         case .close: EmptyView()
-        case .useOlderDraft:
-          Text(
-            "The draft will replace the text shown in the editor. Save will replace the current server version if it has not changed again."
-          )
         case .discardDraft:
           Text("The editor will return to the current server text.")
         }
@@ -167,9 +198,37 @@ struct TextFileEditorView: View {
     .sheet(item: $filesCopyReview) { review in
       TextFilesCopySheet(review: review, activePicker: $activeFilesPicker)
     }
+    .sheet(isPresented: $showsComparison) {
+      if ready, let session, let draft, let comparison {
+        NavigationStack {
+          ScrollView {
+            ExistingTextDraftComparisonView(
+              cloud: session.document.text, draft: draft.text, difference: comparison,
+              encodingChanged: draft.hasUTF8BOM != session.document.hasUTF8BOM
+            )
+            .padding()
+          }
+          .navigationTitle("Compare versions")
+          .navigationBarTitleDisplayMode(.inline)
+          .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+              Button("Close") { showsComparison = false }
+            }
+          }
+        }
+      }
+    }
+    .sheet(isPresented: $showsTransfer) {
+      if let saveAttempt {
+        ExistingEditorTransferDetails(
+          transferID: saveAttempt.id, accountID: target.session.account.id, isCurrent: { ready })
+      }
+    }
+    .task(id: saveAttempt?.id) { await observeSave() }
     .interactiveDismissDisabled(unsaved)
     .task(id: scenePhase) { await load() }
     .onChange(of: textSelection) { _, selection in
+      guard markdownPreview == nil else { return }
       let value = String(decoding: textBytes, as: UTF8.self)
       history.updateSelection(
         text: value, selection: DocumentEditorHistory.selectionOffsets(selection, in: value))
@@ -184,6 +243,11 @@ struct TextFileEditorView: View {
         return
       } catch {
         if ready { failure = Self.userMessage(error) }
+      }
+    }
+    .onChange(of: library.offlineRevision) { _, _ in
+      if let offlineMarkdown, !store.isOfflineMarkdownCurrent(offlineMarkdown, target: target) {
+        close()
       }
     }
     .onChange(of: current) { _, available in
@@ -211,14 +275,17 @@ struct TextFileEditorView: View {
       .font(.caption).foregroundStyle(theme.mutedText)
       .accessibilityLabel("Server: \(target.session.account.server.host ?? "")")
     if needsDraftReview {
-      Text("The file changed after this draft was saved. The editor shows the current file.")
+      Text("The cloud file changed after this draft was saved.")
         .fixedSize(horizontal: false, vertical: true)
-      Button("Use saved draft") { pendingAction = .useOlderDraft }
+      Button("Compare versions", action: compareVersions)
+      Button("Save as a new file", action: openCopy)
+        .disabled(NewTextDraftKind(copyingTextNamed: target.item.name) == nil || !draftPathMatches)
     }
   }
 
   @ViewBuilder
   private var editorFooter: some View {
+    saveStatus
     if session != nil && (draft != nil || OCNoteExport.textSuffix(for: target.item.name) != nil) {
       Menu {
         fileActions
@@ -230,13 +297,34 @@ struct TextFileEditorView: View {
     if let failure { Text(verbatim: failure).fixedSize(horizontal: false, vertical: true) }
   }
 
+  @ViewBuilder private var saveStatus: some View {
+    if let attempt = saveAttempt {
+      EditorTransferInlineStatus(
+        transferID: attempt.id, accountID: target.session.account.id, result: saveCompleted)
+      Button("View transfer") { showsTransfer = true }
+    } else if needsDraftReview {
+      Text("Needs review").font(.footnote)
+    } else if unsaved {
+      Text("Unsaved changes").font(.footnote)
+    } else if draftSavedLocally {
+      Text("Saved on this phone").font(.footnote)
+    }
+  }
+
+  private var draftPathMatches: Bool {
+    draft.map {
+      $0.originalURL.absoluteString.utf8.elementsEqual(target.item.url.absoluteString.utf8)
+    } == true
+  }
+
   @ViewBuilder private var fileActions: some View {
-    if NewTextDraftKind(copyingTextNamed: target.item.name) != nil {
+    if !needsDraftReview, NewTextDraftKind(copyingTextNamed: target.item.name) != nil {
       Button("Save as", action: openCopy)
         .disabled(!ready || session == nil || needsDraftReview)
         .accessibilityIdentifier("text-editor.save-as")
     }
-    if let personal = store.draftHandoffPersonal, store.folderDestination() != nil,
+    if saveAttempt == nil, let personal = store.draftHandoffPersonal,
+      store.folderDestination() != nil,
       OCNoteExport.textSuffix(for: target.item.name) != nil
     {
       Button("Send draft") {
@@ -257,7 +345,7 @@ struct TextFileEditorView: View {
         .disabled(!ready || session == nil || needsDraftReview)
         .accessibilityIdentifier("text-editor.save-to-files")
     }
-    if draft != nil {
+    if draft != nil && saveAttempt == nil {
       Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
     }
   }
@@ -279,18 +367,30 @@ struct TextFileEditorView: View {
   }
 
   private var canSave: Bool {
-    guard ready, let session, !needsDraftReview else { return false }
+    guard canEdit, !previewingCloudSource, let session else { return false }
     return textBytes != Data(session.document.text.utf8)
   }
 
   private func switchMarkdownMode() {
     guard ready, session != nil, MarkdownPreviewBlock.supports(fileName: target.item.name)
     else { return }
-    textSelection = nil
-    if markdownPreview != nil {
+    let text = String(decoding: textBytes, as: UTF8.self)
+    if let blocks = markdownPreview {
       markdownPreview = nil
+      if !previewingCloudSource || draft == nil,
+        let range = readingPosition.selection(in: text, lines: blocks.map(\.sourceLine))
+      {
+        textSelection = DocumentEditorHistory.textSelection(range, in: text)
+      }
+      previewingCloudSource = false
+      readingPosition = MarkdownReadingPosition()
     } else {
-      markdownPreview = MarkdownPreviewBlock.render(String(decoding: textBytes, as: UTF8.self))
+      let blocks = MarkdownPreviewBlock.render(text)
+      let selection = textSelection.map { DocumentEditorHistory.selectionOffsets($0, in: text) }
+      readingPosition = MarkdownReadingPosition(
+        source: text, selection: selection, lines: blocks.map(\.sourceLine))
+      typing = false
+      markdownPreview = blocks
     }
   }
 
@@ -298,7 +398,7 @@ struct TextFileEditorView: View {
     guard ready, !attemptedLoad else { return }
     attemptedLoad = true
     do {
-      let loaded = try await store.textEditorSession(target)
+      let loaded = try await store.textEditorSession(target, ownerScene: sceneID)
       try Task.checkCancellation()
       guard ready else { return }
       session = loaded
@@ -307,9 +407,26 @@ struct TextFileEditorView: View {
         (needsDraftReview ? loaded.document.text : draft?.text ?? loaded.document.text).utf8)
       let value = String(decoding: textBytes, as: UTF8.self)
       history.reset(text: value, selection: value.count..<value.count)
+      if opensInPreview, !needsDraftReview,
+        MarkdownPreviewBlock.supports(fileName: target.item.name)
+      {
+        previewingCloudSource = true
+        markdownPreview = MarkdownPreviewBlock.render(loaded.document.text)
+      }
     } catch is CancellationError {
       return
     } catch {
+      if opensInPreview, ready, error as? CloudError == .network {
+        do {
+          let (copy, document) = try await store.readOfflineMarkdown(target, ownerScene: sceneID)
+          guard ready, store.isOfflineMarkdownCurrent(copy, target: target) else { return }
+          offlineMarkdown = copy
+          markdownPreview = MarkdownPreviewBlock.render(document.text)
+          return
+        } catch {
+          // Surface the original connection error if no exact saved copy is available.
+        }
+      }
       if ready { failure = Self.userMessage(error) }
     }
   }
@@ -320,7 +437,9 @@ struct TextFileEditorView: View {
     }
     let value = try session.document.replacingText(String(decoding: textBytes, as: UTF8.self))
     if value.hasChanges {
-      draft = try store.saveTextDraft(value, session: session, revision: draft?.revision)
+      if draft?.text.utf8.elementsEqual(value.text.utf8) != true {
+        draft = try store.saveTextDraft(value, session: session, revision: draft?.revision)
+      }
     } else if let draft {
       try store.discardTextDraft(draft, session: session)
       self.draft = nil
@@ -329,12 +448,16 @@ struct TextFileEditorView: View {
   }
 
   private func openCopy() {
-    guard ready, !needsDraftReview, copyReview == nil, filesCopyReview == nil, let session else {
-      return
-    }
+    guard ready, copyReview == nil, filesCopyReview == nil, let session else { return }
+    let recovery = needsDraftReview ? draft : nil
+    guard recovery == nil || draftPathMatches else { return }
     do {
-      let snapshot = try session.document.replacingText(String(decoding: textBytes, as: UTF8.self))
-      copyReview = try store.reviewTextCopy(snapshot, session: session, ownerScene: sceneID)
+      let snapshot =
+        recovery == nil
+        ? try session.document.replacingText(String(decoding: textBytes, as: UTF8.self))
+        : session.document
+      copyReview = try store.reviewTextCopy(
+        snapshot, session: session, ownerScene: sceneID, recovering: recovery)
     } catch {
       failure = Self.userMessage(error)
     }
@@ -359,8 +482,10 @@ struct TextFileEditorView: View {
     do {
       let value = try writeDraft()
       guard let draft else { throw TextEditingAdmissionError.notQueued }
-      try store.queueTextSave(value, session: session, draft: draft)
-      close()
+      saveCompleted = nil
+      saveAttempt = try store.queueTextSave(value, session: session, draft: draft)
+      typing = false
+      failure = nil
     } catch { failure = Self.userMessage(error) }
   }
 
@@ -375,17 +500,26 @@ struct TextFileEditorView: View {
     } catch { failure = Self.userMessage(error) }
   }
 
-  private func useOlderDraft() {
+  private func compareVersions() {
     guard ready, let session, let draft else { return }
-    do {
-      _ = try session.document.replacingText(draft.text)
-      textSelection = nil
-      markdownPreview = nil
-      textBytes = Data(draft.text.utf8)
-      history.reset(text: draft.text)
-      resolvedOlderDraft = true
-      failure = nil
-    } catch { failure = Self.userMessage(error) }
+    comparison = ExistingEditorComparison.compare(cloud: session.document.text, draft: draft.text)
+    showsComparison = true
+  }
+
+  private func observeSave() async {
+    guard let saving = saveAttempt else { return }
+    await store.library.waitForAccountTask(saving.id)
+    guard !Task.isCancelled, ready, saveAttempt?.id == saving.id else { return }
+    saveCompleted = saving.receipt.result
+    switch saving.receipt.result {
+    case .uploaded:
+      if draft?.revision == saving.revision { draft = nil }
+    case .notSent:
+      failure = String(
+        localized: "The file was not uploaded. Reopen it to check the latest version.")
+    case .occupied, .unknown:
+      failure = String(localized: "Reopen the file to verify the save before trying again.")
+    }
   }
 
   private func discardDraft() {
@@ -412,21 +546,22 @@ struct TextFileEditorView: View {
     DocumentEditorTools(
       text: editorText, selection: $textSelection, history: $history,
       markdown: MarkdownPreviewBlock.supports(fileName: target.item.name),
-      enabled: ready && !needsDraftReview, identifier: "text-editor",
+      enabled: canEdit, identifier: "text-editor",
       onRestore: restoreEditorState)
     TextEditor(text: editorText, selection: $textSelection)
       .font(.system(.body, design: .monospaced))
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
       .focused($typing)
-      .disabled(needsDraftReview)
+      .disabled(!canEdit)
       .accessibilityLabel("File text")
       .accessibilityIdentifier("text-editor.body")
       .raiunTextEditorSurface(showPrompt: textBytes.isEmpty && !needsDraftReview)
+      .documentSourceLayout(editorText.wrappedValue)
   }
 
   private func restoreEditorState(_ state: DocumentEditorHistory.Field) {
-    guard ready, let session, !needsDraftReview, markdownPreview == nil,
+    guard canEdit, let session, markdownPreview == nil,
       let document = try? session.document.replacingText(state.text)
     else { return }
     textBytes = Data(document.text.utf8)
@@ -458,6 +593,14 @@ struct TextFileEditorView: View {
     filesCopyReview = nil
     activeFilesPicker = nil
     markdownPreview = nil
+    offlineMarkdown = nil
+    previewingCloudSource = false
+    readingPosition = MarkdownReadingPosition()
+    comparison = nil
+    showsComparison = false
+    showsTransfer = false
+    saveAttempt = nil
+    saveCompleted = nil
     textBytes = Data()
     draft = nil
     session = nil

@@ -191,12 +191,21 @@ final class FileThumbnailTests: XCTestCase {
     XCTAssertNil(FileThumbnailImage.decode(Data()))
   }
 
+  func testDrawingDecoderOnlyAcceptsCompleteSmallRasters() throws {
+    let image = try png(width: 120, height: 64)
+    XCTAssertEqual(FileThumbnailImage.decodeDrawingPreview(image)?.width, 120)
+    XCTAssertNil(FileThumbnailImage.decodeDrawingPreview(Data(image.dropLast())))
+    XCTAssertNil(FileThumbnailImage.decodeDrawingPreview(Data("<mxfile/>".utf8)))
+    XCTAssertNil(try FileThumbnailImage.decodeDrawingPreview(png(width: 513, height: 64)))
+  }
+
   func testServerGIFPreviewUsesFirstFrameAndRejectsAnOversizedCanvas() throws {
     // Two 8 by 6 frames, red then blue, generated with Pillow.
     let encoded =
       "R0lGODlhCAAGAIEAAPAAAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAMgAAACwAAAAACAAG"
       + "AAAIDgABCBxIsKDBgwgTDgwIACH5BAEyAAEALAAAAAAIAAYAgQAA8AAAAAAAAAAAAAgOAAEIHEiwoMGDCBMODAgAOw=="
     let gif = try XCTUnwrap(Data(base64Encoded: encoded))
+    XCTAssertNil(FileThumbnailImage.decodeDrawingPreview(gif))
     let first = try XCTUnwrap(FileThumbnailImage.decode(gif))
     XCTAssertEqual(first.width, 8)
     XCTAssertEqual(first.height, 6)

@@ -74,6 +74,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
   private var editOperation: EditOperation?
   private var changeHandler: (@MainActor (Data) -> Void)?
   private var changeFailureHandler: (@MainActor () -> Void)?
+  let formatting = OCNoteFormattingIndicator()
   private var resumeChangesAfterSnapshot = false
   private var editDeadline: Task<Void, Never>?
   private var snapshotID = 0
@@ -415,6 +416,28 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     return true
   }
 
+  private func requestNextFormatting() {
+    guard phase == .visible, editingAdmission != nil, recheckAdmission(),
+      let browser, ownsPage(browser)
+    else { return }
+    browser.callAsyncJavaScript(
+      OCNoteEditableBridge.call, arguments: editArguments("nextFormatting", value: ""),
+      in: nil, in: .page
+    ) { [weak self, weak browser] result in
+      guard let self, let browser, self.recheckAdmission(), self.ownsPage(browser),
+        self.phase == .visible, self.editingAdmission != nil
+      else { return }
+      guard case .success(let reply) = result, let envelope = reply as? [String: Any],
+        let state = OCNoteFormattingState(envelope)
+      else {
+        self.formatting.state = nil
+        return
+      }
+      self.formatting.state = state
+      self.requestNextFormatting()
+    }
+  }
+
   private func requestNextChange() {
     guard changeHandler != nil, recheckAdmission(), let browser, ownsPage(browser) else { return }
     browser.callAsyncJavaScript(
@@ -532,6 +555,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
       deadline = nil
       phase = .visible
       browser?.isHidden = false
+      if editingAdmission != nil { requestNextFormatting() }
     } else {
       let failure = changeFailureHandler
       revoke()
@@ -544,6 +568,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     guard phase != .retired else { return }
     let retiringEditPage = editingAdmission != nil && (phase == .loadingNote || phase == .visible)
     phase = .retired
+    formatting.state = nil
     editDeadline?.cancel()
     editDeadline = nil
     editOperation = nil

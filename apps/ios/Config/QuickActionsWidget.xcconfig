@@ -1,0 +1,8 @@
+#include "Base.xcconfig"
+APPLICATION_EXTENSION_API_ONLY = YES
+PRODUCT_BUNDLE_IDENTIFIER = app.raiun.ios.actions
+PRODUCT_NAME = RaiunQuickActions
+INFOPLIST_FILE = QuickActionsWidget/Info.plist
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) RAIUN_WIDGET
+SKIP_INSTALL = YES
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks

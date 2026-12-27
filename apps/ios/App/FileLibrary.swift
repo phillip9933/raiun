@@ -84,15 +84,17 @@ final class FileLibrary: ObservableObject {
     let maximumBytes: Int64
     let checkAdmission: @Sendable () throws -> Void
     let receipt: GeneratedUploadReceipt?
+    let workflowScan: WorkflowScanUpload?
 
     init(
       data: Data, maximumBytes: Int64, checkAdmission: @escaping @Sendable () throws -> Void,
-      receipt: GeneratedUploadReceipt?
+      receipt: GeneratedUploadReceipt?, workflowScan: WorkflowScanUpload?
     ) {
       self.data = data
       self.maximumBytes = maximumBytes
       self.checkAdmission = checkAdmission
       self.receipt = receipt
+      self.workflowScan = workflowScan
     }
   }
   private enum UploadInput {
@@ -116,6 +118,11 @@ final class FileLibrary: ObservableObject {
 
     var generatedReceipt: GeneratedUploadReceipt? {
       if case .generated(let bytes) = self { return bytes.receipt }
+      return nil
+    }
+
+    var workflowScan: WorkflowScanUpload? {
+      if case .generated(let bytes) = self { return bytes.workflowScan }
       return nil
     }
 
@@ -598,17 +605,25 @@ final class FileLibrary: ObservableObject {
     checkAdmission: @escaping @Sendable () throws -> Void = {},
     receipt: GeneratedUploadReceipt? = nil,
     beforeSubmit: FileUploadStart? = nil,
+    workflowScan: WorkflowScanUpload? = nil,
     credential: @escaping @MainActor () async throws -> AccessCredential,
-    acknowledged: (@MainActor () -> Void)? = nil
+    acknowledged: (@MainActor () -> Void)? = nil,
+    verifyWrite: (@MainActor (AccessCredential) async throws -> Void)? = nil
   ) -> String? {
     guard Int64(data.count) <= maximumBytes, (try? checkAdmission()) != nil else { return nil }
+    if let workflowScan {
+      guard case .createOnly = condition, beforeSubmit != nil,
+        workflowScan.logicalURL.absoluteString.utf8.elementsEqual(destination.absoluteString.utf8)
+      else { return nil }
+    }
     return enqueueUpload(
       source: .generated(
         UploadBytes(
-          data: data, maximumBytes: maximumBytes, checkAdmission: checkAdmission, receipt: receipt)),
+          data: data, maximumBytes: maximumBytes, checkAdmission: checkAdmission, receipt: receipt,
+          workflowScan: workflowScan)),
       name: name, destination: destination, space: space, account: account,
       contentType: contentType, condition: condition, credential: credential, sourceFinished: {},
-      acknowledged: acknowledged, beforeSubmit: beforeSubmit)
+      acknowledged: acknowledged, beforeSubmit: beforeSubmit, verifyWrite: verifyWrite)
   }
 
   private func enqueueUpload(
@@ -620,7 +635,8 @@ final class FileLibrary: ObservableObject {
     acknowledged: (@MainActor () -> Void)?,
     manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
     beforeSubmit: FileUploadStart? = nil,
-    using uploader: FileUploader? = nil
+    using uploader: FileUploader? = nil,
+    verifyWrite: (@MainActor (AccessCredential) async throws -> Void)? = nil
   ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(account.id), !Task.isCancelled
@@ -672,7 +688,8 @@ final class FileLibrary: ObservableObject {
             contentType: contentType,
             condition: condition, credential: credential, sourceFinished: sourceFinished,
             acknowledged: acknowledged, manualUploadIsCurrent: manualUploadIsCurrent,
-            beforeSubmit: beforeSubmit, uploader: uploader ?? self.uploader)
+            beforeSubmit: beforeSubmit, uploader: uploader ?? self.uploader,
+            verifyWrite: verifyWrite)
         })
       return id
     } catch {
@@ -691,7 +708,8 @@ final class FileLibrary: ObservableObject {
     acknowledged: (@MainActor () -> Void)?,
     manualUploadIsCurrent: (@MainActor @Sendable () -> Bool)?,
     beforeSubmit: FileUploadStart?,
-    uploader: FileUploader
+    uploader: FileUploader,
+    verifyWrite: (@MainActor (AccessCredential) async throws -> Void)?
   ) async {
     var prepared: StagedUploadFile?
     var status = TransferEntry.Status.failed
@@ -754,9 +772,6 @@ final class FileLibrary: ObservableObject {
       let authorization = try await credential()
       try requireAdmission(entry.accountID, admission: admission)
       try checkUploadAdmission()
-      let request = try client.uploadRequest(
-        to: entry.item.url, in: entry.space, length: file.length,
-        contentType: contentType, condition: condition, credential: authorization)
       guard let index = history.firstIndex(where: { $0.id == entry.id }) else {
         throw CancellationError()
       }
@@ -778,13 +793,31 @@ final class FileLibrary: ObservableObject {
       } else {
         start = beforeSubmit
       }
-      _ = try await uploader.upload(
-        request: request, source: file.url, checkAdmission: checkUploadAdmission,
-        willSubmit: { submitted.withLock { $0 = true } }, start: start,
-        progress: { [weak self] progress in
-          await self?.recordUploadProgress(
-            id: entry.id, accountID: entry.accountID, admission: admission, progress: progress)
-        })
+      let progress: @Sendable (FileUploadProgress) async -> Void = { [weak self] progress in
+        await self?.recordUploadProgress(
+          id: entry.id, accountID: entry.accountID, admission: admission, progress: progress)
+      }
+      let willSubmit: @Sendable () -> Void = { submitted.withLock { $0 = true } }
+      if let workflowScan = source.workflowScan {
+        guard let start, let beforeSubmit else { throw CancellationError() }
+        try await workflowScan.transfer(
+          source: file.url, length: file.length, contentType: contentType,
+          credential: authorization,
+          client: client, uploader: uploader, checkAdmission: checkUploadAdmission,
+          requireCurrent: { [self] in
+            try checkUploadAdmission()
+            try await requireAdmission(entry.accountID, admission: admission)
+            try await beforeSubmit()
+          }, willSubmit: willSubmit, start: start, progress: progress)
+      } else {
+        let request = try client.uploadRequest(
+          to: entry.item.url, in: entry.space, length: file.length,
+          contentType: contentType, condition: condition, credential: authorization)
+        _ = try await uploader.upload(
+          request: request, source: file.url, checkAdmission: checkUploadAdmission,
+          willSubmit: willSubmit, start: start, progress: progress)
+      }
+      try await verifyWrite?(authorization)
       // A known server acknowledgement takes precedence over later local cancellation or cleanup.
       status = .completed
       try requireAdmission(entry.accountID, admission: admission)

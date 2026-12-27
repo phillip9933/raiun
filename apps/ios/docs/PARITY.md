@@ -4,6 +4,26 @@ The published baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/r
 
 ## Current iOS validation
 
+### OpenCloud apps
+
+From an ordinary folder, choose **OpenCloud apps**. **In this folder** offers **New note**, **Find duplicates** and filters for Notes, Archives, Forms and Drawings. These actions use Raiun’s own file tools. **Find duplicates** selects Cloud files when available. The regular **File checks** entry starts on Downloaded files. Both wait for an explicit check. The server’s duplicate finder remains separate.
+
+If the server advertises Notes, open **Server apps → Notes** to search titles and categories, filter favorites, read Markdown and choose **Edit a copy**. Review the unique title before **Save as new**. The original stays unchanged. **Check save** verifies an uncertain save without submitting the note again. Refreshing the list alone does not resolve an uncertain save. Save before leaving the app. These notes use an online session separate from ordinary offline `.ocnote` and Markdown files.
+
+When the server lists Document Workflow, browse to the configured folder in Files and choose **Use current folder as Inbox**. Repeat with **Use current folder as Documents**. The Inbox must allow new files. Documents can be read-only and in another Space. Open either folder in Files or choose **Scan to Inbox** and review the scan. The scan destination stays fixed. Saving these shortcuts leaves the web configuration unchanged.
+
+For native **Processing & review**, use your OpenCloud provider sign-in and choose **Connect** after checking the server, account and folders. Selecting this Space can resume existing server processing and backups. Refresh to check Inbox activity, then open a job to inspect extracted pages, suggestions, evidence and possible duplicates. Confirm **Approve filing** to save a plan, then confirm **File document** to move the PDF. **Reject** leaves the original in place. If the reply is lost, use **Verify outcome** when available. Check Documents or Activity before trying again.
+
+Both clients restrict manual filing to a single PDF directly under the configured, writable Documents folder. The ordinary Inbox and Documents folders must be separate, non-overlapping and in the same Space. The saved policy must allow moving and, for a different file name, renaming. No suggested tags are applied. App passwords, automated plans, other destinations, conflicts and full history still need the web app. A real iPhone run against an isolated companion remains a separate check.
+
+On iOS choose **Preview in Raiun → Load preview** from the file menu. On Android start in **Details**. Read-only previews cover ZIP, TAR, TGZ, TAR.GZ and single-member GZ archives up to 8 MiB and 1,024 entries. The expanded gzip stream is also limited to 8 MiB. Choose **Save a copy** to take out one regular file up to 8 MiB. iOS asks for a folder and a final confirmation. Android asks for a new document. Both read the same version again and save just the file, without recreating the folder structure. Search questions, descriptions and choices in version 1 `.ocform` files and filter required questions. Drawing previews cover simplified `.excalidraw` files and the first page of supported `.drawio` files. Forms and drawings are limited to 2 MiB. Some shapes, styles and embedded images may be omitted.
+
+When the server advertises Forms, choose **OpenCloud apps → Answer a form** and paste a public link from that server. Check the host and questions, fill in your answers, then choose **Review answers → Send response**. The form owner can read what you send. Leaving the screen clears your answers. If delivery is uncertain, check with the owner before sending again.
+
+This flow supports public links of the form `https://cloud.example/forms-api/p/<token>` on the same HTTPS host and port as the active account. Use the plain link without language parameters. Use the web app for signed-in forms, attachments, deployments under a subpath or forms that exceed the mobile limits of 100 questions, 2 MiB of form data or 128 KiB of encoded answers. Opening an `.ocform` file previews the questions separately.
+
+**Open in web app** offers **Open file in browser** for a matching advertised extension. **Preview drawing** remains a separate server image request. Before release, check a real scan and batch of JPEGs, revoked and replaced folders, read-only Documents, changed files, missing renderers, the browser account and dismissal on lock or account changes.
+
 ### Local mobile 2.0 additions
 
 * **Allow background sync** is a separate choice after comparing a folder pair. iOS can wake the current session for a short check on an unmetered network while protected data is available and App Lock is off. Existing sync preferences still apply. A background check cannot create new cloud files or folders, restore files or propagate deletions. Timing depends on iOS. After quitting Raiun, reopen it to resume checks.
@@ -380,7 +400,7 @@ drawer separately because the hosted test fixture does not offer Vaults.
 | Android reference | Current iOS implementation | Remaining checks |
 | --- | --- | --- |
 | Personal on launch | Home is retired. Saved Home actions route to Personal. Remaining pins keep their order. | Check an upgrade from a custom three-item dock on a phone. |
-| RaiunShortcutsWidget | App Shortcuts for Personal, Recents, Offline and New. Only a ready scene can act on a request. | Check Shortcuts discovery, device and app lock, and routing from a cold launch. No widget is included. |
+| RaiunShortcutsWidget | Four configurable Quick actions, the app icon menu and App Shortcuts open generic destinations after unlock. A single authorized window can accept the latest request for up to 20 seconds. | Verify cold and warm launch, timeout, cancelled unlock, account switch, multiple windows, widget editing and existing unsaved work. The widget requires its own provisioning profile. |
 | Search filters | Type, size and modification date refine the current server page. The size filter requires a file with a known positive size. Saved copies have their own section. | Check the native controls and the server metadata on a test account. Device copies do not form a complete offline search index. |
 | Folder display preferences | Keep the last 256 customized folders. Store a digest of account, Space and folder identifiers with layout and sort choices. Reset one folder from Sort. | Check sibling folders and relaunch on a device. |
 | Backup & sync | Drawer and iPad sidebar open one destination with Backups and Two-way sync tabs. Manual sync uses a separate pair list and explicit foreground copies. | See the December 13 follow-up for limits and pending checks. |

@@ -54,17 +54,39 @@ struct ScanFolderCandidate: Identifiable, Sendable {
   }
 }
 
-struct ChosenScanDestination: Sendable {
+struct ChosenScanDestination: Identifiable, Sendable {
   let scope: ScanDestinationScope
   let target: OrdinaryFolderDestination
+  fileprivate let workflow: WorkflowScanFolder?
 
-  fileprivate init(scope: ScanDestinationScope, target: OrdinaryFolderDestination) {
+  var id: UUID { target.id }
+
+  fileprivate init(
+    scope: ScanDestinationScope, target: OrdinaryFolderDestination,
+    workflow: WorkflowScanFolder? = nil
+  ) {
     self.scope = scope
     self.target = target
+    self.workflow = workflow
   }
 }
 
 extension AppStore {
+  func chooseWorkflowScanDestination(_ scan: WorkflowScanFolder) throws -> ChosenScanDestination {
+    guard workflowScanIsCurrent(scan) else { throw CancellationError() }
+    let scope = try settingsScanDestinationScope(
+      session: scan.access.context, scene: scan.access.scene)
+    return ChosenScanDestination(scope: scope, target: scan.target, workflow: scan)
+  }
+
+  func resumeWorkflowScanAfterCameraPermission(
+    _ destination: ChosenScanDestination, in scene: AppLockSceneState.ID
+  ) async throws -> ChosenScanDestination {
+    guard let scan = destination.workflow else { throw CancellationError() }
+    let verified = try await recheckWorkflowAfterCameraPermission(scan, in: scene)
+    return try chooseWorkflowScanDestination(verified)
+  }
+
   func scanDestinationScope(
     origin: OrdinaryFolderDestination, scene: AppLockSceneState.ID
   ) throws -> ScanDestinationScope {
@@ -73,6 +95,11 @@ extension AppStore {
     return ScanDestinationScope(
       origin: origin, session: origin.session, scene: scene, revision: revision,
       admission: try appLock.captureAdmission(), isFolderBackupSettings: false)
+  }
+
+  func workflowPickerScope(_ access: WorkflowFolderAccess) throws -> ScanDestinationScope {
+    guard workflowFolderAccessIsCurrent(access) else { throw CancellationError() }
+    return try settingsScanDestinationScope(session: access.context, scene: access.scene)
   }
 
   func cameraBackupDestinationScope(scene: AppLockSceneState.ID) throws -> ScanDestinationScope {
@@ -138,8 +165,10 @@ extension AppStore {
     _ destination: OrdinaryFolderDestination, choice: ChosenScanDestination?
   ) -> Bool {
     guard let choice else { return folderDestinationIsCurrent(destination) }
-    return choice.target.id == destination.id && scanDestinationScopeIsCurrent(choice.scope)
-      && scanSpaceIsCurrent(destination.space)
+    guard choice.target.id == destination.id, scanDestinationScopeIsCurrent(choice.scope)
+    else { return false }
+    if let workflow = choice.workflow { return workflowScanIsCurrent(workflow) }
+    return scanSpaceIsCurrent(destination.space)
   }
 
   func scanDestinationBeforeSubmit(
@@ -155,6 +184,14 @@ extension AppStore {
   func scanDestinationRoots(_ scope: ScanDestinationScope) throws -> [ScanFolderCandidate] {
     guard scanDestinationScopeIsCurrent(scope) else { throw CancellationError() }
     return spaces.filter { scanSpaceIsCurrent($0) }.map(ScanFolderCandidate.init(root:))
+  }
+
+  func workflowScanUpload(
+    _ choice: ChosenScanDestination?, destination: OrdinaryFolderDestination, name: String
+  ) throws -> WorkflowScanUpload? {
+    guard let choice, let scan = choice.workflow else { return nil }
+    guard scanDestinationIsCurrent(destination, choice: choice) else { throw CancellationError() }
+    return try WorkflowScanUpload(binding: scan.binding, name: name, account: scan.access.account)
   }
 
   func scanDestinationFolders(
@@ -226,7 +263,17 @@ extension AppStore {
   func scanDestinationCredential(
     for choice: ChosenScanDestination, client: OpenCloudClient
   ) async throws -> AccessCredential {
-    try await scanDestinationCredential(
+    if let workflow = choice.workflow {
+      guard scanDestinationIsCurrent(choice.target, choice: choice) else {
+        throw CancellationError()
+      }
+      let credential = try await workflowScanCredential(workflow)
+      guard scanDestinationIsCurrent(choice.target, choice: choice) else {
+        throw CancellationError()
+      }
+      return credential
+    }
+    return try await scanDestinationCredential(
       scope: choice.scope, folder: choice.target.folder, itemID: choice.target.folderItemID,
       space: choice.target.space, client: client)
   }

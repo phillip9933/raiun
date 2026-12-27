@@ -1,6 +1,7 @@
 import Foundation
 import RaiunCore
 import SwiftUI
+import UIKit
 
 struct RootView: View {
   private let presentationObservation: AppLockPresentationObservation
@@ -64,9 +65,13 @@ struct RootView: View {
         }
       }
     }
-    .onReceive(SavedShortcutRequest.requests) { request in
-      guard request.route == .savedItems else { return }
-      showSavedItems(request)
+    .onChange(of: store.selectedAccount?.id) { previous, current in
+      if previous != nil && previous != current { SavedShortcutRequest.cancel() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .background && UIApplication.shared.applicationState == .background {
+        SavedShortcutRequest.cancel()
+      }
     }
     .task(id: shortcutToOpen?.id) {
       if let prompt = shortcutToOpen { await openSavedItem(prompt) }
@@ -129,11 +134,10 @@ struct RootView: View {
     }
   }
 
-  private func showSavedItems(_ request: SavedShortcutRequest? = nil) {
+  private func showSavedItems() {
     guard !store.isUITest, let sceneEpoch = admittedShortcutScene(), shortcutPrompt == nil,
       shortcutToOpen == nil, store.message == nil, library.message == nil,
-      let context = store.searchContext(), let admission = try? store.appLock.captureAdmission(),
-      request?.claim() ?? true
+      let context = store.searchContext(), let admission = try? store.appLock.captureAdmission()
     else { return }
     do {
       shortcutPrompt = SavedShortcutPrompt(

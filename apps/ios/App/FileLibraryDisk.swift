@@ -46,6 +46,7 @@ enum FileLibraryDisk {
       try OfflineVaultFileStore(library: root, accountID: accountID).removeAccount()
     #endif
     try TextDraftStore(library: root).removeAccount(accountID)
+    try CompanionNoteSaveJournal(library: root).removeAccount(accountID)
     try FolderBackupProfileStore(library: root).removeAccount(accountID)
     try AutomaticBackupJournal(library: root, accountID: accountID).removeAccount()
     try cleanupPreviews(accountID: accountID, root: root, removing: true)

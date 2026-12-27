@@ -162,6 +162,33 @@ final class CloudNoteDraftStoreTests: XCTestCase {
     XCTAssertEqual(try store.loadCloudNote(otherScope)?.revision, otherDraft.revision)
   }
 
+  func testLatestCheckpointIsListedAfterProcessReopenAndOnlyForItsAccount() async throws {
+    let root = try temporaryLibrary()
+    let source = item()
+    let scope = try scope(source)
+    let disk = TextDraftStore(library: root)
+    let initial = try note(source)
+    let first = try disk.saveCloudNote(
+      initial.replacingSnapshot(edit), in: scope, expectedRevision: nil)
+    let lastBytes = Data("{\"type\":\"doc\",\"content\":[\"after interruption\"]}".utf8)
+    let latest = try disk.saveCloudNote(
+      initial.replacingSnapshot(lastBytes), in: scope, expectedRevision: first.revision)
+    let transfer = UUID().uuidString
+    try disk.recordNoteTransfer(transfer, in: scope, revision: latest.revision)
+
+    let opened = TextDraftStore(library: root)
+    let rows = try opened.inventory(account: account, spaces: [])
+    XCTAssertFalse(rows.hasSkippedRecords)
+    XCTAssertEqual(rows.drafts.map(\.id), [latest.revision])
+    XCTAssertEqual(rows.drafts.first?.kind, .openCloudNote)
+    XCTAssertEqual(rows.drafts.first?.transferID, transfer)
+    XCTAssertEqual(try opened.loadCloudNote(scope)?.encodedBytes, lastBytes)
+    let foreign = CloudAccount(id: UUID().uuidString, server: account.server, displayName: "Other")
+    XCTAssertTrue(try opened.inventory(account: foreign, spaces: [space]).drafts.isEmpty)
+    XCTAssertThrowsError(try opened.discardCloudNote(scope, expectedRevision: first.revision))
+    XCTAssertEqual(try opened.loadCloudNote(scope)?.baseETag, "\"v1\"")
+  }
+
   private var space: CloudSpace {
     CloudSpace(
       id: "drive", name: "Personal",

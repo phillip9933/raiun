@@ -18,14 +18,14 @@ APP_ROOT = Path(__file__).resolve().parents[1]
 # assigns its own monotonically increasing number when distributing a build.
 APP_VERSION = "2.0.0"
 SOURCE_BUILD = "1"
-SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests", "AppTests")
+SWIFT_DIRECTORIES = ("App", "Sources", "Tests", "UITests", "AppTests", "QuickActionsWidget")
 RESOLVED_PACKAGES = APP_ROOT / "Raiun.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 SETTINGS_GEOMETRY_FILES = ["settingsAbout.json", "settingsAccounts.json", "settingsAppearance.json", "settingsFull.json"]
-OCNOTE_SOURCE = "361fdb7f7cff81a4ea61697fa3cea306a58c3729"
+OCNOTE_SOURCE = "feature/files/ocnote/editor.js sha256:6700cdfb8ba3c3fb4b3766b9cf83a82d9d89fc9bbbac698d4136ed03994fe1b3"
 OCNOTE_ASSETS = {
     "index.html": (435, "1722e82d698d34948514ac68bcf40888b803be0baef75b5b9ef5d0a2f8668488"),
     "editor.css": (1103, "be8887a85f0a439970d0b43ee339da8d3a9530ee6a75603ac632b40f67e45cfa"),
-    "editor.js": (458226, "1b23c9c31372e45acf70078a6772ac882bd1ec5708e8d976dfe723dbe56ebfca"),
+    "editor.js": (458900, "9e46e95c2e5caa4788be34ca1f9e64f1b0ca7a8bd5a3785acda70b98df2ff61f"),
     "NOTICE.txt": (8235, "0d9f3d897cc1f57ad7f3aca48a270d79cee515e4c2c3cf7105b049d5f217e6f7"),
 }
 
@@ -120,6 +120,7 @@ def inspect_bundle(bundle, checkout):
         "PrivacyInfo.xcprivacy": APP_ROOT / "App/PrivacyInfo.xcprivacy",
         "AppAuth_AppAuth.bundle/PrivacyInfo.xcprivacy": checkout / "Sources/AppAuth/Resources/PrivacyInfo.xcprivacy",
         "AppAuth_AppAuthCore.bundle/PrivacyInfo.xcprivacy": checkout / "Sources/AppAuthCore/Resources/PrivacyInfo.xcprivacy",
+        "PlugIns/RaiunQuickActions.appex/PrivacyInfo.xcprivacy": APP_ROOT / "QuickActionsWidget/PrivacyInfo.xcprivacy",
         "PlugIns/RaiunShareExtension.appex/PrivacyInfo.xcprivacy": APP_ROOT / "ShareExtension/PrivacyInfo.xcprivacy",
     }
     evidence = {"bundle": str(bundle), "privacy_manifests": [], "notices": []}
@@ -191,6 +192,7 @@ def inspect_bundle(bundle, checkout):
         if key in source_info or key in info:
             raise ValueError("Wi-Fi routing does not use background location access")
     evidence["share_extension"] = inspect_share_extension(bundle, info)
+    evidence["quick_actions"] = inspect_actions_widget(bundle, info)
     document_keys = ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace")
     if any(info.get(key, False) is not False for key in document_keys):
         raise ValueError("Normal app builds must not expose their Documents directory")
@@ -200,6 +202,22 @@ def inspect_bundle(bundle, checkout):
         raise ValueError("Compiled app is missing the Raiun AppIcon configuration")
     evidence["app_icon"] = primary_icon
     return evidence
+
+
+def inspect_actions_widget(bundle, app_info):
+    path = bundle / "PlugIns/RaiunQuickActions.appex"
+    executable = path / "RaiunQuickActions"
+    if path.is_symlink() or not path.is_dir() or executable.is_symlink() or not executable.is_file() or not executable.stat().st_size:
+        raise ValueError("The built app is missing the Quick Actions widget")
+    with (path / "Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    if (info.get("CFBundleIdentifier") != "app.raiun.ios.actions"
+            or info.get("CFBundlePackageType") != "XPC!"
+            or info.get("NSExtension") != {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
+            or any(info.get(key) != app_info.get(key) for key in (
+                "CFBundleShortVersionString", "CFBundleVersion", "CFBundleSupportedPlatforms"))):
+        raise ValueError("The Quick Actions widget has the wrong identity or version")
+    return {"bundle_identifier": info["CFBundleIdentifier"]}
 
 
 def inspect_share_extension(bundle, app_info):

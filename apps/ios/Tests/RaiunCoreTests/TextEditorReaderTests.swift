@@ -65,6 +65,28 @@ final class TextEditorReaderTests: XCTestCase {
     XCTAssertEqual(chunks, 1)
   }
 
+  func testPreparedNoteReadbackRequiresExactResponseURLAndPreservesBytes() async throws {
+    let bytes = Data("{ \"type\": \"doc\", \"content\": [] }\r\n".utf8)
+    let note = item(name: "Review.ocnote", size: Int64(bytes.count))
+    let valid = TextBodyTransport([
+      .metadata(response(note, extra: ["Content-Type": "application/octet-stream"])),
+      .chunk(bytes),
+    ])
+    let downloaded = try await reader(SearchFixtureTransport([]), valid).readPreparedCloudNote(
+      conditionalVersionRequest(note.url), for: note)
+    XCTAssertEqual(downloaded.encodedBytes, bytes)
+
+    let sibling = note.url.deletingLastPathComponent().appendingPathComponent("Different.ocnote")
+    let altered = TextBodyTransport([.metadata(response(note, url: sibling)), .chunk(bytes)])
+    do {
+      _ = try await reader(SearchFixtureTransport([]), altered).readPreparedCloudNote(
+        conditionalVersionRequest(note.url), for: note)
+      XCTFail("A different location must not verify the uploaded note")
+    } catch {
+      XCTAssertEqual(error as? FileDownloadError, .invalidResponse)
+    }
+  }
+
   func testPreparedHistoricalTextRejectsAlteredURLOrVersionAndUnverifiedBody() async throws {
     let historical = item(size: 3)
     let url = FileVersionsFixtures.collection.appendingPathComponent("1700000000")

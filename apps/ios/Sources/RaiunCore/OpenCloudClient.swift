@@ -132,16 +132,31 @@ public struct OpenCloudClient: Sendable {
   public func verifyNewTextDraftFolder(
     _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential
   ) async throws {
+    _ = try await verifiedOrdinaryFolderBreadcrumbs(
+      folder, expectedID: expectedID, in: space, credential: credential)
+  }
+
+  func verifiedOrdinaryFolderBreadcrumbs(
+    _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential,
+    requiresCreationPermission: Bool = false, requiresWorkflowSpace: Bool = false
+  ) async throws -> [SearchBreadcrumb] {
     guard !expectedID.isEmpty else { throw CloudError.invalidResponse }
     try EndpointPolicy(server: account.server).resource(folder, in: space.davRoot)
     guard
       try await matchesOrdinarySpace(
-        space, credential: credential,
-        admits: { $0.driveType?.isPersonalOrProject == true && $0.root?.deleted?.state == nil })
+        space, credential: credential, requiresUniqueSpaceID: requiresWorkflowSpace,
+        admits: { drive in
+          guard drive.driveType?.isPersonalOrProject == true, drive.root?.deleted?.state == nil
+          else { return false }
+          if !requiresWorkflowSpace { return true }
+          return (drive.driveType?.isPersonal == true) == (space.isPersonal == true)
+        })
     else { throw OrdinaryPlacementError.unverifiedMetadata }
-    try await checkExactOrdinaryFolder(
-      folder, expectedID: expectedID, in: space, credential: credential)
+    let breadcrumbs = try await exactOrdinaryFolderBreadcrumbs(
+      folder, expectedID: expectedID, in: space, credential: credential,
+      requiresCreationPermission: requiresCreationPermission)
     try Task.checkCancellation()
+    return breadcrumbs
   }
 
   /// Draft packages never go to a shared project, even if its root previously
@@ -161,6 +176,7 @@ public struct OpenCloudClient: Sendable {
 
   private func matchesOrdinarySpace(
     _ captured: CloudSpace, credential: AccessCredential, personalOnly: Bool = false,
+    requiresUniqueSpaceID: Bool = false,
     admits: (Drive) -> Bool
   ) async throws -> Bool {
     // Include encrypted and trashed entries in the uniqueness check. A second
@@ -170,8 +186,9 @@ public struct OpenCloudClient: Sendable {
     ) { drive, policy in
       // A second Personal drive or a duplicate identifier makes the target ambiguous.
       let candidate =
-        personalOnly
-        && (drive.driveType?.isPersonal == true || drive.id.utf8.elementsEqual(captured.id.utf8))
+        (personalOnly && drive.driveType?.isPersonal == true)
+        || ((personalOnly || requiresUniqueSpaceID)
+          && drive.id.utf8.elementsEqual(captured.id.utf8))
       guard let root = drive.root else {
         if candidate { throw OrdinaryPlacementError.unverifiedMetadata }
         return nil
@@ -791,6 +808,15 @@ public struct OpenCloudClient: Sendable {
   func checkExactOrdinaryFolder(
     _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential
   ) async throws {
+    _ = try await exactOrdinaryFolderBreadcrumbs(
+      folder, expectedID: expectedID, in: space, credential: credential,
+      requiresCreationPermission: false)
+  }
+
+  private func exactOrdinaryFolderBreadcrumbs(
+    _ folder: URL, expectedID: String, in space: CloudSpace, credential: AccessCredential,
+    requiresCreationPermission: Bool
+  ) async throws -> [SearchBreadcrumb] {
     let policy = try EndpointPolicy(server: account.server)
     try policy.resource(folder, in: space.davRoot)
     let ancestors = folder.cloudPathSegments.dropFirst(space.davRoot.cloudPathSegments.count)
@@ -802,6 +828,7 @@ public struct OpenCloudClient: Sendable {
     guard EncryptedRootMetadata.sameCollection(path[path.count - 1], folder) else {
       throw EncryptedSpaceProofError.staleLocator
     }
+    var breadcrumbs: [SearchBreadcrumb] = []
     for (index, url) in path.enumerated() {
       let items = try await listing(
         url, space: space, children: false, expectedID: index == 0 ? space.rootItemID : nil,
@@ -813,7 +840,19 @@ public struct OpenCloudClient: Sendable {
         index != path.count - 1 || targetIsGraphRoot
           || actual.id.utf8.elementsEqual(expectedID.utf8)
       else { throw CloudError.invalidResponse }
+      // OpenCloud's DAV folder creation right is advertised as CK.
+      if requiresCreationPermission, index == path.count - 1,
+        actual.permissions?.contains("CK") != true
+      {
+        throw WorkflowFolderError.notWritable
+      }
+      breadcrumbs.append(
+        SearchBreadcrumb(
+          name: index == 0 ? space.name : url.lastPathComponent,
+          url: index == path.count - 1 ? folder : url,
+          itemID: index == 0 && index != path.count - 1 ? space.rootItemID : actual.id))
     }
+    return breadcrumbs
   }
 
   /// Creates only missing ordinary descendants of a previously chosen backup folder.
@@ -935,6 +974,7 @@ public struct OpenCloudClient: Sendable {
     requireExactSelf: Bool = false, encryptedFoldersOnly: Bool = false,
     includeCreationDate: Bool = false, completeInventory: Bool = false,
     allowGraphRootAlias: Bool = true,
+    allowEquivalentSelfEncoding: Bool = false,
     inspectChecksums: ((CloudItem, [String: String]) throws -> Void)? = nil
   ) async throws -> [CloudItem] {
     let policy = try EndpointPolicy(server: account.server)
@@ -960,6 +1000,7 @@ public struct OpenCloudClient: Sendable {
       children: children, expectedID: expectedID, requireOrdinaryMetadata: requireOrdinaryMetadata,
       graphRootID: graphRootID, requireExactSelf: requireExactSelf,
       encryptedFoldersOnly: encryptedFoldersOnly, completeInventory: completeInventory,
+      allowEquivalentSelfEncoding: allowEquivalentSelfEncoding,
       inspectChecksums: inspectChecksums)
   }
 

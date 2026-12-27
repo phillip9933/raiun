@@ -7,6 +7,8 @@ import VisionKit
 struct DocumentScanView: View {
   @Environment(\.raiunTheme) private var theme
   let destination: OrdinaryFolderDestination
+  private let workflowDestination: ChosenScanDestination?
+  private var onInboxSubmission: (@MainActor (String?) -> Void)?
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
@@ -32,6 +34,8 @@ struct DocumentScanView: View {
   @State private var needsNewDestination = false
   @State private var showDestinationPicker = false
   @State private var confirmDiscard = false
+  @State private var awaitingWorkflowCameraPermission = false
+  @State private var renewedWorkflowDestination: ChosenScanDestination?
 
   private enum CaptureFormat: Hashable {
     case pdf, jpeg, jpegBatch
@@ -44,12 +48,26 @@ struct DocumentScanView: View {
 
   init(destination: OrdinaryFolderDestination) {
     self.destination = destination
+    workflowDestination = nil
+  }
+
+  init(
+    workflowDestination: ChosenScanDestination,
+    onInboxSubmission: (@MainActor (String?) -> Void)? = nil
+  ) {
+    self.onInboxSubmission = onInboxSubmission
+    destination = workflowDestination.target
+    self.workflowDestination = workflowDestination
+    _awaitingWorkflowCameraPermission = State(
+      initialValue: VNDocumentCameraViewController.isSupported
+        && AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined)
   }
 
   #if DEBUG && targetEnvironment(simulator)
     /// Hosted rendering only. The simulator has no VisionKit document camera.
     init(destination: OrdinaryFolderDestination, samplePage: UIImage, pdf: EncodedScan) {
       self.destination = destination
+      workflowDestination = nil
       _flow = State(initialValue: .review(CapturedPages(pageCount: 1, pageAt: { _ in samplePage })))
       _name = State(initialValue: "Scan 2026-12-12")
       _encoded = State(initialValue: pdf)
@@ -57,9 +75,17 @@ struct DocumentScanView: View {
   #endif
 
   private var uploadDestination: OrdinaryFolderDestination {
-    chosenDestination?.target ?? destination
+    scanChoice?.target ?? destination
+  }
+  private var scanChoice: ChosenScanDestination? {
+    renewedWorkflowDestination ?? workflowDestination ?? chosenDestination
   }
   private var current: Bool {
+    if workflowDestination != nil {
+      guard let scanChoice else { return false }
+      return scanChoice.scope.scene == sceneID
+        && store.scanDestinationIsCurrent(scanChoice.target, choice: scanChoice)
+    }
     if let chosenDestination,
       chosenDestination.scope.origin?.id != destination.id
         || chosenDestination.scope.scene != sceneID
@@ -78,7 +104,9 @@ struct DocumentScanView: View {
     ZStack {
       switch flow {
       case .camera(let id):
-        if current && !exited {
+        if awaitingWorkflowCameraPermission && !exited {
+          ProgressView("Checking folder…")
+        } else if current && !exited {
           camera(id)
         } else {
           Color.clear.onAppear { close() }
@@ -102,7 +130,7 @@ struct DocumentScanView: View {
       Text("Scans that have not been queued for upload will be removed from this device.")
     }
     .onChange(of: scenePhase == .active && !current) { _, invalid in
-      if invalid { close() }
+      if invalid && !awaitingWorkflowCameraPermission { close() }
     }
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { close() }
@@ -125,6 +153,38 @@ struct DocumentScanView: View {
     .onDisappear {
       if !showDestinationPicker { discard() }
     }
+    .task { await requestWorkflowCameraPermission() }
+  }
+
+  private func requestWorkflowCameraPermission() async {
+    guard awaitingWorkflowCameraPermission else { return }
+    guard let workflowDestination, let sceneID, current else {
+      close()
+      return
+    }
+    guard await AVCaptureDevice.requestAccess(for: .video) else {
+      if !Task.isCancelled { close() }
+      return
+    }
+    do {
+      // The permission callback can arrive just before the scene reports active.
+      for _ in 0..<40 {
+        try Task.checkCancellation()
+        guard !exited else { return }
+        if store.appLock.ownerSceneRevision(sceneID) != nil {
+          renewedWorkflowDestination = try await store.resumeWorkflowScanAfterCameraPermission(
+            workflowDestination, in: sceneID)
+          try Task.checkCancellation()
+          guard !exited else { return }
+          awaitingWorkflowCameraPermission = false
+          return
+        }
+        try await Task.sleep(for: .milliseconds(100))
+      }
+    } catch {
+      if Task.isCancelled { return }
+    }
+    close()
   }
 
   @ViewBuilder
@@ -168,7 +228,7 @@ struct DocumentScanView: View {
       Form {
         if review == nil { captureControls(pageCount: pageCount).raiunSettingsRowSurface() }
         Section("Destination") {
-          if review == nil {
+          if review == nil && workflowDestination == nil {
             Button(action: openDestinationPicker) {
               VStack(alignment: .leading, spacing: 4) {
                 Label("Change scan destination", systemImage: "folder")
@@ -464,7 +524,7 @@ struct DocumentScanView: View {
           review = try store.reviewScanBatch(
             baseName: ScanFileName.base(name), count: jpegPages.count,
             destination: uploadDestination,
-            choice: chosenDestination)
+            choice: scanChoice)
         } catch {
           failure = String(localized: "Choose a valid base file name and check the destination.")
         }
@@ -473,8 +533,9 @@ struct DocumentScanView: View {
     }
     guard let encoded else { return }
     do {
-      try store.uploadScan(
-        encoded, name: fileName(encoded), destination: uploadDestination, choice: chosenDestination)
+      let transferID = try store.uploadScan(
+        encoded, name: fileName(encoded), destination: uploadDestination, choice: scanChoice)
+      onInboxSubmission?(transferID)
       close()
     } catch let error as CloudError {
       failure = error.localizedDescription
@@ -488,7 +549,7 @@ struct DocumentScanView: View {
     let prefix = Array(outcomes.prefix { $0 == .uploaded })
     guard prefix.count + review.targets.count == original.targets.count else { return }
     let target = uploadDestination
-    let choice = chosenDestination
+    let choice = scanChoice
     guard let sceneID,
       let operation = try? store.beginScanBatch(
         review, pages: pages, destination: target, ownerScene: sceneID, choice: choice)
@@ -515,6 +576,7 @@ struct DocumentScanView: View {
       }
       if ready && batch === operation {
         retry = remaining
+        if outcomes.contains(.uploaded) { onInboxSubmission?(nil) }
         batchFinished = true
       }
     }

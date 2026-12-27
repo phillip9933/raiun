@@ -64,16 +64,28 @@ public struct TextEditorReader: Sendable {
     try Task.checkCancellation()
     let version = try VersionedCloudNote.sourceVersion(item)
     let (bytes, _) = try await download(
-      for: item, in: space, credential: credential, version: version
-    ) {
-      mimeType in
-      guard let mimeType else { return }
-      let mediaType = mimeType.prefix { $0 != ";" }
-        .trimmingCharacters(in: .whitespaces).lowercased()
-      guard ["application/json", "application/octet-stream", "text/plain"].contains(mediaType)
-      else { throw TextEditorError.notEditable }
-    }
+      for: item, in: space, credential: credential, version: version,
+      validateContentType: Self.validateCloudNoteContentType)
     return try VersionedCloudNote(item: item, bytes: bytes, verifiedETag: version)
+  }
+
+  public func readPreparedCloudNote(
+    _ request: URLRequest, for item: CloudItem
+  ) async throws -> VersionedCloudNote {
+    let version = try VersionedCloudNote.sourceVersion(item)
+    guard let length = item.size else { throw TextEditorError.invalidSize }
+    let (bytes, _) = try await receive(
+      request, version: version, length: length, mimeType: nil, requireExactURL: true,
+      validateContentType: Self.validateCloudNoteContentType)
+    return try VersionedCloudNote(item: item, bytes: bytes, verifiedETag: version)
+  }
+
+  private static func validateCloudNoteContentType(_ mimeType: String?) throws {
+    guard let mimeType else { return }
+    let mediaType = mimeType.prefix { $0 != ";" }
+      .trimmingCharacters(in: .whitespaces).lowercased()
+    guard ["application/json", "application/octet-stream", "text/plain"].contains(mediaType)
+    else { throw TextEditorError.notEditable }
   }
 
   private func download(

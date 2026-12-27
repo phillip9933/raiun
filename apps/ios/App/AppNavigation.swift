@@ -58,6 +58,13 @@ struct AppNavigation: View {
   @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.22)))
   private var drawerDrag: CGFloat = 0
   @State private var settingsPage: SettingsPage?
+  @State private var appsContext: AccountSearchContext?
+  @State private var shortcutSearch: AccountSearchContext?
+  @State private var shortcutDrafts: NewTextDraftAccess?
+  @State private var quickNote: QuickNotePresentation?
+  @State private var scanShortcutID: UUID?
+  @State private var pendingFolderTool: NativeFolderRequest?
+  @State private var nativeFolderRequest: NativeFolderRequest?
   @State private var drawerTrash: TrashContext?
   #if RAIUN_VAULT_LINKED
     @State private var drawerVault: EncryptedSpaceBrowser.Presentation?
@@ -107,14 +114,63 @@ struct AppNavigation: View {
   var body: some View {
     navigation
       .modifier(RaiunWallpaperGeometry())
+      .sheet(item: $shortcutDrafts) { access in
+        LocalTextDraftsView(access: access, openDraftFolder: showLocatedFile)
+      }
+      .sheet(item: $quickNote) { note in
+        NavigationStack {
+          LocalDraftEditor(session: note.session, title: "Quick note") { quickNote = nil }
+        }
+      }
+      .sheet(item: $shortcutSearch) { context in
+        SearchView(context: context, includesSavedCopies: true) {
+          shortcutSearch = nil
+          showLocatedFile()
+        }
+      }
+      .sheet(item: $appsContext, onDismiss: finishFolderTool) { context in
+        OpenCloudAppsView(
+          context: context, scanShortcutID: scanShortcutID,
+          canBindCurrentFolder: selection == .tab(.personal) || selection == .tab(.spaces),
+          onWorkflowFolderOpened: {
+            showLocatedFile()
+            appsContext = nil
+          },
+          onFolderTool: { request in
+            pendingFolderTool = request
+            appsContext = nil
+          })
+      }
       .environmentObject(wallpaper)
       .environment(\.raiunWallpaper, visibleWallpaper)
       .onChange(of: filesRequest) { _, _ in showLocatedFile() }
       .onReceive(SavedShortcutRequest.requests) { request in
-        openShortcut(request)
+        if shortcutReady {
+          openShortcut(request)
+        } else if scenePhase == .active, store.contentIsReady, !store.loading,
+          sceneID.flatMap({ store.appLock.ownerSceneRevision($0) }) != nil
+        {
+          // A presented editor or another foreground operation must not
+          // leave an intent behind that runs when the user dismisses it.
+          Task { @MainActor in
+            await Task.yield()
+            if SavedShortcutRequest.pending() === request, !shortcutReady {
+              SavedShortcutRequest.cancel()
+            }
+          }
+        }
+      }
+      .onChange(of: shortcutReady, initial: true) { _, ready in
+        if ready, let request = SavedShortcutRequest.pending() { openShortcut(request) }
       }
       .onChange(of: store.selectedAccount?.id) { _, _ in folderSort = BrowserFolderSort() }
       .onChange(of: store.selectedAccount) { _, _ in
+        quickNote = nil
+        shortcutDrafts = nil
+        shortcutSearch = nil
+        scanShortcutID = nil
+        pendingFolderTool = nil
+        nativeFolderRequest = nil
         closeMenu()
         drawerTrash = nil
         folderAddRequest = nil
@@ -150,6 +206,10 @@ struct AppNavigation: View {
         }
       }
       .onDisappear { wallpaper.revoke() }
+      .task(id: quickOriginOwner) {
+        guard quickOriginOwner != nil, let sceneID else { return }
+        await store.refreshQuickNotePersonalOrigin(ownerScene: sceneID)
+      }
       .task(id: automaticSyncOwner) {
         guard let owner = automaticSyncOwner, let sceneID, let context = store.searchContext()
         else { return }
@@ -239,6 +299,15 @@ struct AppNavigation: View {
     let schedule: UUID
   }
 
+  private var quickOriginOwner: AutomaticSyncOwner? {
+    guard !store.loading, case .loaded = store.spaceDiscovery, scenePhase == .active,
+      let sceneID, let epoch = store.appLock.ownerSceneRevision(sceneID),
+      store.contentIsReady, !store.isUITest
+    else { return nil }
+    return AutomaticSyncOwner(
+      scene: epoch, generation: store.contextGeneration, schedule: store.browserSignInRevision)
+  }
+
   private var automaticSyncOwner: AutomaticSyncOwner? {
     guard scenePhase == .active, let sceneID, admittedScene() != nil,
       let epoch = store.appLock.ownerSceneRevision(sceneID), store.searchContext() != nil
@@ -289,6 +358,11 @@ struct AppNavigation: View {
             sidebarLabel("Photo gallery", systemImage: "photo.on.rectangle")
           }
           .accessibilityIdentifier("navigation.gallery")
+          Button(action: openApps) {
+            sidebarLabel("OpenCloud apps", systemImage: "square.grid.2x2")
+          }
+          .disabled(!canShowApps)
+          .accessibilityIdentifier("navigation.apps")
           NavigationLink(value: Destination.accounts) {
             sidebarLabel("Accounts", systemImage: "person.crop.circle")
           }
@@ -362,6 +436,7 @@ struct AppNavigation: View {
           select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
           openBackups: { openSettings(.backups) },
           openFileChecks: drawerFileChecksAction,
+          openApps: canShowApps ? openApps : nil,
           openGallery: {
             closeMenu()
             folderAddRequest = nil
@@ -607,8 +682,15 @@ struct AppNavigation: View {
     selection = .tab(store.selectedSpace?.isPersonal == true ? .personal : .spaces)
   }
 
+  private var shortcutReady: Bool {
+    canOpenMenu && !store.loading && store.searchContext() != nil
+      && shortcutSearch == nil && shortcutDrafts == nil && quickNote == nil
+      && appsContext == nil && !showsMenu && drawerTrash == nil
+      && store.message == nil && store.library.message == nil
+  }
+
   private func openShortcut(_ request: SavedShortcutRequest) {
-    guard request.route != .savedItems, !store.isUITest, canOpenMenu, !showsMenu,
+    guard !store.isUITest, shortcutReady,
       drawerTrash == nil, store.message == nil, store.library.message == nil,
       store.searchContext() != nil, (try? store.appLock.captureAdmission()) != nil,
       request.claim()
@@ -621,7 +703,31 @@ struct AppNavigation: View {
       guard store.spaces.filter({ $0.isPersonal == true }).count == 1 else { return }
       select(.personal)
       personalRequest = PersonalRequest(opensAdd: true, requiresRoot: true)
-    case .savedItems: return
+    case .savedItems: showSavedItems()
+    case .transfers: select(.transfers)
+    case .search:
+      cancelPersonalLanding()
+      shortcutSearch = store.searchContext()
+    case .drafts, .quickNote:
+      cancelPersonalLanding()
+      do {
+        let access = try store.openLocalTextDrafts(ownerScene: sceneID)
+        if request.route == .drafts {
+          shortcutDrafts = access
+        } else {
+          quickNote = try store.beginQuickNote(access)
+        }
+      } catch {
+        store.message = String(localized: "Open Personal once before starting a quick note.")
+      }
+    case .scanInbox:
+      guard canShowApps else {
+        store.message = String(localized: "Connect to your server to scan to Inbox.")
+        return
+      }
+      cancelPersonalLanding()
+      scanShortcutID = UUID()
+      appsContext = store.searchContext()
     }
   }
 
@@ -687,6 +793,7 @@ struct AppNavigation: View {
           onChooseLocation: cancelPersonalLanding,
           isSpacesTab: source == .tab(.spaces),
           clearQueryRequest: clearQuery, fileChecksRequest: fileChecksRequest,
+          nativeFolderRequest: nativeFolderRequest,
           folderAddRequest: folderAddRequest,
           consumeFolderAddRequest: consumeFolderAddRequest, sharedFolderSort: $folderSort,
           recentOpenRequest: recentOpenRequest,
@@ -699,7 +806,7 @@ struct AppNavigation: View {
       }
     case .tab(.offline):
       NavigationStack {
-        OfflineView().toolbar { if compact { menuItem } }
+        OfflineView(openDraftFolder: showLocatedFile).toolbar { if compact { menuItem } }
           .modifier(RaiunDestinationBarAppearance(enabled: compact))
       }
     case .tab(.transfers):
@@ -721,7 +828,7 @@ struct AppNavigation: View {
       NavigationStack { SettingsView(backupsOnly: true) }
     case .gallery:
       NavigationStack {
-        AccountGalleryView(preferences: store.galleryPreferences) {
+        AccountGalleryView(preferences: store.galleryPreferences, onBrowse: showLocatedFile) {
           openRecentFile($0, from: source)
         }
         .id(ObjectIdentifier(store.galleryPreferences))
@@ -794,6 +901,32 @@ struct AppNavigation: View {
     recentOpenRequest = nil
     cancelAddAfterPersonalLanding()
     settingsPage = page
+  }
+
+  private var canShowApps: Bool {
+    guard let context = store.searchContext(), let sceneID else { return false }
+    return store.serverConnectionIsCurrent(context, in: sceneID)
+  }
+
+  private func finishFolderTool() {
+    defer { pendingFolderTool = nil }
+    guard let request = pendingFolderTool, scenePhase == .active, admittedScene() != nil,
+      selection == .tab(.personal) || selection == .tab(.spaces),
+      store.folderDestinationIsCurrent(request.destination)
+    else { return }
+    nativeFolderRequest = request
+  }
+
+  private func openApps() {
+    guard canShowApps, scenePhase == .active, admittedScene() != nil,
+      let context = store.searchContext()
+    else { return }
+    withAnimation(nil) { showsMenu = false }
+    folderAddRequest = nil
+    recentOpenRequest = nil
+    cancelAddAfterPersonalLanding()
+    scanShortcutID = nil
+    appsContext = context
   }
 
   private func openAccounts() {

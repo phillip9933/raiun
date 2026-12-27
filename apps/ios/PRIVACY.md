@@ -141,6 +141,22 @@ detect password changes or revocations that occurred while offline. Replacing
 or removing the snapshot revokes approval. Normal startup can still refresh
 the account.
 
+Opening **OpenCloud apps** or checking a supported file for web apps reads the selected server’s public app configuration. Raiun may also check the Document Workflow service status. These checks send no account credentials or file contents. Opening an app or a file in the browser uses the browser’s session. The browser receives the destination address, which can include a private file identifier. A web editor may send drawings to another service. **Preview drawing** requests an image from the selected server with your account. Saving a scan to your workflow Inbox allows that server to process it under its configured rules.
+
+If you choose Document Workflow folders, Raiun keeps their locations and identifiers for that account in the device Keychain. Removing the account clears those choices. Raiun uses your signed-in connection to check the folders and send scans you approve.
+
+Choosing **Processing & review** and then **Connect** lets Document Workflow use your active OpenCloud sign-in at the same server. It selects the Inbox Space on the server. Existing processing and backup rules can resume, including any external services configured in Workflow. These rules can keep running after you close Raiun.
+
+The review screen reads file names, extracted text, suggestions and possible duplicates into memory. Raiun sends the document identifier and your chosen action to Workflow. Approval also sends the filing plan and a check that ties it to the document you reviewed. The server records decisions and may retain processing history. Raiun keeps no separate on-device review history.
+
+Opening server Notes in Raiun uses your account to read the list of note titles, categories and favorites from your selected server. Opening a note requests its text. Saving sends a new title, category and Markdown text to that server. Raiun reads the new note back to check the save. These edits stay in memory during your session and are separate from offline file drafts. Save before switching apps or locking your phone.
+
+**Preview in Raiun** reads the selected file from your server into memory when you choose **Load preview**. Raiun displays archive names and sizes, form questions or a simplified drawing. Previewing alone does not extract files, submit answers or fetch linked content.
+
+**Save a copy** reads the archive again and writes one selected file outside Raiun. The destination you choose may sync that file to another service. The Files provider may briefly hold a temporary file while Raiun saves the copy. Raiun cannot revoke access to an exported copy.
+
+**Answer a form** uses a public link you paste from your account’s server. Opening the link sends its token to that server. Raiun sends your answers only after you review them and select **Send response**. This request uses no account credentials. The form owner can read your answers, and the server can see connection information such as your IP address. Avoid including identifying details if you want to remain anonymous. Answers are kept in memory for this session and cleared on exit.
+
 ## Selected files and encrypted locations
 
 **Save copies to Files** downloads the ordinary files you select and saves

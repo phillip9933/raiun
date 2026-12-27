@@ -119,6 +119,19 @@ struct NewNoteDraftEditor: View {
           .focused($nameFocused)
           .disabled(busy)
           .accessibilityIdentifier("note-draft.name")
+        if name.isEmpty, let latestBytes, let title = QuickNoteName.fromNote(latestBytes) {
+          Button {
+            nameInput.wrappedValue = title
+          } label: {
+            Label {
+              Text(verbatim: title).lineLimit(1)
+            } icon: {
+              Image(systemName: "wand.and.stars")
+            }
+          }
+          .accessibilityHint("Use the first line as the file name")
+          .disabled(busy)
+        }
         if nameTooLong {
           Text("Enter a valid file name without an extension.")
         }
@@ -180,7 +193,7 @@ struct NewNoteDraftEditor: View {
     ZStack(alignment: .topLeading) {
       if let owner {
         OCNoteReadOnlyView(owner: owner)
-          .frame(height: 240)
+          .containerRelativeFrame(.vertical) { height, _ in max(220, height * 0.62) }
           .opacity(baseline == nil ? 0 : 1)
           .allowsHitTesting(inputAdmitted)
           .accessibilityHidden(baseline == nil)
@@ -197,7 +210,7 @@ struct NewNoteDraftEditor: View {
   }
 
   @ViewBuilder private var editorControls: some View {
-    OCNoteFormattingMenu(format: format)
+    OCNoteFormattingMenu(state: owner?.formatting.state, format: format)
       .disabled(!inputAdmitted)
       .accessibilityIdentifier("note-draft.format")
     Button("Save on this device") { save(andClose: false) }

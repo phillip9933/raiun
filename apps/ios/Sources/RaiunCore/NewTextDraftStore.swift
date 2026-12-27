@@ -7,9 +7,9 @@ public enum NewTextDraftKind: String, Codable, Equatable, Sendable {
   case openCloudNote
 
   public init?(copyingTextNamed filename: String) {
-    switch (filename as NSString).pathExtension {
+    switch (filename as NSString).pathExtension.lowercased() {
     case "txt": self = .plainText
-    case "md": self = .markdown
+    case "md", "markdown": self = .markdown
     default: return nil
     }
   }

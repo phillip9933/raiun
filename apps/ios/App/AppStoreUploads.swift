@@ -210,11 +210,13 @@ extension AppStore {
     let account = destination.session.account
     let client = makeClient(account)
     let url = try client.childURL(name: name, parent: destination.folder, in: destination.space)
+    let workflow = try workflowScanUpload(choice, destination: destination, name: name)
     let identifier = library.upload(
       generated: scan.data, maximumBytes: Int64(ScanEncoder.maximumOutputBytes),
       contentType: scan.format.mimeType, name: name,
       destination: url, space: destination.space, account: account,
       beforeSubmit: scanDestinationBeforeSubmit(destination, choice: choice),
+      workflowScan: workflow,
       credential: { [weak self] in
         guard let self, self.scanDestinationIsCurrent(destination, choice: choice) else {
           throw CancellationError()

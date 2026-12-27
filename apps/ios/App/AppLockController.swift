@@ -509,6 +509,7 @@ final class AppLockController: ObservableObject {
       let succeeded: Bool
       if case .success = result { succeeded = true } else { succeeded = false }
       guard policy?.finishAuthentication(attempt, succeeded: succeeded) == true else {
+        SavedShortcutRequest.cancel()
         if case .failure(let error) = result { authenticationError = error }
         setPhase(.locked)
         return

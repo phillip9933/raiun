@@ -1,9 +1,10 @@
 import Foundation
 
 enum DocumentEditorToolbarOrder {
-  static let plainTextDefaults = ["undo", "redo", "select-all"]
+  static let plainTextDefaults = ["undo", "redo", "select-all", "find"]
   static let markdownDefaults = [
-    "bold", "italic", "heading", "bullet", "link", "code", "undo", "redo", "select-all",
+    "bold", "italic", "heading", "bullet", "link", "code", "undo", "redo", "select-all", "find",
+    "tasks", "quote", "numbered",
   ]
 
   static func defaults(markdown: Bool) -> [String] {
@@ -50,7 +51,7 @@ enum DocumentEditorToolbarOrder {
 
 /// Source edits use character offsets so a toolbar never splits an emoji or a combining sequence.
 enum DocumentSourceEdit: String, CaseIterable {
-  case bold, italic, heading, bullet, link, code
+  case bold, italic, heading, bullet, link, code, tasks, quote, numbered
 
   struct Result {
     let text: String
@@ -86,17 +87,30 @@ enum DocumentSourceEdit: String, CaseIterable {
       let content = String(text[lower..<upper])
       return replace(
         lower, upper, marker + content + marker, marker.count..<(marker.count + content.count))
-    case .heading, .bullet:
-      let marker = self == .heading ? "# " : "- "
+    case .heading, .bullet, .tasks, .quote, .numbered:
       let lineStart =
-        text[..<start].lastIndex(where: { $0 == "\n" || $0 == "\r\n" }).map {
+        text[..<start].lastIndex(where: \.isNewline).map {
           text.index(after: $0)
         } ?? text.startIndex
-      let lines = String(text[lineStart..<end]).components(separatedBy: "\n")
-      let value = lines.enumerated().map { index, line in
-        index == lines.count - 1 && index > 0 && line.isEmpty ? line : marker + line
-      }.joined(separator: "\n")
-      let lower = text.distance(from: lineStart, to: start) + marker.count
+      let marker: String
+      switch self {
+      case .heading: marker = "# "
+      case .tasks: marker = "- [ ] "
+      case .quote: marker = "> "
+      case .numbered: marker = "1. "
+      default: marker = "- "
+      }
+      var value = marker
+      var ordinal = 1
+      let fragment = text[lineStart..<end]
+      for index in fragment.indices {
+        value.append(fragment[index])
+        if fragment[index].isNewline && fragment.index(after: index) != end {
+          ordinal += 1
+          value += self == .numbered ? "\(ordinal). " : marker
+        }
+      }
+      let lower = min(value.count, text.distance(from: lineStart, to: start) + marker.count)
       return replace(lineStart, end, value, lower..<value.count)
     case .link:
       let label = selected.replacingOccurrences(of: "\\", with: "\\\\")
@@ -145,6 +159,7 @@ enum DocumentSourceEdit: String, CaseIterable {
     @Binding var history: DocumentEditorHistory
     @AppStorage private var storedOrder: String
     @State private var isEditingOrder = false
+    @State private var navigating = false
     @State private var draftOrder: [String] = []
     let markdown: Bool
     let enabled: Bool
@@ -193,7 +208,11 @@ enum DocumentSourceEdit: String, CaseIterable {
       ) {
         selection = TextSelection(range: text.startIndex..<text.endIndex)
       }
-      var result = [undo, redo, selectAll]
+      let find = ToolbarAction(
+        id: "find", title: "Find and navigate", symbol: "magnifyingglass",
+        isEnabled: enabled && !text.isEmpty
+      ) { navigating = true }
+      var result = [undo, redo, selectAll, find]
       if markdown {
         result.append(
           contentsOf: DocumentSourceEdit.allCases.map { command in
@@ -230,6 +249,20 @@ enum DocumentSourceEdit: String, CaseIterable {
       }
       .frame(height: 44)
       .sheet(isPresented: $isEditingOrder) { orderEditor }
+      .sheet(isPresented: $navigating) {
+        if enabled {
+          DocumentSourceNavigator(source: text, markdown: markdown) { original, value, range in
+            guard enabled, text.utf8.elementsEqual(original.utf8) else { return false }
+            if !value.utf8.elementsEqual(original.utf8) { text = value }
+            guard enabled, text.utf8.elementsEqual(value.utf8) else { return false }
+            selection = DocumentEditorHistory.textSelection(range, in: text)
+            return true
+          }
+        }
+      }
+      .onChange(of: enabled) { _, active in
+        if !active { navigating = false }
+      }
     }
 
     private func toolbarButton(_ action: ToolbarAction) -> some View {
@@ -381,6 +414,9 @@ enum DocumentSourceEdit: String, CaseIterable {
       case .bullet: "Bulleted list"
       case .link: "Link"
       case .code: "Code"
+      case .tasks: "Checklist"
+      case .quote: "Quote"
+      case .numbered: "Numbered list"
       }
     }
 
@@ -392,6 +428,9 @@ enum DocumentSourceEdit: String, CaseIterable {
       case .bullet: "list.bullet"
       case .link: "link"
       case .code: "chevron.left.forwardslash.chevron.right"
+      case .tasks: "checklist"
+      case .quote: "text.quote"
+      case .numbered: "list.number"
       }
     }
   }

@@ -1,5 +1,33 @@
 enum OCNoteFormattingCommand: String, CaseIterable {
-  case bold, italic, underline, strike, heading, bullets, numbered, tasks, quote, undo, redo
+  case bold, italic, underline, strike, heading, bullets, numbered, tasks, quote, undo, redo,
+    heading1, heading3
+}
+
+struct OCNoteFormattingState: Equatable {
+  let active: Set<OCNoteFormattingCommand>
+  let canUndo: Bool
+  let canRedo: Bool
+
+  init?(_ values: [String: Any]) {
+    guard values.count == 3, let ids = values["active"] as? [String],
+      ids.count <= OCNoteFormattingCommand.allCases.count,
+      let undo = values["canUndo"] as? Bool, let redo = values["canRedo"] as? Bool
+    else { return nil }
+    let commands = Set(ids.compactMap(OCNoteFormattingCommand.init(rawValue:)))
+    guard commands.count == ids.count, !commands.contains(.undo), !commands.contains(.redo)
+    else { return nil }
+    active = commands
+    canUndo = undo
+    canRedo = redo
+  }
+
+  func available(_ command: OCNoteFormattingCommand) -> Bool {
+    switch command {
+    case .undo: canUndo
+    case .redo: canRedo
+    default: true
+    }
+  }
 }
 
 enum OCNoteEditableBridge {
@@ -20,6 +48,14 @@ enum OCNoteEditableBridge {
     let observing = false;
     let latest;
     let waiting;
+    let formatting;
+    let waitingForFormatting;
+
+    function deliverFormatting() {
+      if (!waitingForFormatting || !formatting) return;
+      waitingForFormatting.resolve(formatting);
+      formatting = waitingForFormatting = undefined;
+    }
 
     function deliverChange() {
       if (!waiting || !latest) return;
@@ -46,6 +82,8 @@ enum OCNoteEditableBridge {
     function retire() {
       if (status === 'retired') return;
       status = 'retired';
+      waitingForFormatting?.reject(new Error('Note session unavailable'));
+      waitingForFormatting = formatting = undefined;
       waiting?.reject(new Error('Note session unavailable'));
       waiting = latest = undefined;
       port.close();
@@ -105,6 +143,16 @@ enum OCNoteEditableBridge {
           }
         }
         if (status === 'ready') {
+          if (data.length <= 384 && reply.type === 'formatting' &&
+              exactKeys(reply, ['type', 'active', 'canUndo', 'canRedo']) &&
+              Array.isArray(reply.active) && reply.active.length <= commands.length &&
+              reply.active.every(id => commands.includes(id) && id !== 'undo' && id !== 'redo') &&
+              new Set(reply.active).size === reply.active.length &&
+              typeof reply.canUndo === 'boolean' && typeof reply.canRedo === 'boolean') {
+            formatting = { active: reply.active, canUndo: reply.canUndo, canRedo: reply.canRedo };
+            deliverFormatting();
+            return;
+          }
           // Only an explicitly subscribed editor can pull the latest change. Never blur for it.
           if (exactKeys(reply, ['type', 'document']) && reply.type === 'change' &&
               typeof reply.document === 'string') {
@@ -141,6 +189,13 @@ enum OCNoteEditableBridge {
         return 'retired';
       }
       if (status !== 'ready') throw new Error('Note session unavailable');
+      if (operation === 'nextFormatting') {
+        if (waitingForFormatting) throw new Error('Overlapping format request');
+        return new Promise((resolve, reject) => {
+          waitingForFormatting = { resolve, reject };
+          deliverFormatting();
+        });
+      }
       if (operation === 'nextChange') {
         if (waiting) throw new Error('Overlapping change request');
         observing = true;
@@ -173,7 +228,7 @@ enum OCNoteEditableBridge {
         data: 'raiun-ocnote', ports: [channel.port2],
       }));
       const outcome = await exchange('load', {
-        type: 'load', document: source, readOnly: false,
+        type: 'load', document: source, readOnly: false, formattingState: true,
         label, imageLabel, foreground, background, dark,
       }, 9000);
       if (!ownsPage() || (outcome === 'ready' && status !== 'ready')) throw new Error();

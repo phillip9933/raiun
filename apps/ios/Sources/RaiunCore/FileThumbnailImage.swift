@@ -15,11 +15,20 @@ public enum FileThumbnailImage {
       types: [
         UTType.jpeg.identifier, UTType.png.identifier, UTType.heic.identifier,
         UTType.webP.identifier, UTType.gif.identifier,
-      ]
-    ) { width, height in
-      (1...FileThumbnailClient.maximumDimension).contains(width)
-        && (1...FileThumbnailClient.maximumDimension).contains(height)
-    }
+      ], admits: admitsThumbnail)
+  }
+
+  public static func decodeDrawingPreview(_ bytes: Data) -> CGImage? {
+    guard bytes.count <= FileThumbnailClient.maximumBytes,
+      let format = AccountInformationPhotoPolicy.format(bytes)
+    else { return nil }
+    let type = format == .jpeg ? UTType.jpeg.identifier : UTType.png.identifier
+    return decode(bytes, types: [type], admits: admitsThumbnail)
+  }
+
+  private static func admitsThumbnail(_ width: Int, _ height: Int) -> Bool {
+    (1...FileThumbnailClient.maximumDimension).contains(width)
+      && (1...FileThumbnailClient.maximumDimension).contains(height)
   }
 
   /// Downsamples an explicitly opened small shared file without relaxing server thumbnail rules.

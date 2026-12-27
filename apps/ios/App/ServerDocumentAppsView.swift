@@ -13,6 +13,7 @@ struct ServerDocumentAppsView: View {
   @State private var failure: String?
   @State private var task: Task<Void, Never>?
   @State private var ticket = UUID()
+  @State private var webDiscoveryRevision = UUID()
   @State private var exited = false
 
   private var current: Bool { store.serverDocumentAppsTargetIsCurrent(target) }
@@ -30,6 +31,20 @@ struct ServerDocumentAppsView: View {
             Text(verbatim: target.session.account.server.host ?? "")
               .font(.caption).foregroundStyle(theme.mutedText)
             Text(verbatim: target.space.name).fixedSize(horizontal: false, vertical: true)
+          }
+          if selection == nil,
+            FileThumbnailClient.supportsDrawingPreview(target.item, in: target.space)
+          {
+            ServerDrawingPreview(
+              target: target, refresh: webDiscoveryRevision,
+              isCurrent: { ready && selection == nil })
+          }
+          if selection == nil, let webApp = OpenCloudWebApp.forFile(target.item.name),
+            PermanentLinkCopy.supports(target.item, space: target.space)
+          {
+            ServerWebFileAction(
+              target: target, app: webApp, refresh: webDiscoveryRevision,
+              isCurrent: { ready && selection == nil }, didOpen: close)
           }
           if task != nil {
             if failure == nil {
@@ -57,8 +72,13 @@ struct ServerDocumentAppsView: View {
             }
           } else if let catalog {
             if catalog.choices.isEmpty {
-              Text("The server reported no apps for this file type.")
-                .fixedSize(horizontal: false, vertical: true)
+              if OpenCloudWebApp.forFile(target.item.name) != nil {
+                Text("No additional document providers were found.")
+                  .fixedSize(horizontal: false, vertical: true)
+              } else {
+                Text("The server reported no apps for this file type.")
+                  .fixedSize(horizontal: false, vertical: true)
+              }
             }
             ForEach(catalog.choices) { app in
               Button {
@@ -82,8 +102,11 @@ struct ServerDocumentAppsView: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) { Button("Close", action: close) }
         ToolbarItem(placement: .primaryAction) {
-          Button("Refresh", systemImage: "arrow.clockwise") { load() }
-            .disabled(!ready || task != nil)
+          Button("Refresh", systemImage: "arrow.clockwise") {
+            webDiscoveryRevision = UUID()
+            load()
+          }
+          .disabled(!ready || task != nil)
         }
       }
     }

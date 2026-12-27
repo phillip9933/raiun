@@ -18,9 +18,7 @@ struct ExistingCloudNoteEditor: View {
   @State private var baseline: Data?
   @State private var mountedBytes: Data?
   @State private var savedDraft: SavedCloudNoteDraft?
-  @State private var review: ExistingCloudNoteReview?
   @State private var copySnapshot: CloudNoteCopySnapshot?
-  @State private var confirmReplacement = false
   @State private var confirmation: Confirmation?
   @State private var work: Task<Void, Never>?
   @State private var busy = false
@@ -30,13 +28,21 @@ struct ExistingCloudNoteEditor: View {
   @State private var replaced = false
   @State private var reloadRequired = false
   @State private var message: LocalizedStringKey?
+  @State private var recoveryStatus: NewDraftRecoveryStatus = .idle
+  @State private var comparisonVersion: NoteVersion = .cloud
+  @State private var editorHeight: CGFloat = 320
+  @State private var transferID: String?
+  @State private var showsTransfer = false
+
+  private enum NoteVersion: Hashable {
+    case cloud, draft
+  }
 
   private enum Confirmation: Equatable {
-    case rebase, discard, close
+    case discard, close
 
     var title: LocalizedStringKey {
       switch self {
-      case .rebase: "Use draft with the latest version?"
       case .discard: "Discard the saved draft?"
       case .close: "Close this note?"
       }
@@ -69,21 +75,33 @@ struct ExistingCloudNoteEditor: View {
             Text(verbatim: item.name).font(.headline)
               .fixedSize(horizontal: false, vertical: true)
               .accessibilityIdentifier("cloud-note-editor.filename")
-            editor
             if latestOnly, let stale = savedDraft {
               recovery(stale)
-            } else if !replaced && !reloadRequired {
+            }
+            editor
+            if !latestOnly && !replaced && !reloadRequired {
               editingControls
             }
             if let work {
               Button("Stop upload", role: .cancel) { work.cancel() }
                 .accessibilityIdentifier("cloud-note-editor.cancel-upload")
             }
+            if let transferID {
+              Button("View transfer") { showsTransfer = true }
+              if busy {
+                EditorTransferInlineStatus(
+                  transferID: transferID, accountID: session.selection.target.session.account.id,
+                  result: nil)
+              }
+            }
             if let message {
               Text(message).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("cloud-note-editor.status")
             }
           }
+        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+          editorHeight = max(250, height * 0.76)
         }
       }
     }
@@ -100,12 +118,12 @@ struct ExistingCloudNoteEditor: View {
     .sheet(item: $copySnapshot) { copy in
       ExistingCloudNoteCopySheet(session: session, snapshot: copy)
     }
-    .alert("Save changes to this note?", isPresented: $confirmReplacement, presenting: review) {
-      pending in
-      Button("Save to server") { replace(pending) }
-      Button("Cancel", role: .cancel) { review = nil }
-    } message: { _ in
-      Text("Save changes to \(item.name) in \(session.selection.target.space.name)?")
+    .sheet(isPresented: $showsTransfer) {
+      if let transferID {
+        ExistingEditorTransferDetails(
+          transferID: transferID, accountID: session.selection.target.session.account.id,
+          isCurrent: { current })
+      }
     }
     .confirmationDialog(
       confirmation?.title ?? "Edit note",
@@ -115,8 +133,6 @@ struct ExistingCloudNoteEditor: View {
       ), titleVisibility: .visible, presenting: confirmation
     ) { action in
       switch action {
-      case .rebase:
-        Button("Use draft", action: rebase)
       case .discard:
         Button("Discard draft", role: .destructive, action: discard)
       case .close:
@@ -127,11 +143,6 @@ struct ExistingCloudNoteEditor: View {
         }
       }
       Button("Cancel", role: .cancel) {}
-    } message: { action in
-      if action == .rebase {
-        Text(
-          "Review the latest note first. Saving the draft to the server will replace this version.")
-      }
     }
     .task { prepare() }
     .onChange(of: current, initial: true) { _, isCurrent in
@@ -146,7 +157,7 @@ struct ExistingCloudNoteEditor: View {
   private var editor: some View {
     ZStack(alignment: .topLeading) {
       if let owner {
-        OCNoteReadOnlyView(owner: owner).frame(height: 260)
+        OCNoteReadOnlyView(owner: owner).frame(height: editorHeight)
           .allowsHitTesting(inputAdmitted || latestOnly)
           .accessibilityIdentifier("cloud-note-editor.document")
       }
@@ -160,12 +171,12 @@ struct ExistingCloudNoteEditor: View {
   }
 
   @ViewBuilder private var editingControls: some View {
-    OCNoteFormattingMenu(format: format)
+    OCNoteFormattingMenu(state: owner?.formatting.state, format: format)
       .disabled(!inputAdmitted)
     Button("Save on this device") { saveOnDevice(andClose: false) }
       .disabled(!inputAdmitted)
       .accessibilityIdentifier("cloud-note-editor.save-draft")
-    Button("Save to server", action: prepareReplacement)
+    Button("Save", action: prepareReplacement)
       .disabled(!inputAdmitted)
       .accessibilityIdentifier("cloud-note-editor.review-save")
     Button("Save as", action: openCopy)
@@ -187,6 +198,16 @@ struct ExistingCloudNoteEditor: View {
       .disabled(!inputAdmitted || captured)
       .accessibilityIdentifier("cloud-note-editor.send")
     }
+    switch recoveryStatus {
+    case .saved:
+      Text("Saved on this phone").font(.footnote)
+    case .failed:
+      NewDraftRecoveryFeedback(status: .failed, retryEnabled: inputAdmitted) {
+        saveOnDevice(andClose: false)
+      }
+    default:
+      EmptyView()
+    }
     if savedDraft != nil {
       Button("Discard draft", role: .destructive) { confirmation = .discard }
         .disabled(busy)
@@ -198,10 +219,22 @@ struct ExistingCloudNoteEditor: View {
     VStack(alignment: .leading, spacing: 12) {
       Text("The saved draft belongs to an earlier version of this note.")
         .fixedSize(horizontal: false, vertical: true)
+      Picker("Compare versions", selection: $comparisonVersion) {
+        Text("Cloud file").tag(NoteVersion.cloud)
+        Text("My draft").tag(NoteVersion.draft)
+      }
+      .pickerStyle(.segmented)
+      .onChange(of: comparisonVersion) { _, version in
+        guard current, latestOnly else { return }
+        let bytes = version == .cloud ? session.source.encodedBytes : draft.encodedBytes
+        mount(bytes, editable: false)
+      }
       if draft.originalURL.absoluteString.utf8.elementsEqual(item.url.absoluteString.utf8) {
-        Button("Use draft with latest version") { confirmation = .rebase }
-          .disabled(!ready || failed)
-          .accessibilityIdentifier("cloud-note-editor.rebase")
+        Button("Save as a new file") {
+          copySnapshot = CloudNoteCopySnapshot(
+            bytes: draft.encodedBytes, originalDraftRevision: draft.revision, isRecoveryCopy: true)
+        }
+        .accessibilityIdentifier("cloud-note-editor.recovery-copy")
       }
       Button("Discard draft", role: .destructive) { confirmation = .discard }
         .accessibilityIdentifier("cloud-note-editor.discard-draft")
@@ -217,6 +250,7 @@ struct ExistingCloudNoteEditor: View {
       message = "Recovered unsaved edits. Save on this device to keep them."
       mount(bytes, editable: true)
     } else {
+      if savedDraft != nil { recoveryStatus = .saved }
       mount(savedDraft?.encodedBytes ?? session.source.encodedBytes, editable: true)
     }
   }
@@ -228,8 +262,21 @@ struct ExistingCloudNoteEditor: View {
 
   private func checkpoint(_ bytes: Data) {
     guard let recoveryKey else { return }
-    store.cloudNoteRecovery.record(
-      bytes, for: recoveryKey, savedBytes: savedDraft?.encodedBytes ?? session.source.encodedBytes)
+    let previouslySaved = savedDraft?.encodedBytes ?? session.source.encodedBytes
+    guard bytes != previouslySaved else {
+      store.cloudNoteRecovery.discard(recoveryKey)
+      if recoveryStatus == .failed { recoveryStatus = savedDraft == nil ? .idle : .saved }
+      return
+    }
+    do {
+      let saved = try persist(bytes)
+      recoveryStatus = saved == nil ? .idle : .saved
+    } catch {
+      // This fallback retires with the scene. Only the protected checkpoint
+      // survives backgrounding, lock, or process termination.
+      store.cloudNoteRecovery.record(bytes, for: recoveryKey, savedBytes: previouslySaved)
+      recoveryStatus = .failed
+    }
   }
 
   private func discardCheckpoint() {
@@ -348,6 +395,7 @@ struct ExistingCloudNoteEditor: View {
     snapshot { bytes in
       do {
         let draft = try persist(bytes)
+        recoveryStatus = draft == nil ? .idle : .saved
         if andClose {
           exit()
         } else {
@@ -373,8 +421,8 @@ struct ExistingCloudNoteEditor: View {
           message = "No changes to save."
           return
         }
-        review = try store.reviewExistingNoteReplacement(session, revision: draft.revision)
-        confirmReplacement = true
+        let pending = try store.reviewExistingNoteReplacement(session, revision: draft.revision)
+        replace(pending)
       } catch {
         message = "The note could not be saved."
       }
@@ -382,8 +430,7 @@ struct ExistingCloudNoteEditor: View {
   }
 
   private func replace(_ pending: ExistingCloudNoteReview) {
-    guard current, work == nil, review?.id == pending.id else { return }
-    review = nil
+    guard current, work == nil else { return }
     busy = true
     work = Task { @MainActor in
       defer {
@@ -391,12 +438,14 @@ struct ExistingCloudNoteEditor: View {
         work = nil
       }
       do {
-        let outcome = try await store.replaceExistingCloudNote(pending, session: session)
+        let outcome = try await store.replaceExistingCloudNote(pending, session: session) {
+          transferID = $0
+        }
         guard current else { return }
         switch outcome {
         case .saved:
           replaced = true
-          message = "Note saved to server."
+          message = "Saved to cloud"
         case .notSent:
           message = "The note could not be uploaded. Your draft is still saved."
         case .needsRefresh:
@@ -413,23 +462,6 @@ struct ExistingCloudNoteEditor: View {
     }
   }
 
-  private func rebase() {
-    guard current, latestOnly, ready, !failed, let savedDraft else { return }
-    do {
-      if session.source.encodedBytes == savedDraft.encodedBytes {
-        try store.discardExistingNoteDraft(savedDraft.revision, session: session)
-        self.savedDraft = nil
-        mount(session.source.encodedBytes, editable: true)
-      } else {
-        self.savedDraft = try store.saveExistingNoteDraft(
-          savedDraft.encodedBytes, session: session, replacing: savedDraft.revision, rebasing: true)
-        mount(savedDraft.encodedBytes, editable: true)
-      }
-    } catch {
-      message = "The note could not be saved."
-    }
-  }
-
   private func discard() {
     guard current, !busy, let savedDraft else { return }
     do {
@@ -437,6 +469,8 @@ struct ExistingCloudNoteEditor: View {
       discardCheckpoint()
       self.savedDraft = nil
       message = nil
+      recoveryStatus = .idle
+      comparisonVersion = .cloud
       mount(session.source.encodedBytes, editable: true)
     } catch {
       message = "The note could not be saved."
@@ -467,7 +501,8 @@ struct ExistingCloudNoteEditor: View {
     baseline = nil
     mountedBytes = nil
     savedDraft = nil
-    review = nil
+    showsTransfer = false
+    transferID = nil
     handoff = nil
     copySnapshot = nil
     confirmation = nil

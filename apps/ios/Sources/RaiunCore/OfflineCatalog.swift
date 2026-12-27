@@ -196,13 +196,14 @@ public struct OfflineCatalog {
 
   /// Reads a small account-scoped copy without recovering the catalog or repairing files.
   public func readSavedCopy(
-    _ record: OfflineRecord, accountID: String, maximumBytes: Int
+    _ record: OfflineRecord, accountID: String, maximumBytes: Int, allowEmpty: Bool = false
   ) throws -> Data {
     guard maximumBytes > 0, maximumBytes < Int.max,
-      let length = record.item.size, length > 0, length <= maximumBytes,
+      let length = record.item.size, length >= (allowEmpty ? 0 : 1), length <= maximumBytes,
       let url = try inspectionURLs(for: [record], accountID: accountID)[record.id]
     else { throw OfflineCatalogError.invalidFile }
-    let bytes = try Self.readPrivateFile(url, maximumBytes: maximumBytes, expectedSize: length)
+    let bytes = try Self.readPrivateFile(
+      url, maximumBytes: maximumBytes, expectedSize: length, allowEmpty: allowEmpty)
     guard try inspectionURLs(for: [record], accountID: accountID)[record.id] == url else {
       throw OfflineCatalogError.invalidRecord
     }
@@ -380,7 +381,7 @@ public struct OfflineCatalog {
   }
 
   private static func readPrivateFile(
-    _ file: URL, maximumBytes: Int, expectedSize: Int64? = nil
+    _ file: URL, maximumBytes: Int, expectedSize: Int64? = nil, allowEmpty: Bool = false
   ) throws -> Data {
     try Task.checkCancellation()
     // Normalize the system prefix without following links inside app storage.
@@ -393,12 +394,13 @@ public struct OfflineCatalog {
     defer { _ = Darwin.close(fd) }
     var before = stat()
     guard Darwin.fstat(fd, &before) == 0, before.st_mode & S_IFMT == S_IFREG,
-      before.st_nlink == 1, before.st_size > 0, before.st_size <= maximumBytes,
+      before.st_nlink == 1, before.st_size >= (allowEmpty ? 0 : 1), before.st_size <= maximumBytes,
       expectedSize.map({ $0 == before.st_size }) ?? true
     else { throw OfflineCatalogError.invalidFile }
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
-    guard let bytes = try handle.read(upToCount: Int(before.st_size) + 1),
-      bytes.count == before.st_size
+    let read = try handle.read(upToCount: Int(before.st_size) + 1)
+    let bytes = read ?? Data()
+    guard read != nil || allowEmpty, bytes.count == before.st_size
     else { throw OfflineCatalogError.invalidFile }
     if expectedSize != nil {
       // Copies must remain current throughout the read. The index can be

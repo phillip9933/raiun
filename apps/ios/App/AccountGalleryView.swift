@@ -172,6 +172,7 @@ struct AccountGalleryView: View {
   @Environment(\.dynamicTypeSize) private var dynamicType
   @ObservedObject var preferences: GalleryPreferences
   let onOpen: @MainActor (RecentFileOpenRequest) -> Void
+  let onBrowse: (@MainActor () -> Void)?
   private var display = BrowserFileDisplayPreferences()
   @StateObject private var thumbnails = BrowserThumbnails()
   @State private var access: GalleryAccess?
@@ -188,9 +189,11 @@ struct AccountGalleryView: View {
   private static let pageSize = 12
 
   init(
-    preferences: GalleryPreferences, onOpen: @escaping @MainActor (RecentFileOpenRequest) -> Void
+    preferences: GalleryPreferences, onBrowse: (@MainActor () -> Void)? = nil,
+    onOpen: @escaping @MainActor (RecentFileOpenRequest) -> Void
   ) {
     self.preferences = preferences
+    self.onBrowse = onBrowse
     self.onOpen = onOpen
   }
 
@@ -288,7 +291,19 @@ struct AccountGalleryView: View {
   var body: some View {
     ScrollView {
       if request.active, ready == request, let access, access.current(store) {
-        if failed { Text("Some files could not be verified.").foregroundStyle(.secondary) }
+        if failed {
+          if rows.isEmpty {
+            ContentUnavailableView {
+              Label("No verified items", systemImage: "photo.badge.exclamationmark")
+            } description: {
+              Text("Some files could not be verified.")
+            } actions: {
+              retryButton
+            }
+          } else {
+            galleryVerificationFailure
+          }
+        }
         if rows.isEmpty && !failed {
           ContentUnavailableView {
             Label(sourceTitle, systemImage: "photo.on.rectangle")
@@ -300,10 +315,17 @@ struct AccountGalleryView: View {
             ) {
               settings = true
             }.accessibilityIdentifier("gallery.empty.settings")
+            if let onBrowse {
+              Button("Browse folders", action: onBrowse)
+            }
           }
         } else if !rows.isEmpty {
-          Text(sourceTitle).font(.subheadline).foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+          VStack(alignment: .leading, spacing: 4) {
+            Text(sourceTitle).font(.subheadline)
+            Text("Folders browsed on this phone").font(.caption)
+          }
+          .foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
         }
         galleryGrid(access)
           .disabled(opening != nil)
@@ -320,7 +342,7 @@ struct AccountGalleryView: View {
         .disabled(opening != nil)
       } else if request.active {
         if failed {
-          Text("Some files could not be verified.")
+          galleryVerificationFailure
         } else {
           ProgressView("Check gallery access")
           if rechecking == request, let access, access.current(store) {
@@ -358,6 +380,19 @@ struct AccountGalleryView: View {
     }
     .task(id: request) { await refresh(request) }
     .onDisappear { invalidate() }
+  }
+
+  private var retryButton: some View {
+    Button("Retry") { retry = UUID() }
+      .accessibilityIdentifier("gallery.retry-verification")
+  }
+
+  private var galleryVerificationFailure: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Some files could not be verified.").foregroundStyle(.secondary)
+      retryButton
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func invalidate() {

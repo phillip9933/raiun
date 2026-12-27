@@ -42,6 +42,26 @@ UI matrix and four incomplete SE journeys.
   account, grant and exact mask. Guest permissions use a separate flow.
 - Ordinary-file transfer, preview and mutation paths refuse vault boundaries. The separately linked vault browser admits encrypted access under its own lifecycle.
 
+## OpenCloud apps
+
+`OpenCloudAppsView` starts in the signed-in drawer or sidebar. `OpenCloudWebApps` maps the server’s enabled `external_apps` IDs to known routes and file extensions. `WebExtensionConfigurationClient` fetches public `config.json` (256 KiB) and, for Document Workflow, `_workflow/api/healthz` (8 KiB). Both requests stay under the selected HTTPS installation, omit credentials and reject redirects. The companion check only reports service readiness. It cannot confirm an Inbox, start processing or configure a workspace.
+
+`CompanionNotesSession` scopes the advertised Notes service to one foreground scene, sign-in, lock admission and connection revision. `CompanionNotesClient` uses `index.php/apps/notes/api/v1/notes` on the selected HTTPS installation. The list excludes content and admits up to 1,000 notes. The editor limits Markdown text to 256 KiB and accepts a single category when saving. A confirmed copy uses a fresh random title suffix and a collection POST. This reduces collision risk on servers without atomic create. A separate GET must confirm the title, category and exact contents. Before the POST, the app writes a protected, backup-excluded receipt with the proposed title, an attempt ID, the sign-in binding and a salted digest of the title, category and exact UTF-8 bytes. It stores no note text or category in the receipt. **Check save** survives closure, backgrounding and relaunch. A new admitted scene uses read-only GET requests to find one exact title and confirm its contents against the receipt. Missing, duplicate, partial or mismatched results keep the receipt and block a new note. Verified completion or account removal clears it. Ordinary `.ocnote` files still use the file editors.
+
+The web extension action in `ServerDocumentAppsView` is independent of MIME provider choices. After confirmation, `ServerWebFileAction` revalidates the selected ordinary file and opens its private permanent link in the browser. OpenCloud Web can show the containing folder. No web extension scripts run in Raiun. The existing server-provider grant flow remains separate.
+
+`ServerDrawingPreview` requests an optional server thumbnail on demand. It checks ordinary ancestors and verifies the file path, identity, strong version and length around a scoped thumbnail request. The renderer controls cache freshness. Preview accepts only a PNG or JPEG up to 2 MiB and 512 pixels per edge. It does not download the source drawing as a fallback. Account, scene, lock or connection changes invalidate pending results.
+
+`NativeFolderTools` returns a scoped request to Files. The current folder, sign-in and scene must still match before starting a note, filtering files or opening duplicate checks. `WorkflowFolderBinding` records explicit, account-specific Inbox and Documents choices in the device Keychain. A fresh Space and folder check validates each path. `WorkflowScanUpload` addresses the confirmed Inbox by ID and verifies readback for both single-file and batch scans. A concurrent server move can still cause an uncertain outcome.
+
+**Processing & review** shows the account and folders before **Connect**. `WorkflowProcessingSession` binds one foreground review to the current scene, sign-in, companion instance and saved folders. `WorkflowProcessingClient` uses the selected HTTPS origin for authenticated identity and Workflow calls. It checks public discovery first. The existing scoped folder reader checks ordinary paths and live source versions. The client requests current Inbox activity and a bounded active job list, then reads review details on demand. The local review ends on dismissal or loss of access.
+
+For a manual filing plan, `WorkflowReviewDigest` follows the companion’s canonical approval format. The client checks the current source, policy and destination before approval and again before moving. Rejection also requires a fresh source. An uncertain write requires a fresh check. Explicit reconciliation queries the existing decision without reissuing the move. Server checks cannot atomically bind the parent folder ID through filing. A concurrent replacement can still require inspection in Files and Activity.
+
+`NativeFilePreviewView` requests a bounded read only after user confirmation. `OrdinaryFileCopyReader` checks the parent, identity and version around the download. The view discards the result on loss of scene access. Preview readers never run extension scripts. An explicit archive export reads the same version again, checks the selected member and publishes a single regular file to a user-selected Files folder without replacing a destination. Archive limits apply to the gzip stream before and after inflation. Plain and compressed Draw.io files use the first page only, with the shared drawing canvas. Form filtering preserves question order and original numbering.
+
+`PublicFormResponseSession` admits pasted public links only for the active HTTPS origin. It uses an independent anonymous transport and binds review to the current scene, account and app unlock. `PublicFormsClient` rechecks the public form before sending, accepts only a matching receipt and never automatically retries a submission. The author file cannot supply a destination.
+
 ## App Lock integration candidate
 
 The tested focused App Lock source at `34765d9` is being integrated into PR99
@@ -395,39 +415,45 @@ pending.
 ### Editing an existing ordinary OpenCloud Note
 
 The ordinary Notes viewer reads the exact file with a strong ETag and a
-256 KiB limit. Edit note opens the pinned editor with an account-bound,
-protected local draft. The app keeps the original bytes when the editor's
-initial normalization is the only difference. Drafts record the item, project
-root, original URL, version and revision. A newer server version opens before
-the app offers to apply the exact local draft to that version.
+256 KiB limit. After the initial snapshot, the editor saves each valid
+bounded snapshot it receives while its scene and account remain admitted.
+The draft store writes it atomically in the private Library, with complete
+iOS file protection and exclusion from backups. The record retains the
+ordinary Space root, item, original URL, base version and draft revision.
+The editor retains the original bytes when initial normalization is the only
+difference. A competing revision cannot overwrite the saved draft.
 
-An existing ordinary note also has a temporary recovery copy. After the
-baseline snapshot the editor pulls bounded changes from its own page without
-blurring the keyboard. One copy per window stays in memory. A brief inactive
-interval still closes the editor and revokes its access. Reopen the same
-note and choose Edit note to recover the last received change. The fresh
-session must match the window, account, browsing generation, lock epoch,
-Space, item, URL, server version, original bytes and saved draft revision.
-Recovery never writes a draft or uploads. Saving, reverting or discarding
-the edits clears the matching copy. Changing browsing context or sealing the
-app clears all copies. Backgrounding or disconnecting a window clears its
-copy. Edits still being composed or in transit can be lost. Use Save on this
-device for durable storage. Native interruption testing remains pending.
+Inactivity closes the editor and revokes access. After unlocking and reading
+the current file, a fresh editor can load its last protected checkpoint. If
+a write failed, the temporary scene recovery can retain the last valid change
+through brief inactivity. The app clears this memory copy on background,
+lock, account change or scene removal. Pending composition and snapshots in
+transit may be lost. The editor shows failed checkpoint writes.
+An older draft opens in a separate read-only renderer. Its contents cannot
+be applied to the newly loaded cloud version from this comparison.
 
-Save to server reviews the file and Space. The upload queue rechecks ordinary
-item and ancestor metadata and submits one conditional PUT with the saved
-version. The local draft survives a stopped or unconfirmed request. A
-definite acknowledgement removes only the submitted draft revision. After a
-version or uncertain result, open the note again before submitting another
-change. Native and live acceptance remain pending.
+Save checks the original ordinary item and ancestors and submits one
+conditional PUT. It then resolves the same resource at the same path and
+downloads the new strong version to verify its length and bytes. Only a
+verified write can clear the submitted draft revision. The draft and exact
+transfer stay available after an uncertain result. Reopen the note for a
+fresh version check before another save.
 
-Save as makes a separate ordinary note in the source folder. The editor
-preserves the reviewed WebKit snapshot in a new protected draft and leaves
-the original draft and server note as they were. The user reviews the account,
-Space, folder and new filename. The upload verifies the folder and its
-permissions again before sending a create-only request. It always keeps the
-copy draft. An uncertain send uses the same destination check as other saved
-drafts. Other folders and encrypted notes remain outside this action.
+Save as creates a separate ordinary draft in the selected folder. The editor
+verifies the source again before preparing the copy and keeps its draft.
+The upload verifies the chosen folder and uses a create-only request. It
+checks the resulting file with a separate version-bound read. An uncertain
+send uses the same destination check as other saved drafts. Native and live
+acceptance remain pending.
+
+Quick note can start offline from the last positively verified Personal
+root. The app stores the account and root identity in a protected,
+backup-excluded cache after its authenticated Graph and ordinary DAV checks.
+Account removal clears the cache. A current listing that no longer identifies
+the same Personal root invalidates it. The cached origin grants no access to
+a file or upload destination. Filing still checks the current ordinary folder
+and its permissions. With no verified Personal origin, Quick note cannot
+start while disconnected.
 
 ### Send draft
 
@@ -1018,11 +1044,13 @@ Files opens an editor for supported ordinary UTF-8 documents up to 256 KiB.
 A conditional current-file read validates the ETag and byte count. The codec
 preserves the leading UTF-8 BOM and existing newlines and compares the encoded
 bytes to detect changes. Local drafts are protected, scoped to the exact
-account/item identity and updated atomically. The editor asks before using a
-draft whose original revision differs from the current server revision.
-Saving prepares an account-owned upload with the original or explicitly
-adopted ETag as the replacement condition. Only the acknowledged transfer
-can remove the exact submitted draft revision. Native and live acceptance
+account/item identity and updated atomically. An older draft remains separate from the newer cloud
+version. Both copies are available in a comparison. Save uses the captured
+strong ETag as the replacement condition. Its exact transfer stays visible.
+The app resolves the same item and checks the exact downloaded bytes before
+removing the submitted revision. Drafts can point to the original folder
+after a fresh ordinary resource lookup. An exact saved Markdown copy can
+open read-only when the server cannot be reached. Native and live acceptance
 remain pending.
 
 For an existing ordinary `.txt` or `.md` file, Save as captures the text

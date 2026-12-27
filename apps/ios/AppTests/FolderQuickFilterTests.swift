@@ -46,9 +46,22 @@ final class FolderQuickFilterTests: XCTestCase {
     XCTAssertTrue(FolderQuickFilter().includes(item(folder: true), at: now))
   }
 
+  func testFileToolsMatchExactSuffixesWithoutIncludingVaultsOrFolders() {
+    for (name, type) in [
+      ("Plan.MD", FolderFileKind.notes), ("Work.markdown", .notes), ("Recipe.OCNOTE", .notes),
+      ("Folder.tar.gz", .archives), ("Request.ocform", .forms), ("Plan.drawio", .drawings),
+    ] {
+      let filter = FolderQuickFilter(type: type)
+      XCTAssertTrue(filter.includes(item(name: name), at: now))
+      XCTAssertFalse(filter.includes(item(folder: true, name: name), at: now))
+      XCTAssertFalse(filter.includes(item(encrypted: true, name: name), at: now))
+      XCTAssertFalse(filter.includes(item(name: name + ".txt"), at: now))
+    }
+  }
+
   private func item(
     type: CloudItem.ListedFileType? = nil, age: TimeInterval? = nil, folder: Bool = false,
-    encrypted: Bool = false
+    encrypted: Bool = false, name: String = "Document.txt"
   ) -> CloudItem {
     let mime: String? =
       switch type {
@@ -59,7 +72,7 @@ final class FolderQuickFilterTests: XCTestCase {
       case nil: nil
       }
     return CloudItem(
-      id: "fixed", name: "Document.txt", url: URL(string: "https://cloud.example.invalid/file")!,
+      id: "fixed", name: name, url: URL(string: "https://cloud.example.invalid/file")!,
       isFolder: folder, size: nil, modifiedAt: age.map { now.addingTimeInterval(-$0) },
       etag: nil, isEncryptedBoundary: encrypted, listedContentType: mime)
   }

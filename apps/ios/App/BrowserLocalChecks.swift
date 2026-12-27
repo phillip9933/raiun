@@ -7,15 +7,17 @@ struct BrowserLocalChecks: View {
   @EnvironmentObject private var library: FileLibrary
   @Environment(\.raiunSceneID) private var scene
   @Environment(\.dynamicTypeSize) private var dynamicType
+  var startsWithSearch = false
   let items: [CloudItem]
   let canCheckCloud: Bool
+  let preferCloud: Bool
   let showHidden: Bool
   let includesFile: @Sendable (CloudItem) -> Bool
   let isCurrent: @MainActor @Sendable () -> Bool
   let close: @MainActor () -> Void
   let open: @MainActor (CloudItem) -> Void
   @State private var tab: Tab = .duplicates
-  @State private var source: Source = .downloaded
+  @State private var selectedSource: Source?
   @State private var includeSubfolders = false
   @State private var query = ""
   @State private var includeImages = false
@@ -62,12 +64,18 @@ struct BrowserLocalChecks: View {
       if tab == .duplicates && source == .cloud && canCheckCloud {
         BrowserCloudDuplicates(
           items: items, showHidden: showHidden, includesFile: includesFile, scene: scene,
-          isCurrent: isCurrent, includeSubfolders: $includeSubfolders)
+          isCurrent: isCurrent, includeSubfolders: $includeSubfolders, close: close, open: open)
       } else {
         localResults
       }
     }
     .background { RaiunMenuBackground() }
+    .onAppear {
+      if startsWithSearch, isCurrent() {
+        tab = .search
+        editing = true
+      }
+    }
     .onChange(of: query) { _, value in
       if value.count > 256 { query = String(value.prefix(256)) }
       clear()
@@ -93,8 +101,13 @@ struct BrowserLocalChecks: View {
     .accessibilityIdentifier("files.local-checks.tabs")
   }
 
+  private var source: Source {
+    guard canCheckCloud else { return .downloaded }
+    return selectedSource ?? (preferCloud ? .cloud : .downloaded)
+  }
+
   private var sourcePicker: some View {
-    Picker("Duplicate source", selection: $source) {
+    Picker("Duplicate source", selection: Binding(get: { source }, set: { selectedSource = $0 })) {
       Text("Downloaded files").tag(Source.downloaded)
       Text("Cloud files").tag(Source.cloud)
     }
@@ -179,27 +192,40 @@ struct BrowserLocalChecks: View {
     ForEach(result.groups.indices, id: \.self) { index in
       Section {
         ForEach(result.groups[index]) { item in
-          Button {
-            guard isCurrent(), report.access.isCurrent(in: store) else { return }
-            if report.access.isNested(item) {
-              do { try report.access.openSavedCopy(of: item, in: store) } catch { failed = true }
-            } else {
-              open(item)
-            }
-          } label: {
-            VStack(alignment: .leading, spacing: 4) {
-              Text(verbatim: item.name).foregroundStyle(.primary)
-              if includeSubfolders, let folder = store.folder {
-                Text(
-                  verbatim: FileCheckLocation.label(
-                    item, below: folder, named: store.breadcrumbs.last?.name)
-                )
-                .font(.caption).foregroundStyle(.secondary)
+          VStack(alignment: .leading, spacing: 6) {
+            Button {
+              guard isCurrent(), report.access.isCurrent(in: store) else { return }
+              if report.access.isNested(item) {
+                do { try report.access.openSavedCopy(of: item, in: store) } catch { failed = true }
+              } else {
+                open(item)
               }
+            } label: {
+              VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: item.name).foregroundStyle(.primary)
+                if let size = item.size {
+                  Text(size, format: .byteCount(style: .file))
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+                if let folder = store.folder {
+                  Text(
+                    verbatim: FileCheckLocation.label(
+                      item, below: folder, named: store.breadcrumbs.last?.name)
+                  )
+                  .font(.caption).foregroundStyle(.secondary)
+                }
+              }
+              .fixedSize(horizontal: false, vertical: true)
+              .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+              .contentShape(Rectangle())
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            .buttonStyle(.borderless)
+            if !store.isUITest {
+              FileCheckFolderLink(
+                item: item, scene: scene,
+                isCurrent: { isCurrent() && report.access.isCurrent(in: store) },
+                onLocated: close)
+            }
           }
           .raiunSettingsRowSurface()
         }

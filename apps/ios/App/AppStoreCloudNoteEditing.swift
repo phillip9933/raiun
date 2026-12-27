@@ -42,6 +42,7 @@ struct CloudNoteCopySnapshot: Identifiable, Sendable {
   let id = UUID()
   let bytes: Data
   let originalDraftRevision: UUID?
+  var isRecoveryCopy = false
 }
 
 struct ExistingNoteCopyDestination: Identifiable, Sendable {
@@ -116,8 +117,7 @@ extension AppStore {
   }
 
   func saveExistingNoteDraft(
-    _ encodedBytes: Data, session: ExistingCloudNoteSession, replacing revision: UUID?,
-    rebasing: Bool = false
+    _ encodedBytes: Data, session: ExistingCloudNoteSession, replacing revision: UUID?
   ) throws -> SavedCloudNoteDraft {
     try requireExistingNoteEditor(session)
     guard activeCloudNoteReplacements[CloudNoteResourceKey(session.selection)] == nil else {
@@ -125,25 +125,10 @@ extension AppStore {
     }
     let disk = try existingNoteDraftStore()
     if let saved = try disk.loadCloudNote(session.scope) {
-      guard saved.revision == revision else { throw TextDraftError.changed }
-      if rebasing {
-        guard !isExistingNoteDraftCurrent(saved, session: session),
-          saved.originalURL.absoluteString.utf8.elementsEqual(
-            session.selection.target.item.url.absoluteString.utf8),
-          saved.encodedBytes == encodedBytes
-        else { throw TextDraftError.changed }
-      } else {
-        guard isExistingNoteDraftCurrent(saved, session: session) else {
-          throw TextDraftError.changed
-        }
-      }
-    } else if rebasing {
-      throw TextDraftError.changed
+      guard saved.revision == revision, isExistingNoteDraftCurrent(saved, session: session)
+      else { throw TextDraftError.changed }
     }
     let document = try session.source.replacingSnapshot(encodedBytes)
-    if rebasing, let revision {
-      return try disk.rebaseCloudNote(document, in: session.scope, expectedRevision: revision)
-    }
     return try disk.saveCloudNote(document, in: session.scope, expectedRevision: revision)
   }
 
@@ -175,7 +160,8 @@ extension AppStore {
   }
 
   func replaceExistingCloudNote(
-    _ review: ExistingCloudNoteReview, session: ExistingCloudNoteSession
+    _ review: ExistingCloudNoteReview, session: ExistingCloudNoteSession,
+    onQueued: (String) -> Void = { _ in }
   ) async throws -> ExistingCloudNoteSaveOutcome {
     let key = CloudNoteResourceKey(session.selection)
     guard activeCloudNoteReplacements[key] == nil else { throw TextDraftError.changed }
@@ -229,8 +215,22 @@ extension AppStore {
           try lease.require()
           try self.requireExistingNoteReview(review, session: session)
           return credential
+        },
+        verifyWrite: { authorization in
+          try await self.verifyExistingEditorWrite(
+            target, previousETag: review.draft.baseETag, expectedBytes: review.draft.encodedBytes,
+            richNote: true, credential: authorization,
+            requireCurrent: { try self.requireExistingNoteReview(review, session: session) })
         })
     else { return .notSent }
+    do {
+      try existingNoteDraftStore().recordNoteTransfer(
+        transfer, in: session.scope, revision: review.draft.revision)
+    } catch {
+      library.cancel(transfer)
+      throw error
+    }
+    onQueued(transfer)
     let library = library
     await withTaskCancellationHandler {
       await library.waitForAccountTask(transfer)
@@ -317,6 +317,16 @@ extension AppStore {
         chosen: chosen)
     }
     try requireOriginal()
+    let target = session.selection.target
+    let client = makeClient(target.session.account)
+    let authorization = try await credential(target.session.account)
+    try requireOriginal()
+    try await checkedSearchResult(context: target.session) {
+      _ = try await client.checkedDownloadRequest(
+        for: target.item, in: target.space, credential: authorization,
+        requireCurrent: { try await requireOriginal() })
+    }
+    try requireOriginal()
     let copySession: NewTextDraftSession
     if let chosen {
       copySession = try await prepareExistingNoteCopyDraft(
@@ -330,7 +340,8 @@ extension AppStore {
       baseName: basename, body: copy.bytes, in: copySession, revision: nil)
     do {
       let review = try reviewDraftUpload(copySession, revision: saved.summary.revision)
-      return try await uploadDraft(review, session: copySession, requireOrigin: requireOriginal)
+      return try await uploadDraft(
+        review, session: copySession, verifyCopy: true, requireOrigin: requireOriginal)
     } catch {
       // The separate draft already exists. The original draft stays as it was.
       return .notSent
@@ -396,9 +407,14 @@ extension AppStore {
       else { throw UploadAdmissionError.destinationChanged }
     }
     let saved = try existingNoteDraftStore().loadCloudNote(session.scope)
-    guard saved?.revision == copy.originalDraftRevision,
-      saved.map({ isExistingNoteDraftCurrent($0, session: session) }) != false
-    else { throw TextDraftError.changed }
+    guard saved?.revision == copy.originalDraftRevision else { throw TextDraftError.changed }
+    if copy.isRecoveryCopy {
+      guard let saved, saved.encodedBytes == copy.bytes,
+        saved.originalURL.absoluteString.utf8.elementsEqual(target.item.url.absoluteString.utf8)
+      else { throw TextDraftError.changed }
+    } else if saved.map({ isExistingNoteDraftCurrent($0, session: session) }) == false {
+      throw TextDraftError.changed
+    }
   }
 
   private func requireExistingNoteEditor(_ session: ExistingCloudNoteSession) throws {

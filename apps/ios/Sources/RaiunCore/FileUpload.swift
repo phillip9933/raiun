@@ -98,6 +98,7 @@ public struct FileUploader: Sendable {
     checkAdmission: @escaping @Sendable () throws -> Void = {},
     willSubmit: @escaping @Sendable () -> Void = {},
     start: FileUploadStart? = nil,
+    beforeUpload: (@Sendable () async throws -> Void)? = nil,
     progress: @escaping @Sendable (FileUploadProgress) async -> Void = { _ in }
   ) async throws -> FileUploadResponse {
     let validated = try UploadRequest(request)
@@ -111,6 +112,7 @@ public struct FileUploader: Sendable {
       {
         throw FileUploadError.destinationOccupied
       }
+      try await beforeUpload?()
       try original.verify()
       try Task.checkCancellation()
       try checkAdmission()

@@ -69,6 +69,15 @@ public struct SearchHydrator: Sendable {
       url: locator.url, expectedFolder: locator.isFolder, credential: credential)
   }
 
+  /// Resolve a local document reference without treating its stored metadata as authority.
+  public func resolveOrdinaryFile(
+    id: String, url: URL, in space: CloudSpace, credential: AccessCredential
+  ) async throws -> SearchLocation {
+    try await resolve(
+      ownerID: account.id, admittedSpace: space, resourceID: id, url: url,
+      expectedFolder: false, credential: credential)
+  }
+
   /// Only a fresh ordinary listing can turn a gallery tile into an open request.
   public func resolveGalleryItem(
     _ item: CloudItem, in space: CloudSpace, folderID: String, credential: AccessCredential,

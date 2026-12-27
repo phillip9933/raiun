@@ -100,6 +100,7 @@ enum DavMultistatus {
     children: Bool, expectedID: String? = nil, requireOrdinaryMetadata: Bool = false,
     graphRootID: String? = nil, requireExactSelf: Bool = false,
     encryptedFoldersOnly: Bool = false, completeInventory: Bool = false,
+    allowEquivalentSelfEncoding: Bool = false,
     inspectChecksums: ((CloudItem, [String: String]) throws -> Void)? = nil
   ) throws -> [CloudItem] {
     try Task.checkCancellation()
@@ -134,9 +135,16 @@ enum DavMultistatus {
       try policy.sameOrigin(url)
       let requestedParts = requested.cloudPathSegments
       let parts = url.cloudPathSegments
-      let isSelf =
-        requireExactSelf
-        ? EncryptedRootMetadata.sameCollection(url, requested) : parts == requestedParts
+      let isSelf: Bool
+      if requireExactSelf {
+        // A server can percent-escape DAV resource-ID punctuation in XML hrefs.
+        isSelf =
+          EncryptedRootMetadata.sameCollection(url, requested)
+          || (allowEquivalentSelfEncoding && parts.count == requestedParts.count
+            && zip(parts, requestedParts).allSatisfy { $0.0.utf8.elementsEqual($0.1.utf8) })
+      } else {
+        isSelf = parts == requestedParts
+      }
       guard
         isSelf
           || (children && parts.count == requestedParts.count + 1

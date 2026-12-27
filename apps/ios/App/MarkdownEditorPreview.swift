@@ -45,6 +45,7 @@ struct MarkdownPreviewBlock {
   let marker: String?
   let indent: Int
   let quoted: Bool
+  var sourceLine: Int? = nil
 
   static func supports(fileName: String) -> Bool {
     let suffix = (fileName as NSString).pathExtension.lowercased()
@@ -54,7 +55,8 @@ struct MarkdownPreviewBlock {
   static func render(_ source: String) -> [Self] {
     guard source.contains(where: { !$0.isWhitespace }) else { return [] }
     let options = AttributedString.MarkdownParsingOptions(
-      allowsExtendedAttributes: false, interpretedSyntax: .full, failurePolicy: .throwError)
+      allowsExtendedAttributes: false, interpretedSyntax: .full, failurePolicy: .throwError,
+      appliesSourcePositionAttributes: true)
     guard let parsed = try? AttributedString(markdown: source, options: options),
       !parsed.characters.isEmpty
     else {
@@ -69,6 +71,7 @@ struct MarkdownPreviewBlock {
     var blocks: [Self] = []
     var table: Table?
     var tableIdentity: Int?
+    var tableLine: Int?
     var tableLayout: (marker: String?, indent: Int, quoted: Bool) = (nil, 0, false)
 
     func finishTable() {
@@ -76,7 +79,7 @@ struct MarkdownPreviewBlock {
       blocks.append(
         Self(
           content: AttributedString(), kind: .table(table), marker: tableLayout.marker,
-          indent: tableLayout.indent, quoted: tableLayout.quoted))
+          indent: tableLayout.indent, quoted: tableLayout.quoted, sourceLine: tableLine))
     }
 
     for (intent, range) in parsed.runs[\.presentationIntent] {
@@ -101,6 +104,7 @@ struct MarkdownPreviewBlock {
         marker = components[..<index].last?.kind == .orderedList ? "\(ordinal)." : "•"
       }
       let quoted = components.contains { $0.kind == .blockQuote }
+      let sourceLine = parsed[range].runs.first?.markdownSourcePosition?.startLine
       let content = inertText(parsed[range])
       if let cell = components.last, case .tableCell(let column) = cell.kind,
         let row = components.dropLast().last,
@@ -111,6 +115,7 @@ struct MarkdownPreviewBlock {
           finishTable()
           table = Table(columns: columns)
           tableIdentity = tableIntent.identity
+          tableLine = sourceLine
           tableLayout = (marker, listItems.count, quoted)
         }
         table?.append(content, row: row, column: column)
@@ -129,7 +134,8 @@ struct MarkdownPreviewBlock {
         }
       blocks.append(
         Self(
-          content: content, kind: kind, marker: marker, indent: listItems.count, quoted: quoted))
+          content: content, kind: kind, marker: marker, indent: listItems.count, quoted: quoted,
+          sourceLine: sourceLine))
     }
     finishTable()
     return blocks
@@ -170,6 +176,7 @@ struct MarkdownEditorPreview: View {
               .frame(maxWidth: .infinity, alignment: .leading)
           }
           .padding(.leading, CGFloat(min(block.indent, 3)) * 8 + (block.quoted ? 8 : 0))
+          .id(index)
         }
       }
     }

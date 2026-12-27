@@ -7,6 +7,8 @@
     @ObservedObject var model: EncryptedSpaceBrowser
     let presentation: UUID
     let id: UUID
+    @State private var selectingPage = false
+    @State private var requestedPage = ""
     @State private var rejection: LocalizedStringKey?
     @State private var preview = false
     @State private var previewPages: [String] = []
@@ -74,9 +76,26 @@
         .accessibilityIdentifier("vault.editor.previous")
         .disabled(source.index == 0)
         Spacer(minLength: 4)
-        Text("Page \(source.index + 1) of \(source.count)")
-          .font(.footnote.monospacedDigit()).multilineTextAlignment(.center)
-          .fixedSize(horizontal: false, vertical: true)
+        Button {
+          requestedPage = String(source.index + 1)
+          selectingPage = true
+        } label: {
+          Text("Page \(source.index + 1) of \(source.count)")
+            .font(.footnote.monospacedDigit()).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
+        }
+        .accessibilityHint("Go to page")
+        .alert("Go to page", isPresented: $selectingPage) {
+          TextField("Page", text: $requestedPage).keyboardType(.numberPad)
+          Button("Go") {
+            if let page = Int(requestedPage), (1...source.count).contains(page) {
+              move(to: page - 1, from: source.pageID)
+            }
+          }.disabled(!(1...source.count).contains(Int(requestedPage) ?? 0))
+          Button("Cancel", role: .cancel) {}
+        } message: {
+          Text("Find, Undo and Select all apply to the current page.")
+        }
         Spacer(minLength: 4)
         Button {
           move(to: source.index + 1, from: source.pageID)
@@ -118,6 +137,9 @@
                 "Unsaved edits are lost if Raiun locks or closes. Save an encrypted draft and reopen this file online to continue."
               )
               .font(.footnote)
+            } else if edit.hasEdits {
+              Text("Save before leaving Raiun. Unsaved changes are lost when you leave.")
+                .font(.footnote)
             }
             if let status = edit.status { Text(message(status)).font(.footnote) }
             if let result = edit.saveAsResult { Text(saveAsMessage(result)).font(.footnote) }
@@ -128,8 +150,8 @@
             if markdown {
               Button(
                 preview
-                  ? "Edit Markdown source"
-                  : edit.isOnlineText ? "Preview this page" : "Preview Markdown"
+                  ? "Source"
+                  : edit.isOnlineText ? "Preview this page" : "Preview"
               ) {
                 if preview {
                   clearPreview()
@@ -156,6 +178,13 @@
           }
           if sourceFocused {
             HStack {
+              if edit.hasEdits {
+                Button("Save encrypted draft") {
+                  model.saveTextDraft(id, presentation: presentation, in: store)
+                }.disabled(!edit.canSave)
+              } else if let status = edit.status {
+                Text(message(status)).font(.footnote)
+              }
               Spacer()
               Button {
                 sourceFocused = false

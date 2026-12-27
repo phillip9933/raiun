@@ -13,6 +13,7 @@ struct RaiunCompactDrawer: View {
   let openVaults: (() -> Void)?
   let openBackups: () -> Void
   let openFileChecks: (() -> Void)?
+  let openApps: (() -> Void)?
   let openGallery: () -> Void
   let openSettings: () -> Void
   let personalStorage: CloudSpacePresentation?
@@ -59,6 +60,10 @@ struct RaiunCompactDrawer: View {
                 action: openFileChecks
               )
               .accessibilityIdentifier("navigation.menu.file-checks")
+            }
+            if let openApps {
+              drawerButton("OpenCloud apps", image: "square.grid.2x2", action: openApps)
+                .accessibilityIdentifier("navigation.menu.apps")
             }
             if let openDeletedFiles {
               drawerButton("Deleted files", image: "trash", action: openDeletedFiles)

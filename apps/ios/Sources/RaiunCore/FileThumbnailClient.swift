@@ -56,6 +56,88 @@ public struct FileThumbnailClient: Sendable {
 
   static func previewURL(for item: CloudItem, in space: CloudSpace, server: URL) throws -> URL {
     guard Self.supports(item) else { throw CloudError.invalidEndpoint }
+    return try thumbnailURL(for: item, in: space, server: server)
+  }
+
+  public static func supportsDrawingPreview(_ item: CloudItem, in space: CloudSpace) -> Bool {
+    guard space.isPersonal == true || space.isProject == true,
+      !item.isFolder, !item.isEncryptedBoundary, !item.id.isEmpty, item.id.utf8.count <= 4_096,
+      let size = item.size, size >= 0, (try? OpenCloudClient.strongETag(item.etag)) != nil,
+      item.url.lastPathComponent.utf8.elementsEqual(item.name.utf8),
+      (try? EndpointPolicy.validateName(item.name)) != nil
+    else { return false }
+    return ["drawio", "excalidraw", "vsdx"].contains(item.url.pathExtension.lowercased())
+  }
+
+  static func drawingPreviewURL(for item: CloudItem, in space: CloudSpace, server: URL) throws
+    -> URL
+  {
+    guard supportsDrawingPreview(item, in: space) else { throw CloudError.invalidEndpoint }
+    return try thumbnailURL(for: item, in: space, server: server, edge: maximumDimension)
+  }
+
+  /// Rechecks the original drawing around the one thumbnail read. Server-side
+  /// rendering is optional and the source file is never fetched as a fallback.
+  public func drawingPreview(
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
+    metadataTransport: any HTTPTransport,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> Data? {
+    let url = try Self.drawingPreviewURL(for: item, in: space, server: account.server)
+    let version = try OpenCloudClient.strongETag(item.etag)
+    let metadata = OpenCloudClient(account: account, transport: metadataTransport)
+      .scoped(to: requireCurrent, requireExactResponseURL: true)
+    try await metadata.checkOrdinaryUploadFolder(
+      item.url.deletingLastPathComponent(), in: space, credential: credential)
+    try await checkDrawingSource(
+      item, in: space, version: version, metadata: metadata,
+      credential: credential)
+    var request = URLRequest(url: url)
+    request.httpMethod = "GET"
+    request.httpShouldHandleCookies = false
+    request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
+    request.setValue("image/png, image/jpeg", forHTTPHeaderField: "Accept")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    request.setValue(version, forHTTPHeaderField: "If-Match")
+    try await requireCurrent()
+    try Task.checkCancellation()
+    let response = try await sendPreview(request)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    guard response.url?.absoluteString.utf8.elementsEqual(url.absoluteString.utf8) == true else {
+      throw CloudError.invalidResponse
+    }
+    if [204, 404, 415, 425, 501].contains(response.status) { return nil }
+    guard response.status == 200 else { throw CloudError.http(response.status) }
+    guard response.body.count <= Self.maximumBytes else { throw CloudError.responseTooLarge }
+    guard response.contentRange == nil, AccountInformationPhotoPolicy.format(response.body) != nil
+    else { return nil }
+    // The renderer can omit a source ETag or return its own representation's ETag.
+    try await checkDrawingSource(
+      item, in: space, version: version, metadata: metadata,
+      credential: credential)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return response.body
+  }
+
+  private func checkDrawingSource(
+    _ item: CloudItem, in space: CloudSpace, version: String, metadata: OpenCloudClient,
+    credential: AccessCredential
+  ) async throws {
+    let current = try await metadata.listing(
+      item.url, space: space, children: false, expectedID: item.id, credential: credential,
+      requireOrdinaryMetadata: true, requireExactSelf: true, allowGraphRootAlias: false)
+    guard current.count == 1, let file = current.first, !file.isFolder, !file.isEncryptedBoundary,
+      file.id.utf8.elementsEqual(item.id.utf8), file.name.utf8.elementsEqual(item.name.utf8),
+      file.url.absoluteString.utf8.elementsEqual(item.url.absoluteString.utf8),
+      file.etag?.utf8.elementsEqual(version.utf8) == true, file.size == item.size
+    else { throw CloudError.preconditionRequired }
+  }
+
+  private static func thumbnailURL(
+    for item: CloudItem, in space: CloudSpace, server: URL, edge: Int = 128
+  ) throws -> URL {
     let policy = try EndpointPolicy(server: server)
     try policy.resource(item.url, in: space.davRoot, allowRoot: false)
     guard var components = URLComponents(url: item.url, resolvingAgainstBaseURL: false) else {
@@ -63,8 +145,8 @@ public struct FileThumbnailClient: Sendable {
     }
     var query = [
       URLQueryItem(name: "preview", value: "1"),
-      URLQueryItem(name: "x", value: "128"),
-      URLQueryItem(name: "y", value: "128"),
+      URLQueryItem(name: "x", value: String(edge)),
+      URLQueryItem(name: "y", value: String(edge)),
       URLQueryItem(name: "a", value: "1"),
       URLQueryItem(name: "scalingup", value: "0"),
     ]

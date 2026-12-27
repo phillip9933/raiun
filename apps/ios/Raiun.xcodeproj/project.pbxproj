@@ -12,11 +12,16 @@
 		A30000000000000000000007 /* THIRD_PARTY_NOTICES.md in Resources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000008; };
 		A40000000000000000000001 /* AppAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A40000000000000000000002 /* AppAuth */; };
 		A50000000000000000000001 /* ShareFilePublication.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000005; };
+		A80000000000000000000001 /* QuickActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = A80000000000000000000005; };
 		A50000000000000000000002 /* ShareFileViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000006; };
+		A80000000000000000000002 /* NavigationAppIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = A80000000000000000000006; };
 		A50000000000000000000003 /* RaiunCore in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000015; };
 		A50000000000000000000004 /* RaiunShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A50000000000000000000009; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,); }; };
+		A80000000000000000000004 /* RaiunQuickActions.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A80000000000000000000009; settings = {ATTRIBUTES = (RemoveHeadersOnCopy,); }; };
 		A50000000000000000000019 /* Share privacy manifest in Resources */ = {isa = PBXBuildFile; fileRef = A50000000000000000000018; };
+		A80000000000000000000019 /* Widget privacy manifest in Resources */ = {isa = PBXBuildFile; fileRef = A80000000000000000000018; };
 		A5000000000000000000001C /* Share strings in Resources */ = {isa = PBXBuildFile; fileRef = A5000000000000000000001B; };
+		A8000000000000000000001C /* Widget strings in Resources */ = {isa = PBXBuildFile; fileRef = A8000000000000000000001B; };
 		A60000000000000000000001 /* VaultCodecOwner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A60000000000000000000002; };
 		A60000000000000000000003 /* VaultBridgeNotices in Resources */ = {isa = PBXBuildFile; fileRef = A60000000000000000000004; };
 		A70000000000000000000001 /* OCNoteVendor in Resources */ = {isa = PBXBuildFile; fileRef = A70000000000000000000002; };
@@ -24,6 +29,7 @@
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000003 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000004; proxyType = 1; remoteGlobalIDString = A10000000000000000000005; remoteInfo = Raiun; };
 		A50000000000000000000011 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000004; proxyType = 1; remoteGlobalIDString = A5000000000000000000000C; remoteInfo = RaiunShareExtension; };
+		A80000000000000000000011 = {isa = PBXContainerItemProxy; containerPortal = A10000000000000000000004; proxyType = 1; remoteGlobalIDString = A8000000000000000000000C; remoteInfo = RaiunQuickActions; };
 /* End PBXContainerItemProxy section */
 /* Begin PBXCopyFilesBuildPhase section */
 		A50000000000000000000010 /* Embed App Extensions */ = {
@@ -31,7 +37,7 @@
 			buildActionMask = 2147483647;
 			dstPath = "";
 			dstSubfolderSpec = 13;
-			files = (A50000000000000000000004,);
+			files = (A50000000000000000000004, A80000000000000000000004,);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -48,13 +54,20 @@
 		A30000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A30000000000000000000008 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
 		A50000000000000000000005 /* ShareFilePublication.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFilePublication.swift; sourceTree = "<group>"; };
+		A80000000000000000000005 /* QuickActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickActions.swift; sourceTree = "<group>"; };
 		A50000000000000000000006 /* ShareFileViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFileViewController.swift; sourceTree = "<group>"; };
+		A80000000000000000000006 /* NavigationAppIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/NavigationAppIntents.swift; sourceTree = SOURCE_ROOT; };
 		A50000000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A80000000000000000000007 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A50000000000000000000008 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		A50000000000000000000009 /* RaiunShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RaiunShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A80000000000000000000009 /* RaiunQuickActions.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = RaiunQuickActions.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A5000000000000000000000A /* ShareExtension.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShareExtension.xcconfig; sourceTree = "<group>"; };
+		A8000000000000000000000A /* QuickActionsWidget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = QuickActionsWidget.xcconfig; sourceTree = "<group>"; };
 		A50000000000000000000018 /* Share privacy manifest */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A80000000000000000000018 /* Widget privacy manifest */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		A5000000000000000000001B /* Share strings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		A8000000000000000000001B /* Widget strings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		A60000000000000000000002 /* VaultCodecOwner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultBridge/Swift/VaultCodecOwner.swift; sourceTree = SOURCE_ROOT; };
 		A60000000000000000000004 /* VaultBridgeNotices */ = {isa = PBXFileReference; lastKnownFileType = folder; path = VaultBridge/Generated/VaultBridgeNotices; sourceTree = SOURCE_ROOT; };
 		A70000000000000000000002 /* OCNoteVendor */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/OCNoteVendor; sourceTree = SOURCE_ROOT; };
@@ -70,12 +83,14 @@
 		A1000000000000000000000E = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A20000000000000000000006 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A20000000000000000000001, A40000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 		A5000000000000000000000E = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (A50000000000000000000003,); runOnlyForDeploymentPostprocessing = 0; };
+		A8000000000000000000000E = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 /* Begin PBXGroup section */
-		A1000000000000000000000F = {isa = PBXGroup; children = (A1000000000000000000000B /* App */, A1000000000000000000000C /* UITests */, A20000000000000000000005 /* AppTests */, A10000000000000000000010 /* Config */, A10000000000000000000011 /* Products */, A30000000000000000000008 /* THIRD_PARTY_NOTICES.md */, A50000000000000000000016 /* ShareExtension */, A60000000000000000000002 /* VaultCodecOwner.swift */, A70000000000000000000002 /* OCNoteVendor */,); sourceTree = "<group>"; };
-		A10000000000000000000010 /* Config */ = {isa = PBXGroup; children = (A1000000000000000000000A, A10000000000000000000008, A10000000000000000000009, A20000000000000000000004, A30000000000000000000005, A30000000000000000000004, A5000000000000000000000A, A5000000000000000000000B,); path = Config; sourceTree = "<group>"; };
-		A10000000000000000000011 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000006, A10000000000000000000007, A20000000000000000000003, A50000000000000000000009,); name = Products; sourceTree = "<group>"; };
+		A1000000000000000000000F = {isa = PBXGroup; children = (A1000000000000000000000B /* App */, A1000000000000000000000C /* UITests */, A20000000000000000000005 /* AppTests */, A10000000000000000000010 /* Config */, A10000000000000000000011 /* Products */, A30000000000000000000008 /* THIRD_PARTY_NOTICES.md */, A50000000000000000000016 /* ShareExtension */, A80000000000000000000016 /* QuickActionsWidget */, A60000000000000000000002 /* VaultCodecOwner.swift */, A70000000000000000000002 /* OCNoteVendor */,); sourceTree = "<group>"; };
+		A10000000000000000000010 /* Config */ = {isa = PBXGroup; children = (A1000000000000000000000A, A10000000000000000000008, A10000000000000000000009, A20000000000000000000004, A30000000000000000000005, A30000000000000000000004, A5000000000000000000000A, A8000000000000000000000A, A5000000000000000000000B,); path = Config; sourceTree = "<group>"; };
+		A10000000000000000000011 /* Products */ = {isa = PBXGroup; children = (A10000000000000000000006, A10000000000000000000007, A20000000000000000000003, A50000000000000000000009, A80000000000000000000009,); name = Products; sourceTree = "<group>"; };
 		A50000000000000000000016 /* ShareExtension */ = {isa = PBXGroup; children = (A50000000000000000000005, A50000000000000000000006, A50000000000000000000007, A50000000000000000000008, A50000000000000000000018, A5000000000000000000001B,); path = ShareExtension; sourceTree = "<group>"; };
+		A80000000000000000000016 /* QuickActionsWidget */ = {isa = PBXGroup; children = (A80000000000000000000005, A80000000000000000000006, A80000000000000000000007, A80000000000000000000018, A8000000000000000000001B,); path = QuickActionsWidget; sourceTree = "<group>"; };
 /* End PBXGroup section */
 /* Begin PBXNativeTarget section */
 		A10000000000000000000005 /* Raiun */ = {
@@ -83,7 +98,7 @@
 			buildConfigurationList = A10000000000000000000012;
 			buildPhases = (A10000000000000000000013, A1000000000000000000000D, A10000000000000000000014, A50000000000000000000010,);
 			buildRules = ();
-			dependencies = (A50000000000000000000012,);
+			dependencies = (A50000000000000000000012, A80000000000000000000012,);
 			fileSystemSynchronizedGroups = (A1000000000000000000000B,);
 			name = Raiun;
 			packageProductDependencies = (A10000000000000000000002, A30000000000000000000002,);
@@ -129,6 +144,18 @@
 			productReference = A50000000000000000000009;
 			productType = "com.apple.product-type.app-extension";
 		};
+		A8000000000000000000000C /* RaiunQuickActions */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A80000000000000000000017;
+			buildPhases = (A8000000000000000000000D, A8000000000000000000000E, A8000000000000000000001A,);
+			buildRules = ();
+			dependencies = ();
+			name = RaiunQuickActions;
+			packageProductDependencies = ();
+			productName = RaiunQuickActions;
+			productReference = A80000000000000000000009;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 /* Begin PBXProject section */
 		A10000000000000000000004 /* Project object */ = {
@@ -145,7 +172,7 @@
 			productRefGroup = A10000000000000000000011;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (A10000000000000000000005, A10000000000000000000015, A20000000000000000000007, A5000000000000000000000C,);
+			targets = (A10000000000000000000005, A10000000000000000000015, A20000000000000000000007, A5000000000000000000000C, A8000000000000000000000C,);
 		};
 /* End PBXProject section */
 /* Begin PBXResourcesBuildPhase section */
@@ -153,17 +180,20 @@
 		A10000000000000000000018 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A2000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A5000000000000000000001A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A50000000000000000000019, A5000000000000000000001C,); runOnlyForDeploymentPostprocessing = 0; };
+		A8000000000000000000001A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A80000000000000000000019, A8000000000000000000001C,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 /* Begin PBXSourcesBuildPhase section */
 		A10000000000000000000013 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A60000000000000000000001,); runOnlyForDeploymentPostprocessing = 0; };
 		A10000000000000000000017 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A20000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		A5000000000000000000000D = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A50000000000000000000001, A50000000000000000000002,); runOnlyForDeploymentPostprocessing = 0; };
+		A8000000000000000000000D = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A80000000000000000000001, A80000000000000000000002,); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 /* Begin PBXTargetDependency section */
 		A10000000000000000000019 = {isa = PBXTargetDependency; target = A10000000000000000000005; targetProxy = A10000000000000000000003; };
 		A2000000000000000000000B = {isa = PBXTargetDependency; target = A10000000000000000000005; targetProxy = A10000000000000000000003; };
 		A50000000000000000000012 = {isa = PBXTargetDependency; target = A5000000000000000000000C; targetProxy = A50000000000000000000011; };
+		A80000000000000000000012 = {isa = PBXTargetDependency; target = A8000000000000000000000C; targetProxy = A80000000000000000000011; };
 /* End PBXTargetDependency section */
 /* Begin XCBuildConfiguration section */
 		A1000000000000000000001C /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = A10000000000000000000008; buildSettings = {SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ENABLE_TESTABILITY = YES; }; name = Debug; };
@@ -175,7 +205,9 @@
 		A2000000000000000000000C /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = A20000000000000000000004; buildSettings = {SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
 		A2000000000000000000000D /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = A20000000000000000000004; buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; }; name = Release; };
 		A50000000000000000000013 /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = A5000000000000000000000A; buildSettings = {SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+		A80000000000000000000013 /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = A8000000000000000000000A; buildSettings = {SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) DEBUG"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
 		A50000000000000000000014 /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = A5000000000000000000000A; buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }; name = Release; };
+		A80000000000000000000014 /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = A8000000000000000000000A; buildSettings = {SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }; name = Release; };
 /* End XCBuildConfiguration section */
 /* Begin XCConfigurationList section */
 		A10000000000000000000012 = {isa = XCConfigurationList; buildConfigurations = (A1000000000000000000001C, A1000000000000000000001D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
@@ -183,6 +215,7 @@
 		A1000000000000000000001A = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000020, A10000000000000000000021,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A20000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (A2000000000000000000000C, A2000000000000000000000D,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		A50000000000000000000017 = {isa = XCConfigurationList; buildConfigurations = (A50000000000000000000013, A50000000000000000000014,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A80000000000000000000017 = {isa = XCConfigurationList; buildConfigurations = (A80000000000000000000013, A80000000000000000000014,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 /* Begin XCLocalSwiftPackageReference section */
 		A1000000000000000000001B = {isa = XCLocalSwiftPackageReference; relativePath = .; };

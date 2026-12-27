@@ -1384,6 +1384,27 @@ final class AppStore: ObservableObject {
     indexDisplayedFolder()
   }
 
+  func installWorkflowFolder(
+    _ binding: WorkflowFolderBinding, verified: VerifiedWorkflowFolder,
+    context: AccountSearchContext
+  ) throws {
+    try Task.checkCancellation()
+    let matching = spaces.filter { $0.id.utf8.elementsEqual(binding.space.id.utf8) }
+    guard searchContextIsCurrent(context), !loading,
+      let children = verified.children, !verified.breadcrumbs.isEmpty,
+      matching.count == 1, let space = matching.first,
+      FileVersionsContext.sameSpace(space, binding.space)
+    else { throw WorkflowFolderError.unavailable }
+    favorites.cancel()
+    cancelRequests()
+    generation = UUID()
+    selectedSpace = space
+    folder = binding.folder
+    breadcrumbs = verified.breadcrumbs.map { ($0.name, $0.url, $0.itemID) }
+    items = children
+    indexDisplayedFolder()
+  }
+
   func beginRelocation(generation expected: UUID) throws {
     try Task.checkCancellation()
     guard contentIsReady, generation == expected, !loading else { throw CancellationError() }

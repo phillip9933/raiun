@@ -114,6 +114,7 @@ struct AccountStorage {
           try FileManager.default.removeItem(at: gallery)
         }
         try FolderShortcutStore().remove(accountID: accountID)
+        try WorkflowFolderStore().removeAccount(accountID)
         try projectSpaceCreationJournal().removeAccount(accountID: accountID)
         completedRemoval(accountID)
       }

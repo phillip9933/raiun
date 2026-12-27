@@ -15,7 +15,6 @@ struct OpenSavedFoldersIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    // DEV-LIMIT(IOS-019): A scene that is not ready needs a new user action.
     SavedShortcutRequest.deliver()
     return .result()
   }
@@ -42,26 +41,70 @@ struct RaiunAppShortcuts: AppShortcutsProvider {
     AppShortcut(
       intent: RaiunNewIntent(), phrases: ["Start a new item in \(.applicationName)"],
       shortTitle: "New", systemImageName: "plus.circle")
+    AppShortcut(
+      intent: RaiunQuickNoteIntent(), phrases: ["Start a quick note in \(.applicationName)"],
+      shortTitle: "Quick note", systemImageName: "square.and.pencil")
+    AppShortcut(
+      intent: RaiunScanInboxIntent(), phrases: ["Scan to Inbox with \(.applicationName)"],
+      shortTitle: "Scan to Inbox", systemImageName: "doc.viewfinder")
+    AppShortcut(
+      intent: RaiunSearchIntent(), phrases: ["Search in \(.applicationName)"],
+      shortTitle: "Search", systemImageName: "magnifyingglass")
+    AppShortcut(
+      intent: RaiunDraftsIntent(), phrases: ["Open drafts in \(.applicationName)"],
+      shortTitle: "Drafts", systemImageName: "doc.badge.clock")
+    AppShortcut(
+      intent: RaiunTransfersIntent(), phrases: ["View transfers in \(.applicationName)"],
+      shortTitle: "Transfers", systemImageName: "arrow.up.arrow.down")
   }
 }
 
-/// A shortcut is delivered synchronously, with no replay to future scenes.
+/// One short-lived navigation request can wait for launch or authentication.
+/// No file identity, account or operation is persisted or sent to the launcher.
 @MainActor
 final class SavedShortcutRequest {
-  enum Route: Equatable { case savedItems, home, recents, offline, newItem }
+  enum Route: Equatable {
+    case savedItems, home, recents, offline, newItem
+    case quickNote, scanInbox, search, drafts, transfers
+  }
   let route: Route
   static let requests = PassthroughSubject<SavedShortcutRequest, Never>()
-  private var claimed = false
-
-  private init(route: Route) { self.route = route }
-
-  static func deliver(_ route: Route = .savedItems) {
-    requests.send(SavedShortcutRequest(route: route))
+  private static var waiting: SavedShortcutRequest?
+  private let expires: ContinuousClock.Instant
+  private init(route: Route, now: ContinuousClock.Instant) {
+    self.route = route
+    expires = now.advanced(by: .seconds(20))
   }
 
-  func claim() -> Bool {
-    guard !claimed else { return false }
-    claimed = true
+  static func deliver(_ route: Route = .savedItems, now: ContinuousClock.Instant = .now) {
+    let request = SavedShortcutRequest(route: route, now: now)
+    waiting = request
+    requests.send(request)
+  }
+
+  static func pending(now: ContinuousClock.Instant = .now) -> SavedShortcutRequest? {
+    guard let waiting, now < waiting.expires else {
+      cancel()
+      return nil
+    }
+    return waiting
+  }
+
+  static func iconRoute(_ type: String) -> Route? {
+    switch type {
+    case "quickNote": .quickNote
+    case "scanInbox": .scanInbox
+    case "drafts": .drafts
+    case "search": .search
+    default: nil
+    }
+  }
+
+  static func cancel() { waiting = nil }
+
+  func claim(now: ContinuousClock.Instant = .now) -> Bool {
+    guard Self.pending(now: now) === self else { return false }
+    Self.cancel()
     return true
   }
 }

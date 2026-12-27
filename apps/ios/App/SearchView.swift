@@ -17,6 +17,7 @@ struct SearchView: View {
   private let includesSavedCopies: Bool
   private let inline: Bool
   private let returnToFolder: (@MainActor (String) -> Void)?
+  private let openDownloadedTextSearch: (@MainActor () -> Void)?
   private let isPresentationCurrent: @MainActor () -> Bool
   private let canReturnAfterLocating: @MainActor () -> Bool
   @EnvironmentObject private var store: AppStore
@@ -46,6 +47,7 @@ struct SearchView: View {
     isPresentationCurrent: @escaping @MainActor () -> Bool = { true },
     canReturnAfterLocating: @escaping @MainActor () -> Bool = { true },
     returnToFolder: (@MainActor (String) -> Void)? = nil,
+    openDownloadedTextSearch: (@MainActor () -> Void)? = nil,
     onLocated: @escaping () -> Void
   ) {
     self.context = context
@@ -53,6 +55,7 @@ struct SearchView: View {
     self.includesSavedCopies = includesSavedCopies
     self.inline = inline
     self.returnToFolder = returnToFolder
+    self.openDownloadedTextSearch = openDownloadedTextSearch
     self.isPresentationCurrent = isPresentationCurrent
     self.canReturnAfterLocating = canReturnAfterLocating
     self.onLocated = onLocated
@@ -148,6 +151,14 @@ struct SearchView: View {
       if available && !query.isEmpty {
         SearchResultFilterControls(filters: $filters) { focused = false }
           .disabled(locating)
+      }
+      if let openDownloadedTextSearch, available {
+        Button("Search text in downloaded files", systemImage: "doc.text.magnifyingglass") {
+          guard available, scenePhase == .active, !locating else { return }
+          focused = false
+          openDownloadedTextSearch()
+        }
+        .accessibilityIdentifier("search.account.downloaded-text")
       }
       savedCopyResults
       if !available {
@@ -251,6 +262,13 @@ struct SearchView: View {
 
   private func serverResults(_ page: SearchPage) -> some View {
     let locators = filters.apply(to: page.locators, now: .now)
+    let parents = SearchResultPaths.distinguishingParents(
+      locators.map { locator in
+        SearchResultPaths.Location(
+          name: locator.name, space: locator.space.name,
+          parent: SearchResultPaths.relativeParent(of: locator.url, root: locator.space.davRoot)
+            ?? [])
+      })
     return Section {
       // A pinned section header gets a compact system height on iOS 18.
       // Give this heading a self-sizing row so it can wrap at large sizes.
@@ -270,7 +288,7 @@ struct SearchView: View {
       .padding(.vertical, 6)
       .accessibilityElement(children: .contain)
       .listRowBackground(Color(.secondarySystemBackground))
-      if page.isCapped {
+      if page.isCapped && !locators.isEmpty {
         Text("Showing up to 50 matches. Refine your search to find more.")
           .foregroundStyle(theme.mutedText)
           .fixedSize(horizontal: false, vertical: true)
@@ -278,21 +296,25 @@ struct SearchView: View {
       }
       if locators.isEmpty {
         if !page.locators.isEmpty {
-          Text("No server results match these filters.")
-            .accessibilityIdentifier("search.account.server.filtered-empty")
+          Text(
+            page.isCapped
+              ? LocalizedStringKey("No matches in the first 50 results.")
+              : "No server results match these filters."
+          )
+          .accessibilityIdentifier("search.account.server.filtered-empty")
         } else {
           Text(
             page.isCapped
               ? "No ordinary files in these results." : "No matching ordinary files.")
         }
       }
-      ForEach(locators, id: \.self) { locator in
-        serverResultRow(locator)
+      ForEach(Array(locators.enumerated()), id: \.element) { index, locator in
+        serverResultRow(locator, parent: parents[index])
       }
     }
   }
 
-  private func serverResultRow(_ locator: SearchLocator) -> some View {
+  private func serverResultRow(_ locator: SearchLocator, parent: String?) -> some View {
     Button {
       locate(locator)
     } label: {
@@ -311,6 +333,15 @@ struct SearchView: View {
             .foregroundStyle(theme.mutedText)
             .fixedSize(horizontal: false, vertical: true)
             .settingsProbeGeometry("Search result space")
+          if let parent, parent != locator.space.name {
+            Text(verbatim: parent).font(.caption)
+              .foregroundStyle(theme.mutedText)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          if let modified = locator.modifiedAt {
+            Text(modified, style: .date).font(.caption)
+              .foregroundStyle(theme.mutedText)
+          }
           Text("Show in folder").font(.caption)
             .foregroundStyle(theme.mutedText)
             .fixedSize(horizontal: false, vertical: true)
@@ -334,6 +365,8 @@ struct SearchView: View {
     if let results = currentSavedCopyResults,
       !results.records.isEmpty || savedCopyFailure != nil
     {
+      let locations = results.records.map(savedCopyLocation)
+      let parents = SearchResultPaths.distinguishingParents(locations)
       Section {
         if results.isCapped {
           Text("Showing up to 50 saved copies. Refine your search to find more.")
@@ -352,6 +385,15 @@ struct SearchView: View {
               VStack(alignment: .leading, spacing: 4) {
                 Text(record.item.name).font(.body).foregroundStyle(.primary)
                   .fixedSize(horizontal: false, vertical: true)
+                if let space = locations[index].space {
+                  Text(verbatim: space).font(.caption).foregroundStyle(theme.mutedText)
+                }
+                if let parent = parents[index], parent != locations[index].space {
+                  Text(verbatim: parent).font(.caption).foregroundStyle(theme.mutedText)
+                }
+                if let modified = record.item.modifiedAt {
+                  Text(modified, style: .date).font(.caption).foregroundStyle(theme.mutedText)
+                }
                 Text("Open saved copy").font(.caption)
                   .foregroundStyle(theme.mutedText)
                   .fixedSize(horizontal: false, vertical: true)
@@ -372,6 +414,17 @@ struct SearchView: View {
           .accessibilityIdentifier("search.account.saved-copy.section")
       }
     }
+  }
+
+  private func savedCopyLocation(_ record: OfflineRecord) -> SearchResultPaths.Location {
+    let space = store.spaces.first { $0.id.utf8.elementsEqual(record.spaceID.utf8) }
+    let root = record.draftHandoffOrigin?.rootURL ?? space?.davRoot
+    let parent =
+      root.flatMap { SearchResultPaths.relativeParent(of: record.item.url, root: $0) }
+      ?? [record.item.url.deletingLastPathComponent().lastPathComponent]
+    return SearchResultPaths.Location(
+      name: record.item.name, space: record.draftHandoffOrigin?.spaceName ?? space?.name,
+      parent: parent)
   }
 
   private var currentSavedCopyResults: SavedCopySearchResults? {

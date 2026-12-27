@@ -4,6 +4,14 @@ import XCTest
 @testable import Raiun
 
 final class MarkdownEditorPreviewTests: XCTestCase {
+  func testReaderExposesOnlyLineNumbersForSourceNavigation() {
+    let blocks = MarkdownPreviewBlock.render("# First\n\nSecond paragraph.\n\n## Third")
+    XCTAssertEqual(blocks.compactMap(\.sourceLine), [1, 3, 5])
+    for block in blocks {
+      XCTAssertTrue(block.content.runs.allSatisfy { $0.markdownSourcePosition == nil })
+    }
+  }
+
   func testPreviewEligibilityIsLimitedToMarkdownExtensions() {
     for name in ["README.md", "Notes.MARKDOWN", "report.final.Md"] {
       XCTAssertTrue(MarkdownPreviewBlock.supports(fileName: name), name)

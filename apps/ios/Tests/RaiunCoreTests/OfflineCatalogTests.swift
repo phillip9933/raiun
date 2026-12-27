@@ -84,6 +84,31 @@ final class OfflineCatalogTests: XCTestCase {
     }
   }
 
+  func testOnlyExplicitReadOnlyPreviewCanOpenAnExactEmptySavedFile() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let empty = OfflineRecord(
+        accountID: account,
+        item: CloudItem(
+          id: "empty-markdown", name: "Empty.md",
+          url: URL(string: "https://cloud.example.test/dav/spaces/personal/Empty.md")!,
+          isFolder: false, size: 0, modifiedAt: nil, etag: "\"v1\""),
+        spaceID: "personal")
+      let file = try catalog.commit(empty, downloadedFile: stage(empty, in: catalog, bytes: ""))
+      XCTAssertThrowsError(try catalog.readSavedCopy(empty, accountID: account, maximumBytes: 4))
+      XCTAssertEqual(
+        try catalog.readSavedCopy(
+          empty, accountID: account, maximumBytes: 4, allowEmpty: true), Data())
+      XCTAssertThrowsError(
+        try catalog.readSavedCopy(
+          empty, accountID: otherAccount, maximumBytes: 4, allowEmpty: true))
+      try Data("changed".utf8).write(to: file)
+      XCTAssertThrowsError(
+        try catalog.readSavedCopy(
+          empty, accountID: account, maximumBytes: 4, allowEmpty: true))
+    }
+  }
+
   func testSavedCopyRefusesAliasedRootIDsOrReplacedFileLinks() throws {
     try withRoot { root in
       let catalog = OfflineCatalog(root: root)

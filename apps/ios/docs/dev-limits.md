@@ -262,16 +262,18 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
 
 ## DEV-LIMIT(IOS-019) Saved folder shortcut requires an admitted scene
 
-- **Home**, **Recents**, **Offline** and **New** use the same foreground
-  requirement. New opens Add at the root of Personal. It does not create
-  a file. A shortcut that arrives before admission is discarded. Open
-  Raiun, complete any unlock step and run the shortcut again.
-
-- **Open Saved Folders** in Shortcuts opens Raiun. The action can show the
-  in-app prompt only when a connected account and an admitted scene are ready.
-  After a cold start or an App Lock prompt, use **View and history > Saved Folders**
-  in Files, or run the shortcut again. The user must confirm before Raiun
-  reads the folder from its server.
+- The latest shortcut can wait in memory for up to 20 seconds through launch
+  and unlock. A single admitted scene can claim it. Expiry, a cancelled unlock,
+  a conflicting presentation or a change away from the account cancels it.
+  No documents or identifiers are handed to the launcher.
+- Quick note starts an ordinary draft using the format chosen in Drafts.
+  Offline creation needs a previously verified Personal folder. Save locally
+  before filing. Search, Drafts and Transfers open their own screens.
+  Scan to Inbox checks Workflow setup and the destination before capture.
+  New opens the Personal Add menu. Saved Items still asks the user to choose.
+- The Quick actions widget uses four configurable foreground commands. It
+  does not read an account or display transfer counts on the lock screen.
+  Device signing requires the additional app ID `app.raiun.ios.actions`.
 - The system entry has fixed metadata and requires the local device to be
   unlocked. The device lock and the app lock are separate.
 - Native verification is pending. Check action discovery, Home Screen

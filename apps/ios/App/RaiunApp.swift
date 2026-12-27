@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct RaiunApp: App {
+  @UIApplicationDelegateAdaptor(LauncherDelegate.self) private var launcher
   #if DEBUG
     // DEV-LIMIT(IOS-017): Only the exact paired mode selects a private lock fixture.
     @StateObject private var store = AppLockUITestFixture.makeRequestedStore() ?? AppStore()

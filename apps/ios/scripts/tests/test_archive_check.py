@@ -49,6 +49,7 @@ class ArchiveCheckTests(unittest.TestCase):
         self.plist(self.source / "Config/Info.plist", self.callback | self.app_permissions)
         privacy = {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": []}
         self.plist(self.source / "App/PrivacyInfo.xcprivacy", privacy)
+        self.plist(self.source / "QuickActionsWidget/PrivacyInfo.xcprivacy", privacy)
         self.plist(self.source / "ShareExtension/PrivacyInfo.xcprivacy", privacy)
         share = {"NSExtensionPointIdentifier": "com.apple.share-services",
                  "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareFileViewController",
@@ -77,6 +78,12 @@ class ArchiveCheckTests(unittest.TestCase):
             self.write(bundle / "AppAuth-LICENSE.txt", b"Synthetic license\n")
             self.write(bundle / "THIRD_PARTY_NOTICES.md", b"Synthetic notices\n")
             shutil.copytree(check.ci.APP_ROOT / "Resources/OCNoteVendor", bundle / "OCNoteVendor")
+            widget = bundle / "PlugIns/RaiunQuickActions.appex"
+            self.plist(widget / "Info.plist", self.share | {
+                "CFBundleIdentifier": "app.raiun.ios.actions",
+                "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}})
+            self.plist(widget / "PrivacyInfo.xcprivacy", privacy)
+            self.write(widget / "RaiunQuickActions", b"synthetic widget code")
             plugin = bundle / "PlugIns/RaiunShareExtension.appex"
             self.plist(plugin / "Info.plist", self.share)
             self.plist(plugin / "PrivacyInfo.xcprivacy", privacy)
@@ -106,7 +113,7 @@ class ArchiveCheckTests(unittest.TestCase):
     def test_valid_metadata_reuses_real_privacy_notice_and_release_inspector(self):
         result = self.inspect()
         self.assertEqual(result["identity"]["CFBundleIdentifier"], "app.raiun.ios")
-        self.assertEqual(len(result["bundle_checks"]["privacy_manifests"]), 4)
+        self.assertEqual(len(result["bundle_checks"]["privacy_manifests"]), 5)
         self.assertEqual(len(result["bundle_checks"]["notices"]), 2)
         self.assertEqual(len(result["bundle_checks"]["ocnote_assets"]["files"]), 4)
         self.assertEqual(result["bundle_checks"]["synthetic_markers"]["expected"], "absent from Release")
@@ -119,6 +126,18 @@ class ArchiveCheckTests(unittest.TestCase):
         content[-1] ^= 1
         asset.write_bytes(content)
         with self.assertRaisesRegex(ValueError, "OpenCloud Notes resource differs from the pin"):
+            self.inspect()
+
+    def test_archive_rejects_unexpected_widget_identity_or_missing_executable(self):
+        widget = self.app / "PlugIns/RaiunQuickActions.appex"
+        with (widget / "Info.plist").open("rb") as stream:
+            metadata = plistlib.load(stream)
+        self.plist(widget / "Info.plist", metadata | {"CFBundleIdentifier": "invalid.example"})
+        with self.assertRaisesRegex(ValueError, "widget has the wrong identity"):
+            self.inspect()
+        self.plist(widget / "Info.plist", metadata)
+        (widget / "RaiunQuickActions").unlink()
+        with self.assertRaisesRegex(ValueError, "missing the Quick Actions widget"):
             self.inspect()
 
     def test_archive_rejects_extension_with_changed_activation(self):

@@ -33,7 +33,7 @@ struct FolderQuickFilter: Equatable, Sendable {
     }
   }
 
-  var type: CloudItem.ListedFileType?
+  var type: FolderFileKind?
   var modified: Modified?
   enum Timeline: Sendable {
     case photos, media
@@ -53,7 +53,7 @@ struct FolderQuickFilter: Equatable, Sendable {
         FolderPhotoTimelineDay.includes(
           item, display: BrowserFileDisplay(showHidden: true), includeVideos: timeline == .media)
       else { return false }
-    } else if let type, item.listedFileType != type {
+    } else if let type, !type.matches(item) {
       return false
     }
     if let modified {
@@ -163,7 +163,7 @@ struct FolderQuickFilterControls: View {
         option("Any", id: "files.filter.type.any", selected: filter.type == nil) {
           filter.type = nil
         }
-        ForEach(CloudItem.ListedFileType.allCases, id: \.self) { type in
+        ForEach(FolderFileKind.allCases, id: \.self) { type in
           option(type.filterLabel, id: "files.filter.type.\(type)", selected: filter.type == type) {
             filter.type = type
           }
@@ -205,13 +205,35 @@ struct FolderQuickFilterControls: View {
   }
 }
 
-extension CloudItem.ListedFileType {
-  fileprivate var filterLabel: LocalizedStringKey {
+enum FolderFileKind: CaseIterable, Hashable, Sendable {
+  case image, video, audio, pdf, notes, archives, forms, drawings
+
+  func matches(_ item: CloudItem) -> Bool {
+    switch self {
+    case .image: item.listedFileType == .image
+    case .video: item.listedFileType == .video
+    case .audio: item.listedFileType == .audio
+    case .pdf: item.listedFileType == .pdf
+    case .notes:
+      ["ocnote", "md", "markdown"].contains((item.name as NSString).pathExtension.lowercased())
+    case .archives: OpenCloudWebApp.forFile(item.name) == .archive
+    case .forms: OpenCloudWebApp.forFile(item.name) == .forms
+    case .drawings:
+      OpenCloudWebApp.forFile(item.name) == .excalidraw
+        || OpenCloudWebApp.forFile(item.name) == .drawIO
+    }
+  }
+
+  var filterLabel: LocalizedStringKey {
     switch self {
     case .image: "Images"
     case .video: "Videos"
     case .audio: "Audio"
     case .pdf: "PDF"
+    case .notes: "Notes"
+    case .archives: "Archives"
+    case .forms: "Forms"
+    case .drawings: "Drawings"
     }
   }
 }

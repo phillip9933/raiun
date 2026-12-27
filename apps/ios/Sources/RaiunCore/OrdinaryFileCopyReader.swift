@@ -34,6 +34,58 @@ public struct OrdinaryFileCopyReader: Sendable {
     try EndpointPolicy.validateName(name)
   }
 
+  /// The user explicitly requested a preview. Bracket the exact GET with fresh version checks.
+  public func preview(
+    for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
+    expectedParentID: String, requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> NativeFilePreview {
+    guard NativeFilePreview.supports(item, in: space), !expectedParentID.isEmpty else {
+      throw FileDownloadError.invalidRequest
+    }
+    return try await readForPreview(
+      item, in: space, credential: credential, expectedParentID: expectedParentID,
+      requireCurrent: requireCurrent
+    ) { try NativeFilePreview.decode($0, for: item) }
+  }
+
+  /// Recheck the source and reselect exactly one regular member before returning any bytes.
+  public func extract(
+    _ member: ArchiveMember, for item: CloudItem, in space: CloudSpace,
+    credential: AccessCredential,
+    expectedParentID: String, requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> Data {
+    guard NativeFilePreview.supportsArchive(item, in: space), !expectedParentID.isEmpty else {
+      throw FileDownloadError.invalidRequest
+    }
+    try ArchiveCatalog.validateSelection(member)
+    return try await readForPreview(
+      item, in: space, credential: credential, expectedParentID: expectedParentID,
+      requireCurrent: requireCurrent
+    ) { bytes in
+      try ArchiveCatalog.extract(
+        member, from: bytes, extension: item.url.pathExtension, fileName: item.name)
+    }
+  }
+
+  private func readForPreview<Result>(
+    _ item: CloudItem, in space: CloudSpace, credential: AccessCredential, expectedParentID: String,
+    requireCurrent: @escaping @Sendable () async throws -> Void, decode: (Data) throws -> Result
+  ) async throws -> Result {
+    let copy = try await read(
+      for: item, in: space, credential: credential, expectedParentID: expectedParentID,
+      requireCurrent: requireCurrent)
+    let scoped = client.scoped(to: requireCurrent, requireExactResponseURL: true)
+    _ = try await scoped.checkedDownloadRequest(
+      for: item, in: space, credential: credential, expectedParentID: expectedParentID)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    let result = try decode(copy.bytes)
+    try Task.checkCancellation()
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return result
+  }
+
   public func read(
     for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
     expectedParentID: String? = nil, requireCurrent: @escaping @Sendable () async throws -> Void
