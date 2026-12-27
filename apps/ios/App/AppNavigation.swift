@@ -415,7 +415,7 @@ struct AppNavigation: View {
     let preview = offersEdgeMenuGesture && menuIsAdmitted ? min(width, max(0, drawerDrag)) : 0
     let distance = menuIsOpen ? width + max(-width, min(0, drawerDrag)) : preview
     let progress = width > 0 ? Double(distance / width) : 0
-    return ZStack(alignment: .leading) {
+    let destinationAndDrawer = ZStack(alignment: .leading) {
       compactDestinationWithChrome
         .allowsHitTesting(!menuIsOpen)
         .accessibilityHidden(menuIsOpen)
@@ -429,39 +429,13 @@ struct AppNavigation: View {
         .accessibilityHidden(true)
         .transition(.opacity)
 
-        RaiunCompactDrawer(
-          destinations: CompactTabDestination.allCases.filter { !pinned.contains($0) },
-          selected: selection.tab,
-          finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
-          select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
-          openBackups: { openSettings(.backups) },
-          openFileChecks: drawerFileChecksAction,
-          openApps: canShowApps ? openApps : nil,
-          openGallery: {
-            closeMenu()
-            folderAddRequest = nil
-            recentOpenRequest = nil
-            cancelPersonalLanding()
-            selection = .gallery
-          },
-          openSettings: { openSettings(.settings) }, personalStorage: personalStorage,
-          isOpen: menuIsOpen, isSliding: drawerDrag != 0,
-          mayActivateRow: { showsMenu && canOpenMenu && drawerDrag == 0 },
-          dismiss: closeMenu
+        compactDrawerPanel(
+          width: width, direction: direction, distance: distance, progress: progress,
+          isOpen: menuIsOpen
         )
-        .frame(width: width)
-        .offset(x: reduceMotion ? 0 : direction * (distance - width))
-        .opacity(reduceMotion ? progress : 1)
-        .simultaneousGesture(
-          drawerGesture(width: width, direction: direction, opening: false),
-          including: menuIsOpen ? .all : .none
-        )
-        .allowsHitTesting(menuIsOpen)
-        .accessibilityHidden(!menuIsOpen)
-        .transition(reduceMotion ? .opacity : .move(edge: .leading))
       }
     }
-    .overlay(alignment: .leading) {
+    return destinationAndDrawer.overlay(alignment: .leading) {
       if offersEdgeMenuGesture {
         Color.clear
           .frame(width: 36)
@@ -473,6 +447,44 @@ struct AppNavigation: View {
           .accessibilityHidden(true)
       }
     }
+  }
+
+  private func compactDrawerPanel(
+    width: CGFloat, direction: CGFloat, distance: CGFloat, progress: Double, isOpen: Bool
+  ) -> some View {
+    let appsAction: (() -> Void)? = canShowApps ? { openApps() } : nil
+    let drawer = RaiunCompactDrawer(
+      destinations: CompactTabDestination.allCases.filter { !pinned.contains($0) },
+      selected: selection.tab,
+      finish: RaiunSurfaceFinish(rawValue: menuAppearance) ?? .opaque,
+      select: select, openDeletedFiles: drawerTrashAction, openVaults: drawerVaultAction,
+      openBackups: { openSettings(.backups) },
+      openFileChecks: drawerFileChecksAction,
+      openApps: appsAction,
+      openGallery: {
+        closeMenu()
+        folderAddRequest = nil
+        recentOpenRequest = nil
+        cancelPersonalLanding()
+        selection = .gallery
+      },
+      openSettings: { openSettings(.settings) }, personalStorage: personalStorage,
+      isOpen: isOpen, isSliding: drawerDrag != 0,
+      mayActivateRow: { showsMenu && canOpenMenu && drawerDrag == 0 },
+      dismiss: closeMenu
+    )
+    return
+      drawer
+      .frame(width: width)
+      .offset(x: reduceMotion ? 0 : direction * (distance - width))
+      .opacity(reduceMotion ? progress : 1)
+      .simultaneousGesture(
+        drawerGesture(width: width, direction: direction, opening: false),
+        including: isOpen ? .all : .none
+      )
+      .allowsHitTesting(isOpen)
+      .accessibilityHidden(!isOpen)
+      .transition(reduceMotion ? .opacity : .move(edge: .leading))
   }
 
   private func drawerGesture(width: CGFloat, direction: CGFloat, opening: Bool) -> some Gesture {

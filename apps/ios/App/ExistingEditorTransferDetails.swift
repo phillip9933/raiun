@@ -46,6 +46,7 @@ struct ExistingEditorTransferDetails: View {
   static func status(_ status: TransferEntry.Status) -> LocalizedStringKey {
     switch status {
     case .preparing: "Queued for upload"
+    case .downloading: "Downloading"
     case .uploading: "Saving and checking the cloud file…"
     case .completed: "Saved to cloud"
     case .failed, .interrupted: "Needs review"

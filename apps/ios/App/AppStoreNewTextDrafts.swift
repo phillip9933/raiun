@@ -503,6 +503,25 @@ extension AppStore {
     let client = makeClient(account)
     let expectedBytes = record.body
     let receipt = GeneratedUploadReceipt()
+    let verifyWrite: (@MainActor (AccessCredential) async throws -> Void)?
+    if verifyCopy {
+      verifyWrite = { authorization in
+        try lease.require()
+        try requireOrigin()
+        let client = self.makeClient(account)
+        let richNote = session.kind == .openCloudNote
+        try await self.network {
+          try await client.verifyGeneratedDocumentCopy(
+            at: review.url, in: destination.space, parent: destination.folder,
+            parentID: destination.folderItemID, credential: authorization, bytes: expectedBytes,
+            richNote: richNote, requireCurrent: { try await requireOrigin() })
+        }
+        try lease.require()
+        try requireOrigin()
+      }
+    } else {
+      verifyWrite = nil
+    }
     guard
       let transfer = library.upload(
         generated: expectedBytes, maximumBytes: session.kind.uploadByteLimit,
@@ -538,21 +557,7 @@ extension AppStore {
           }
           return credential
         },
-        verifyWrite: verifyCopy
-          ? { authorization in
-            try lease.require()
-            try requireOrigin()
-            let client = self.makeClient(account)
-            let richNote = session.kind == .openCloudNote
-            try await self.network {
-              try await client.verifyGeneratedDocumentCopy(
-                at: review.url, in: destination.space, parent: destination.folder,
-                parentID: destination.folderItemID, credential: authorization, bytes: expectedBytes,
-                richNote: richNote, requireCurrent: requireOrigin)
-            }
-            try lease.require()
-            try requireOrigin()
-          } : nil)
+        verifyWrite: verifyWrite)
     else { return .notSent }
     let library = library
     await withTaskCancellationHandler {

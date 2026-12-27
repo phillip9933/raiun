@@ -2,7 +2,7 @@ import RaiunCore
 import SwiftUI
 
 struct OfflineView: View {
-  var openDraftFolder: (() -> Void)? = nil
+  private let openDraftFolder: (() -> Void)?
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @Environment(\.scenePhase) private var scenePhase
@@ -42,6 +42,10 @@ struct OfflineView: View {
   @State private var showLocalNoteError = false
   @State private var showTemporaryFiles = false
   @State private var folderPinsContext: AccountSearchContext?
+
+  init(openDraftFolder: (() -> Void)? = nil) {
+    self.openDraftFolder = openDraftFolder
+  }
 
   var body: some View {
     observedLibrary

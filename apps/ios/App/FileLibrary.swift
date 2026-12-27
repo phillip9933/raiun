@@ -733,7 +733,7 @@ final class FileLibrary: ObservableObject {
     do {
       try requireAdmission(entry.accountID, admission: admission)
       guard manualUploadIsCurrent?() != false else { throw CancellationError() }
-      let progress: @Sendable (Int64, Int64) async -> Void = { [weak self] copied, total in
+      let stagingProgress: @Sendable (Int64, Int64) async -> Void = { [weak self] copied, total in
         await self?.preparationProgress(
           id: entry.id, accountID: entry.accountID, admission: admission, copied: copied,
           total: total)
@@ -745,14 +745,14 @@ final class FileLibrary: ObservableObject {
         // Private picker copies need no grant; false does not mean access was denied.
         scopedAccess = url.startAccessingSecurityScopedResource()
         file = try await staging.importFile(
-          from: url, accountID: entry.accountID, maximumBytes: .max, progress: progress)
+          from: url, accountID: entry.accountID, maximumBytes: .max, progress: stagingProgress)
         prepared = file
         try validatePickerSource()
       case .generated(let bytes):
         guard let data = bytes.data else { throw UploadStagingError.invalidSource }
         file = try await staging.importData(
           data, accountID: entry.accountID, maximumBytes: bytes.maximumBytes,
-          checkAdmission: checkUploadAdmission, progress: progress)
+          checkAdmission: checkUploadAdmission, progress: stagingProgress)
       case .backup(let entry, let source, let account):
         file = try await staging.importBackupFile(entry, from: source, account: account)
       case .photoBackup(let candidate, let access, let current):

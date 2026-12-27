@@ -445,18 +445,7 @@ struct BrowserView: View {
           context: context, initialPattern: folderQuery, includesSavedCopies: true, inline: true,
           isPresentationCurrent: { inlineAccountSearch?.id == context.id },
           returnToFolder: folderSearchReturn(for: context, inline: true),
-          openDownloadedTextSearch: currentToolbarScope?.folder == nil
-            ? nil
-            : {
-              guard inlineAccountSearch?.id == context.id, store.searchContextIsCurrent(context),
-                !drawerOpen, !fileBatchIsRunning, let scope = currentToolbarScope,
-                scope.folder != nil
-              else { return }
-              inlineAccountSearch = nil
-              checksPreferCloud = false
-              checksStartWithSearch = true
-              fileCheck = scope
-            }
+          openDownloadedTextSearch: downloadedTextSearchAction(for: context)
         ) {
           onChooseLocation()
           inlineAccountSearch = nil
@@ -1785,6 +1774,22 @@ struct BrowserView: View {
       .accessibilityIdentifier("files.folder-sort")
       .accessibilityAddTraits(toolbarPresentation?.kind == .sort ? .isSelected : [])
       .disabled(currentToolbarScope == nil)
+    }
+  }
+
+  private func downloadedTextSearchAction(
+    for context: AccountSearchContext
+  ) -> (@MainActor () -> Void)? {
+    guard currentToolbarScope?.folder != nil else { return nil }
+    return { @MainActor in
+      guard inlineAccountSearch?.id == context.id, store.searchContextIsCurrent(context),
+        !drawerOpen, !fileBatchIsRunning, let scope = currentToolbarScope,
+        scope.folder != nil
+      else { return }
+      inlineAccountSearch = nil
+      checksPreferCloud = false
+      checksStartWithSearch = true
+      fileCheck = scope
     }
   }
 
