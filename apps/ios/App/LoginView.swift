@@ -1,3 +1,4 @@
+import RaiunCore
 import SwiftUI
 import UIKit
 
@@ -11,6 +12,7 @@ struct LoginView: View {
   @State private var clientID = ""
   @State private var useAppPassword = false
   @State private var usePrivateBrowser = false
+  @State private var discovery = OIDCDiscovery()
   @State private var presenter: UIViewController?
   @State private var signInTask: Task<Void, Never>?
   private let showsCancel: Bool
@@ -65,7 +67,7 @@ struct LoginView: View {
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .accessibilityLabel("Registered iOS client ID")
               Text(
-                "Usually your server supplies this. Enter a value only if your administrator provided it for Raiun."
+                "Raiun can register automatically when your server supports it. Enter an iOS client ID if your administrator provided one."
               )
               .font(.caption).foregroundStyle(.secondary)
             }
@@ -141,7 +143,8 @@ struct LoginView: View {
         connected = await store.connectWithBrowser(
           server: server,
           administratorClientID: configuredID.isEmpty ? nil : configuredID, presenting: presenter,
-          prefersPrivateBrowser: prefersPrivateBrowser, reauthorizing: reauthorizing)
+          prefersPrivateBrowser: prefersPrivateBrowser, discovery: discovery,
+          reauthorizing: reauthorizing)
       } else {
         return
       }

@@ -121,7 +121,7 @@ struct BrowserLocalChecks: View {
           includeSubfolders
             ? LocalizedStringKey(
               "This check includes downloaded files in previously browsed subfolders.")
-            : "Only downloaded files on this page are checked. Search looks inside text and Markdown files. Duplicates have matching contents."
+            : "Only downloaded files on this page are checked. Search looks inside text, Markdown and OpenCloud Notes. Duplicates have matching contents."
         )
         .fixedSize(horizontal: false, vertical: true)
         .raiunSettingsRowSurface()

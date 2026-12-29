@@ -2,10 +2,14 @@ import RaiunCore
 import SwiftUI
 
 struct ReceivedShareImagePreviewView: View {
+  enum Source {
+    case folder(ReceivedShareImageFile, parent: ReceivedShareDescendant?)
+    case direct(ReceivedShareTransferFile)
+  }
+
   let context: AccountSearchContext
   let share: ReceivedShare
-  let parent: ReceivedShareDescendant?
-  let file: ReceivedShareImageFile
+  let source: Source
   let filename: String
 
   @EnvironmentObject private var store: AppStore
@@ -18,6 +22,7 @@ struct ReceivedShareImagePreviewView: View {
     case loading
     case loaded(SceneAccess, CGImage)
     case unavailable
+    case failed(LocalizedStringKey)
   }
 
   private struct SceneAccess: Equatable {
@@ -34,6 +39,7 @@ struct ReceivedShareImagePreviewView: View {
       store.receivedSharesAreCurrent(context, in: sceneID),
       let revision = store.appLock.ownerSceneRevision(sceneID)
     else { return nil }
+    if case .direct = source, !store.receivedShareTransfersAreAvailable { return nil }
     return SceneAccess(scene: sceneID, revision: revision)
   }
 
@@ -54,6 +60,8 @@ struct ReceivedShareImagePreviewView: View {
           }
         case .loaded, .unavailable:
           Text("Shared image is unavailable.")
+        case .failed(let notice):
+          Text(notice).fixedSize(horizontal: false, vertical: true)
         }
       } else {
         Text("Shared items are unavailable.")
@@ -78,9 +86,17 @@ struct ReceivedShareImagePreviewView: View {
     guard !Task.isCancelled, sceneAccess == access else { return }
     state = .loading
     do {
-      let bytes = try await store.receivedShareImage(
-        file, in: share, parent: parent, context: context, scene: access.scene,
-        revision: access.revision)
+      let bytes: Data
+      switch source {
+      case .folder(let file, let parent):
+        bytes = try await store.receivedShareImage(
+          file, in: share, parent: parent, context: context, scene: access.scene,
+          revision: access.revision)
+      case .direct(let file):
+        guard let revision = store.appLock.activeSceneRevision(access.scene) else { return }
+        bytes = try await store.readReceivedShareCopy(
+          file, share: share, context: context, scene: access.scene, revision: revision)
+      }
       guard !Task.isCancelled, sceneAccess == access else { return }
       let worker = Task.detached { () -> DecodedImage? in
         guard !Task.isCancelled, let image = FileThumbnailImage.decodeSharedStillImage(bytes) else {
@@ -97,7 +113,7 @@ struct ReceivedShareImagePreviewView: View {
       state = result.map { .loaded(access, $0.bitmap) } ?? .unavailable
     } catch {
       guard !Task.isCancelled, sceneAccess == access else { return }
-      state = .unavailable
+      state = .failed(receivedShareTransferNotice(error) ?? "The shared file could not be opened.")
     }
   }
 

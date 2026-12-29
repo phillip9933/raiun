@@ -79,6 +79,7 @@ struct AppNavigation: View {
   @State private var columnVisibility = NavigationSplitViewVisibility.all
   private let filesRequest: UUID?
   private let admittedScene: @MainActor () -> UUID?
+  private let openSavedItem: @MainActor (UUID) -> Void
   private let showSavedItems: @MainActor () -> Void
   private enum SettingsPage { case settings, accounts, backups }
   private var showsSettings: Bool { settingsPage != nil }
@@ -90,11 +91,13 @@ struct AppNavigation: View {
   init(
     filesRequest: UUID?, presentationObservation: AppLockPresentationObservation,
     admittedScene: @escaping @MainActor () -> UUID?,
+    openSavedItem: @escaping @MainActor (UUID) -> Void,
     showSavedItems: @escaping @MainActor () -> Void
   ) {
     self.filesRequest = filesRequest
     self.presentationObservation = presentationObservation
     self.admittedScene = admittedScene
+    self.openSavedItem = openSavedItem
     self.showSavedItems = showSavedItems
     #if DEBUG
       referenceContent = nil
@@ -106,6 +109,7 @@ struct AppNavigation: View {
       filesRequest = nil
       presentationObservation = AppLockPresentationObservation()
       admittedScene = { nil }
+      openSavedItem = { _ in }
       showSavedItems = {}
       self.referenceContent = AnyView(referenceContent())
     }
@@ -716,6 +720,7 @@ struct AppNavigation: View {
       select(.personal)
       personalRequest = PersonalRequest(opensAdd: true, requiresRoot: true)
     case .savedItems: showSavedItems()
+    case .savedItem(let id): openSavedItem(id)
     case .transfers: select(.transfers)
     case .search:
       cancelPersonalLanding()

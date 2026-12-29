@@ -4,14 +4,16 @@ import SwiftUI
 import UIKit
 
 struct RootView: View {
+  private let incomingNote: IncomingNote
   private let presentationObservation: AppLockPresentationObservation
-  private let admittedShortcutScene: @MainActor () -> UUID?
+  private let admittedShortcutScene: @MainActor () -> SavedShortcutPresentation?
   @Environment(\.scenePhase) private var scenePhase
 
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
   @ObservedObject private var pickerCopies = UploadPickerCopies.shared
   @State private var shortcutPrompt: SavedShortcutPrompt?
+  @State private var afterShelfDismissal: SavedShortcutSelection?
   @State private var shortcutToOpen: SavedShortcutSelection?
   @State private var filesRequest: UUID?
 
@@ -35,8 +37,10 @@ struct RootView: View {
 
   init(
     presentationObservation: AppLockPresentationObservation = AppLockPresentationObservation(),
-    admittedShortcutScene: @escaping @MainActor () -> UUID? = { nil }
+    incomingNote: IncomingNote = IncomingNote(),
+    admittedShortcutScene: @escaping @MainActor () -> SavedShortcutPresentation? = { nil }
   ) {
+    self.incomingNote = incomingNote
     self.presentationObservation = presentationObservation
     self.admittedShortcutScene = admittedShortcutScene
   }
@@ -59,7 +63,7 @@ struct RootView: View {
       } else {
         AppNavigation(
           filesRequest: filesRequest, presentationObservation: presentationObservation,
-          admittedScene: admittedShortcutScene
+          admittedScene: { admittedShortcutScene()?.idleEpoch }, openSavedItem: requestSavedItem
         ) {
           showSavedItems()
         }
@@ -80,21 +84,33 @@ struct RootView: View {
     .onChange(of: scenePhase) { _, phase in
       if phase != .active { clearSavedShortcut() }
     }
-    .sheet(item: $shortcutPrompt) { prompt in
+    .modifier(
+      IncomingNoteHost(
+        inbox: incomingNote, observation: presentationObservation,
+        admitted: { admittedShortcutScene()?.idleEpoch })
+    )
+    .sheet(item: $shortcutPrompt, onDismiss: openShelfSelection) { prompt in
       SavedItemsView(
         records: prompt.records,
         open: { shortcutID in
-          guard shortcutPrompt?.id == prompt.id, savedShortcutSceneIsCurrent(prompt.scene) else {
+          guard isCurrentShelf(prompt) else {
             return
           }
-          shortcutToOpen = SavedShortcutSelection(scene: prompt.scene, shortcutID: shortcutID)
+          afterShelfDismissal = SavedShortcutSelection(scene: prompt.scene, shortcutID: shortcutID)
           shortcutPrompt = nil
         },
         remove: { shortcutID in
-          guard shortcutPrompt?.id == prompt.id, savedShortcutSceneIsCurrent(prompt.scene) else {
+          guard isCurrentShelf(prompt) else {
             throw FolderShortcutError.unavailable
           }
           return try store.removeSavedItem(shortcutID, context: prompt.scene.context)
+        },
+        shortcutCode: { shortcutID in
+          guard isCurrentShelf(prompt),
+            try store.savedItems(context: prompt.scene.context)
+              .contains(where: { $0.id == shortcutID })
+          else { throw FolderShortcutError.unavailable }
+          return shortcutID.uuidString
         })
     }
     .background(
@@ -135,26 +151,54 @@ struct RootView: View {
   }
 
   private func showSavedItems() {
-    guard !store.isUITest, let sceneEpoch = admittedShortcutScene(), shortcutPrompt == nil,
-      shortcutToOpen == nil, store.message == nil, library.message == nil,
-      let context = store.searchContext(), let admission = try? store.appLock.captureAdmission()
-    else { return }
+    guard let scene = idleSavedShortcutScene() else { return }
     do {
       shortcutPrompt = SavedShortcutPrompt(
-        scene: SavedShortcutScene(sceneEpoch: sceneEpoch, context: context, admission: admission),
-        records: try store.savedItems(context: context))
+        scene: scene, records: try store.savedItems(context: scene.context))
     } catch {
       store.message = String(localized: "Could not read saved items.")
     }
   }
 
+  private func requestSavedItem(_ id: UUID) {
+    guard let scene = idleSavedShortcutScene() else { return }
+    shortcutToOpen = SavedShortcutSelection(scene: scene, shortcutID: id)
+  }
+
+  private func idleSavedShortcutScene() -> SavedShortcutScene? {
+    guard scenePhase == .active, !store.isUITest,
+      let sceneEpoch = admittedShortcutScene()?.idleEpoch, afterShelfDismissal == nil,
+      shortcutPrompt == nil, shortcutToOpen == nil, store.message == nil, library.message == nil,
+      let context = store.searchContext(), let admission = try? store.appLock.captureAdmission()
+    else { return nil }
+    return SavedShortcutScene(sceneEpoch: sceneEpoch, context: context, admission: admission)
+  }
+
   private func clearSavedShortcut() {
     shortcutPrompt = nil
+    afterShelfDismissal = nil
     shortcutToOpen = nil
   }
 
+  private func isCurrentShelf(_ prompt: SavedShortcutPrompt) -> Bool {
+    shortcutPrompt?.id == prompt.id && scenePhase == .active
+      && admittedShortcutScene()?.owns(prompt.scene.sceneEpoch) == true
+      && store.appLock.accepts(prompt.scene.admission)
+      && store.searchContextIsCurrent(prompt.scene.context)
+  }
+
+  private func openShelfSelection() {
+    guard let selection = afterShelfDismissal else { return }
+    afterShelfDismissal = nil
+    guard shortcutPrompt == nil, shortcutToOpen == nil,
+      store.message == nil, library.message == nil,
+      savedShortcutSceneIsCurrent(selection.scene)
+    else { return }
+    shortcutToOpen = selection
+  }
+
   private func savedShortcutSceneIsCurrent(_ scene: SavedShortcutScene) -> Bool {
-    scenePhase == .active && admittedShortcutScene() == scene.sceneEpoch
+    scenePhase == .active && admittedShortcutScene()?.idleEpoch == scene.sceneEpoch
       && store.appLock.accepts(scene.admission) && store.searchContextIsCurrent(scene.context)
   }
 
@@ -173,7 +217,7 @@ struct RootView: View {
         filesRequest = UUID()
         if !location.item.isFolder {
           store.preview(location.item) {
-            scenePhase == .active && admittedShortcutScene() == scene.sceneEpoch
+            scenePhase == .active && admittedShortcutScene()?.owns(scene.sceneEpoch) == true
               && store.appLock.accepts(scene.admission)
           }
         }

@@ -16,8 +16,7 @@ extension AppStore {
     let account = folderShortcutAccount(context)
     let record = try SavedShortcut(account: account, space: space, item: selected)
     try appLock.require(permit)
-    try FolderShortcutStore().save(record, account: account)
-    return record.id
+    return try FolderShortcutStore().save(record, account: account)
   }
 
   func savedItems(context: AccountSearchContext) throws -> [SavedShortcut] {

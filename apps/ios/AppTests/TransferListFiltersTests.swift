@@ -78,13 +78,52 @@ final class TransferListFiltersTests: XCTestCase {
     XCTAssertTrue(filters.matches(entry(startedAt: nextDay), calendar: calendar))
   }
 
+  func testDiagnosticScopeIsCheckedBeforeTakingTheLatestHundred() {
+    let other = entry(accountID: "other")
+    let history =
+      [other]
+      + (0...100).map { index in
+        entry(startedAt: Date(timeIntervalSince1970: Double(101 - index)))
+      }
+    let rows = TransferDiagnostic.recent(history, for: "account")
+    XCTAssertEqual(rows.count, 100)
+    XCTAssertEqual(rows.first?.startedAt, Date(timeIntervalSince1970: 101))
+    XCTAssertEqual(rows.last?.startedAt, Date(timeIntervalSince1970: 2))
+    XCTAssertEqual(TransferDiagnostic.recent(history, for: "other").count, 1)
+    XCTAssertTrue(TransferDiagnostic.recent(history, for: "").isEmpty)
+    XCTAssertTrue(TransferDiagnostic.recent(history, for: "removed").isEmpty)
+  }
+
+  func testDiagnosticDoesNotCarryFileOrAccountDetails() throws {
+    let date = Date(timeIntervalSince1970: 1)
+    let a = entry(name: "private.pdf", startedAt: date)
+    let b = entry(name: "different.md", accountID: "second", startedAt: date)
+    let first = try XCTUnwrap(TransferDiagnostic.recent([a], for: "account").first)
+    XCTAssertEqual(first, TransferDiagnostic.recent([b], for: "second").first)
+    XCTAssertEqual(first.direction, .download)
+    XCTAssertEqual(first.status, .completed)
+    XCTAssertFalse(first.nameConflict)
+  }
+
+  func testDiagnosticDoesNotMistakeAnInterruptedUploadForANameConflict() throws {
+    var transfer = entry(status: .failed, direction: .upload)
+    transfer.uploadFailure = .occupiedDestination
+    let conflict = try XCTUnwrap(TransferDiagnostic.recent([transfer], for: "account").first)
+    XCTAssertTrue(conflict.nameConflict)
+    transfer.status = .interrupted
+    let interrupted = try XCTUnwrap(TransferDiagnostic.recent([transfer], for: "account").first)
+    XCTAssertFalse(interrupted.nameConflict)
+    XCTAssertEqual(interrupted.status, .interrupted)
+  }
+
   private func entry(
-    name: String = "notes.txt", status: TransferEntry.Status = .completed,
+    name: String = "notes.txt", accountID: String = "account",
+    status: TransferEntry.Status = .completed,
     direction: TransferEntry.Direction = .download, startedAt: Date = Date()
   ) -> TransferEntry {
     let url = URL(string: "https://cloud.example.invalid/dav/")!
     return TransferEntry(
-      id: "transfer", accountID: "account",
+      id: "transfer", accountID: accountID,
       item: CloudItem(
         id: "item", name: name, url: url, isFolder: false, size: 10, modifiedAt: nil, etag: nil),
       space: CloudSpace(id: "space", name: "Personal", davRoot: url, rootItemID: "root"),

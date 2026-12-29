@@ -450,6 +450,10 @@ struct FolderSyncReviewView: View {
         Text(
           "Restore \(row.name) to \(path.label(relativeTo: pair.space.destinationLabel(for: pair.folder))) from the verified device copy? Avoid simultaneous changes. Some servers may replace a file created at the same time."
         )
+      } else if case .offerCloudRecoveryCopy = row.value {
+        Text(
+          "Save the verified device copy of \(row.name) under a unique name in \(path.label(relativeTo: pair.space.destinationLabel(for: pair.folder)))? The original cloud path stays untouched."
+        )
       } else if case .offerDeviceRestore = row.value {
         Text(
           "Restore the missing file \(row.name) in \(path.label(relativeTo: pair.name)) from the verified cloud copy?"
@@ -854,6 +858,7 @@ struct FolderSyncReviewView: View {
     if case .offerLocalEdit = row.value { return "Upload device edits" }
     if case .offerDeviceRestore = row.value { return "Restore to device" }
     if case .offerCloudRestore = row.value { return "Restore to cloud" }
+    if case .offerCloudRecoveryCopy = row.value { return "Save device copy to cloud" }
     if case .offerServerCopy = row.value { return "Save server copy" }
     return "Download to device"
   }
@@ -864,7 +869,7 @@ struct FolderSyncReviewView: View {
     switch copy {
     case .upload?, .download?: return "New file"
     case .uploadEdit?: return "Edited on this device"
-    case .restoreDevice?, .restoreCloud?: return nil
+    case .restoreDevice?, .restoreCloud?, .saveCloudRecoveryCopy?: return nil
     case .saveServerCopy?, nil: break
     }
     return switch decision {
@@ -872,6 +877,9 @@ struct FolderSyncReviewView: View {
     case .missingOnDevice: "Folder missing on device"
     case .missingInCloud: "Folder missing in the cloud"
     case .serverCopySaved: "Server copy saved. Review both originals."
+    case .cloudRecoveryCopyRecorded(let name, true): "Cloud recovery copy verified as \(name)."
+    case .cloudRecoveryCopyRecorded(let name, false):
+      "Check \(name) in the cloud. Raiun won’t repeat this upload."
     case .conflict(.noCommonBaseline), .conflict(.bothEdited): "Conflict. Review both copies."
     case .conflict(.previousCopyMissing): "A previous copy is missing. Check both folders."
     case .conflict(.interruptedDownload): "Check the interrupted download."
@@ -1155,6 +1163,8 @@ struct FolderSyncReviewView: View {
         refreshedPair = try? store.syncPairs(session).pairs.first { $0.id == pair.id }
         if case .offerServerCopy(let conflict) = row.value {
           status = "Saved \(conflict.destinationName). The originals still need review."
+        } else if case .offerCloudRecoveryCopy = row.value {
+          status = "Device copy saved in the cloud. Compare again to see its name."
         } else {
           status = "Copy verified. Compare again to see remaining changes."
         }

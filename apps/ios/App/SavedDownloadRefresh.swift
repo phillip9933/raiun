@@ -74,7 +74,8 @@ extension AppStore {
     case .updated(let item, let space):
       guard
         let transfer = try await enqueueCheckedOfflineDownload(
-          item, in: space, account: account, replacing: record, requireCurrent: requireCurrent)
+          item, in: space, account: account, expecting: .exact(record),
+          requireCurrent: requireCurrent)
       else { return .failed }
       let result = await withTaskCancellationHandler {
         await transfer.wait()

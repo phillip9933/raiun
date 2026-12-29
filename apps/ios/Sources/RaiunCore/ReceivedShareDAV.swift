@@ -35,16 +35,27 @@ enum ReceivedShareDAV {
     let etag: String?
   }
 
+  /// An exact Depth 0 proof. The server must return only the requested resource.
+  static func subject(_ data: Data, at target: URL, policy: EndpointPolicy) throws -> Entry {
+    let document = try multistatus(data)
+    guard document.children.count == 1, let response = document.children.first else {
+      throw CloudError.invalidResponse
+    }
+    let url = try href(response, root: target)
+    try policy.sameOrigin(url)
+    try policy.refuseVault(url)
+    guard samePath(url, target) else { throw CloudError.invalidResponse }
+    let item = try resource(response)
+    guard !item.encrypted else { throw CloudError.vaultUnsupported }
+    return Entry(
+      location: Location(url: target, id: item.id), name: target.lastPathComponent,
+      isFolder: item.isFolder, size: item.size, mediaType: item.mediaType, etag: item.etag)
+  }
+
   static func entries(
     _ data: Data, root: URL, ownID: Data, policy: EndpointPolicy, includesChildren: Bool
   ) throws -> [Entry] {
-    guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
-    guard !data.contains(0) else { throw CloudError.invalidResponse }
-    let document = try SearchXML.document(data)
-    guard document.name == "multistatus", document.namespace == "DAV:" else {
-      throw CloudError.invalidResponse
-    }
-    try document.requireWhitespace()
+    let document = try multistatus(data)
     guard document.children.count <= maximumRows + 1 else { throw CloudError.responseTooLarge }
     var ownCollection = false
     var paths = Set<[Data]>()
@@ -81,6 +92,17 @@ enum ReceivedShareDAV {
     }
     guard ownCollection else { throw CloudError.invalidResponse }
     return items
+  }
+
+  private static func multistatus(_ data: Data) throws -> SearchXMLNode {
+    guard data.count <= maximumBytes else { throw CloudError.responseTooLarge }
+    guard !data.contains(0) else { throw CloudError.invalidResponse }
+    let document = try SearchXML.document(data)
+    guard document.name == "multistatus", document.namespace == "DAV:" else {
+      throw CloudError.invalidResponse
+    }
+    try document.requireWhitespace()
+    return document
   }
 
   static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {

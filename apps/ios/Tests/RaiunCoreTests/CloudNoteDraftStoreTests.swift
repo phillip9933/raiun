@@ -189,6 +189,25 @@ final class CloudNoteDraftStoreTests: XCTestCase {
     XCTAssertEqual(try opened.loadCloudNote(scope)?.baseETag, "\"v1\"")
   }
 
+  func testResumeNoteKeepsExactOfflineBytesAndDoesNotRebaseOnNewCloudVersion() async throws {
+    let root = try temporaryLibrary()
+    let scope = try scope(item())
+    let disk = TextDraftStore(library: root)
+    let initial = try note(item())
+    try disk.saveCloudNote(initial.replacingSnapshot(edit), in: scope, expectedRevision: nil)
+    let row = try XCTUnwrap(disk.inventory(account: account, spaces: []).drafts.first)
+    let draft = try TextDraftStore(library: root).resume(row, account: account)
+    XCTAssertEqual(draft.body, edit)
+    let bytes = Data("{ \"type\":\"doc\", \"content\":[] }\r\n".utf8)
+    let next = try disk.saveResumed(draft, body: bytes, account: account)
+    XCTAssertEqual(next.body, bytes)
+    XCTAssertThrowsError(try disk.saveResumed(draft, body: edit, account: account))
+    let saved = try XCTUnwrap(disk.loadCloudNote(scope))
+    XCTAssertEqual(saved.encodedBytes, bytes)
+    XCTAssertTrue(saved.matchesBase(of: initial))
+    XCTAssertFalse(try saved.matchesBase(of: note(item(etag: "\"v2\""))))
+  }
+
   private var space: CloudSpace {
     CloudSpace(
       id: "drive", name: "Personal",

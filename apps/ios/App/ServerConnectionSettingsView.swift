@@ -144,7 +144,7 @@ struct ServerConnectionSettingsView: View {
             Label("Client certificate", systemImage: "checkmark.shield")
               .fixedSize(horizontal: false, vertical: true)
           }
-          .disabled(current == nil || store.browsingWiFiRoute != nil)
+          .disabled(current == nil)
           .accessibilityIdentifier("server-connection.client-certificate")
           if let current, store.browsingCertificate != nil {
             Text("A client certificate is enabled for cloud file reads.")
@@ -232,6 +232,8 @@ struct ServerConnectionSettingsView: View {
           routeFailure = "Allow Precise Location in iOS Settings, then try again."
         case WiFiRouteNetwork.SetupError.unavailable, WiFiRouteNetwork.SetupError.differentNetwork:
           routeFailure = "Join the Wi-Fi network you want to use, then try again."
+        case WiFiRouteNetwork.SetupError.pairedReadTestFailed:
+          routeFailure = "Could not verify the client certificate on the local HTTPS connection."
         case CloudError.invalidEndpoint:
           routeFailure = "Enter a private IPv4 address for the same HTTPS server."
         case is CancellationError:
@@ -263,10 +265,15 @@ struct ServerConnectionSettingsView: View {
               store.setRoutesForegroundFileChanges(enabled, context: context, in: current.scene)
             })
         )
-        .disabled(current == nil || routeRequest != nil)
+        .disabled(
+          current == nil || routeRequest != nil
+            || (store.pairedConnectionBlocksFileChanges && !store.routesForegroundFileChanges)
+        )
         .accessibilityIdentifier("server-connection.wifi-file-changes")
         Text(
-          "Includes uploads from the Files picker, folder creation, rename, copy, move and deletion of individual files."
+          store.pairedConnectionBlocksFileChanges
+            ? "File changes are unavailable while both the local Wi-Fi address and the client certificate are enabled."
+            : "Includes uploads from the Files picker, folder creation, rename, copy, move and deletion of individual files."
         )
         .font(.footnote)
         .fixedSize(horizontal: false, vertical: true)
@@ -276,8 +283,6 @@ struct ServerConnectionSettingsView: View {
         }
         .disabled(current == nil)
         .accessibilityIdentifier("server-connection.wifi-remove")
-      } else if store.browsingCertificate != nil {
-        Text("Remove the client certificate for cloud file reads before setting up a Wi-Fi route.")
       } else {
         TextField("Local IPv4 address", text: $localAddress)
           .textContentType(.URL)

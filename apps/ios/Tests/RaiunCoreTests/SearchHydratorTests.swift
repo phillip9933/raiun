@@ -447,6 +447,23 @@ final class SearchHydratorTests: XCTestCase {
     }
   }
 
+  func testSavedItemCodeCanOnlyBeRetainedForTheSameOrdinaryLocation() throws {
+    let owner = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
+    let url = space.davRoot.appendingPathComponent("Plan.txt")
+    func stored(_ id: String, _ name: String) throws -> SavedShortcut {
+      try SavedShortcut(
+        account: owner, space: space,
+        item: CloudItem(
+          id: id, name: name, url: url, isFolder: false, size: 4, modifiedAt: nil, etag: "\"v1\""))
+    }
+    let original = try stored("plan", "Previous label")
+    let update = try stored("plan", "Current label")
+    let refreshed = try update.retainingCode(from: original)
+    XCTAssertEqual(refreshed.id, original.id)
+    XCTAssertEqual(refreshed.displayName, "Current label")
+    XCTAssertThrowsError(try stored("replacement", "Plan.txt").retainingCode(from: original))
+  }
+
   func testSavedFolderShortcutRefusesAccountOrServerChangeBeforeDiscovery() async throws {
     let owner = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
     let folder = CloudItem(

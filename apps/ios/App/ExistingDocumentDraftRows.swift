@@ -8,6 +8,7 @@ struct ExistingDocumentDraftRows: View {
   let failed: Bool
   let openDraftFolder: (() -> Void)?
   let refresh: () -> Void
+  let resume: (ExistingDocumentDraftSummary) -> Void
 
   @EnvironmentObject private var store: AppStore
   @EnvironmentObject private var library: FileLibrary
@@ -30,7 +31,7 @@ struct ExistingDocumentDraftRows: View {
         Section {
           ForEach(inventory.drafts) { summary in
             Button {
-              open(summary)
+              resume(summary)
             } label: {
               VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: summary.filename)
@@ -40,14 +41,24 @@ struct ExistingDocumentDraftRows: View {
                 Text(kind(summary.kind))
                 Text(summary.editedAt, style: .relative)
                 if let transfer = transfer(for: summary) {
+                  Text("Previous upload")
                   Text(ExistingEditorTransferDetails.status(transfer.status))
                 }
               }
               .font(.subheadline)
               .accessibilityElement(children: .combine)
             }
-            .disabled(request != nil || openDraftFolder == nil)
-            .accessibilityHint("Shows the original folder in Files")
+            .disabled(request != nil)
+            .accessibilityHint("Open draft")
+            if openDraftFolder != nil {
+              Button {
+                open(summary)
+              } label: {
+                Label("Show original folder", systemImage: "folder")
+              }
+              .disabled(request != nil)
+              .accessibilityHint("Shows the original folder in Files")
+            }
           }
           if request != nil { ProgressView("Checking the original folder…") }
           if openFailed {
@@ -57,7 +68,9 @@ struct ExistingDocumentDraftRows: View {
         } header: {
           Text("Edits to existing files")
         } footer: {
-          Text("Open the original file’s editor in Files to resume a saved draft.")
+          Text(
+            "Edit drafts offline. To compare or upload, open the original file in Files when online."
+          )
         }
       }
     }

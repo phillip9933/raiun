@@ -18,6 +18,8 @@ For OpenCloud deployments, begin with WebFinger discovery for the user-entered c
 
 OpenCloud documents `WEBFINGER_IOS_OIDC_CLIENT_ID` and `WEBFINGER_IOS_OIDC_CLIENT_SCOPES`; its documented defaults include client ID `OpenCloudIOS` and scopes `openid profile email offline_access`. This is deployment configuration, not a universal Raiun client registration. Older deployments may require an administrator-provided static client ID. Use dynamic registration only when the deployment advertises an endpoint and permits it. Do not guess a client ID or silently fall back to Android's ID.
 
+For a new public registration, Raiun requests the authorization code grant. It adds the refresh token grant only if the provider explicitly advertises it. An omitted grant list uses code-only registration and leaves out the offline access scope. A change in grant support prevents reuse of a cached registration. The advertised and administrator-supplied client paths keep their configured scopes.
+
 Raiun's chosen redirect URI is **`app.raiun.ios:/oauth`**. This is Raiun's own app identity and must be registered separately with the identity provider. Do not claim the official OpenCloud iOS redirect `oc://ios.opencloud.eu` or use it as a callback: that belongs to the official client. OpenCloud's WebFinger iOS client slot is deployment-level configuration; an administrator must decide whether the registered client accepts Raiun's additional redirect or whether to publish a separate client ID for Raiun. The latter may affect all iOS clients on that deployment, so deployment impact must be reviewed before rollout.
 
 ## Native flow

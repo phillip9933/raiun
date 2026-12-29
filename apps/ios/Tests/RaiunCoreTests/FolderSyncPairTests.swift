@@ -2176,6 +2176,76 @@ final class FolderSyncPairTests: XCTestCase {
       ).first?.value, .unchanged)
   }
 
+  func testCloudRecoveryCopyKeepsOriginalBaselineAndBlocksReplayAfterRestart() async throws {
+    let owner = account()
+    let disk = try fixture()
+    let pair = try pair(owner)
+    try disk.addSyncPair(pair, for: owner)
+    let path = try FolderSyncPath().appending(
+      name: "Archive", localID: childIdentity, remoteID: "archive")
+    let live = try XCTUnwrap(Decision.Local(sha256: local.sha256, size: 4))
+      .identified(by: Data("device-file".utf8))
+    let original = Decision.Baseline(local: live, remote: remote)
+    let revision = try disk.recordSync(
+      pair.id, name: "A.txt", verified: original, for: owner,
+      revision: XCTUnwrap(disk.syncPairs(for: owner).revision), path: path)
+    let stored = try XCTUnwrap(disk.syncPairs(for: owner).pairs.first)
+    let phone = FolderSyncReview.Inventory(
+      entries: [.init(name: "A.txt", value: .file(live))], complete: true)
+    let absence = FolderSyncReview.Inventory<Decision.Remote>(entries: [], complete: true)
+    let rows = try stored.compare(
+      local: phone, remote: absence, path: path, offerCloudRecovery: true)
+    let row = try XCTUnwrap(rows.first)
+    let review = FolderSyncPreview(pairID: pair.id, revision: revision, rows: rows, path: path)
+    XCTAssertTrue(review.newFiles.isEmpty)
+    XCTAssertEqual(
+      try review.consume(row, pairID: pair.id, revision: revision), .saveCloudRecoveryCopy(original)
+    )
+    XCTAssertThrowsError(try review.consume(row, pairID: pair.id, revision: revision))
+    XCTAssertNil(
+      try stored.compare(
+        local: phone, remote: absence, path: path, automatic: true, offerCloudRecovery: true
+      )
+      .first.flatMap(FolderSyncPreview.copy(for:)))
+    let replacement = live.identified(by: Data("replacement-file".utf8))
+    let replaced = FolderSyncReview.Inventory(
+      entries: [.init(name: "A.txt", value: .file(replacement))], complete: true)
+    let freshRows = try stored.compare(
+      local: replaced, remote: absence, path: path, offerCloudRecovery: true)
+    let fresh = FolderSyncPreview(pairID: pair.id, revision: revision, rows: freshRows, path: path)
+    XCTAssertThrowsError(try review.confirm(row, against: fresh))
+
+    let destination = try FolderSyncReview.cloudRecoveryName(for: row.name)
+    let reservation = UUID()
+    try disk.reserveCloudRecoveryCopy(
+      pair.id, name: row.name, baseline: original, destination: destination, for: owner,
+      revision: revision, path: path, reservation: reservation)
+    let reopened = try XCTUnwrap(disk.syncPairs(for: owner).pairs.first)
+    XCTAssertEqual(
+      try reopened.compare(local: phone, remote: absence, path: path, offerCloudRecovery: true)
+        .first?.value, .cloudRecoveryCopyRecorded(name: destination, confirmed: false))
+    XCTAssertThrowsError(
+      try disk.reserveCloudRecoveryCopy(
+        pair.id, name: row.name, baseline: original,
+        destination: FolderSyncReview.cloudRecoveryName(for: row.name), for: owner,
+        revision: reservation, path: path, reservation: UUID()))
+
+    let created = try XCTUnwrap(Decision.Remote(resourceID: "recovered", etag: "\"copy\"", size: 4))
+    _ = try disk.confirmCloudRecoveryCopy(
+      pair.id, name: row.name, baseline: original, destination: destination, created: created,
+      for: owner, reservation: reservation, path: path)
+    let confirmed = try XCTUnwrap(disk.syncPairs(for: owner).pairs.first)
+    XCTAssertEqual(try confirmed.verifiedOriginals(in: path)[Data("A.txt".utf8)], original)
+    let cloud = FolderSyncReview.Inventory(
+      entries: [.init(name: destination, value: .file(created))], complete: true)
+    XCTAssertEqual(
+      try confirmed.compare(local: phone, remote: cloud, path: path, offerCloudRecovery: true)
+        .map(\.value), [.cloudRecoveryCopyRecorded(name: destination, confirmed: true)])
+    XCTAssertEqual(
+      try confirmed.compare(local: phone, remote: cloud, path: path, automatic: true)
+        .map(\.value), [.conflict(.previousCopyMissing)])
+  }
+
   func testRestoreRequiresAnAbsentDeviceFileAndUnchangedVerifiedServerCopy() async throws {
     let owner = account()
     var saved = try pair(owner)

@@ -419,9 +419,7 @@ public struct OpenCloudClient: Sendable {
       throw OrdinaryPlacementError.unverifiedMetadata
     }
     let version = try Self.strongETag(root.etag)
-    let scoped = OpenCloudClient(
-      account: account,
-      transport: ScopedReadTransport(base: transport, requireCurrent: requireCurrent))
+    let scoped = scoped(to: requireCurrent)
     try await scoped.verifyNewTextDraftFolder(
       root.url, expectedID: root.id, in: space, credential: credential)
     let current = try await scoped.listing(
@@ -436,7 +434,7 @@ public struct OpenCloudClient: Sendable {
       try await scoped.listing(
         directory.url, space: space, children: true, expectedID: directory.id,
         credential: credential, requireOrdinaryMetadata: true, requireExactSelf: true,
-        includeCreationDate: true)
+        includeCreationDate: true, completeInventory: true)
     }
     // Recheck the selected folder after planning. This cannot attest an atomic
     // subtree snapshot; each later content read still checks its own version.
@@ -711,7 +709,8 @@ public struct OpenCloudClient: Sendable {
   /// an atomic server subtree; the response must still pass FileDownloader checks.
   public func checkedDownloadRequest(
     for item: CloudItem, in space: CloudSpace, credential: AccessCredential,
-    expectedParentID: String? = nil, requireCurrent: (@Sendable () async throws -> Void)? = nil
+    expectedParentID: String? = nil, expectedAncestorIDs: [Data]? = nil,
+    requireCurrent: (@Sendable () async throws -> Void)? = nil
   ) async throws -> URLRequest {
     try await requireCurrent?()
     try Task.checkCancellation()
@@ -740,6 +739,10 @@ public struct OpenCloudClient: Sendable {
       current.utf8.elementsEqual(captured.utf8), location.item.size == item.size,
       expectedParentID.map({ expected in
         location.breadcrumbs.last?.itemID.utf8.elementsEqual(expected.utf8) == true
+      }) ?? true,
+      expectedAncestorIDs.map({ expected in
+        !expected.isEmpty
+          && location.breadcrumbs.suffix(expected.count).map { Data($0.itemID.utf8) } == expected
       }) ?? true
     else { throw CloudError.preconditionRequired }
     return capturedRequest

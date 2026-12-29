@@ -181,6 +181,36 @@ final class EncryptedFolderSnapshotTests: XCTestCase {
     }
   }
 
+  func testHEIFAndWebPCanBeSavedIndividuallyAndReopenedFromASnapshot() async throws {
+    let root = try await root()
+    let length = EncryptedOfflineFileEnvelope.maximumPlaintextBytes + 1
+    let size = try RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: Int64(length))
+    var framed = Data(ciphertext.prefix(RcloneCryptFileFraming.headerSize))
+    framed.append(Data(repeating: 0x41, count: Int(size) - framed.count))
+    let body = EncryptedFileCiphertext(bytes: framed, expectedPlaintextBytes: length)
+    let files = try await listing(root, ids: ["media"], length: Int(size))
+    for name in ["Camera.HEIF", "Photo.WEBP"] {
+      let file = try XCTUnwrap(files[0].onlineMediaFile(named: name))
+      let individual = try EncryptedOfflineFileIdentity(
+        media: file, named: name, in: root, account: account, sessionEpoch: epoch)
+      let envelope = try EncryptedOfflineFileEnvelope.seal(body, for: individual, using: key)
+      XCTAssertEqual(
+        try EncryptedOfflineFileEnvelope.open(envelope, for: individual, using: key).bytes, framed)
+
+      let snapshot = try await capture(
+        root, only: file, list: { _ in files }, decodeName: { _ in name }, body: body)
+      let approval = try Snapshot.OfflineApproval(
+        snapshot: snapshot, root: root, proof: proofBytes, account: account)
+      let reopened = try reopen(snapshot.seal(using: key), in: approval.scope)
+      try approval.requireSnapshot(reopened)
+      let entry = try XCTUnwrap(reopened.entries.first)
+      XCTAssertFalse(entry.supportsDraft)
+      XCTAssertEqual(try reopened.content(for: entry).bytes, framed)
+      XCTAssertEqual(
+        try reopened.content(file, in: root, account: account, sessionEpoch: epoch)?.bytes, framed)
+    }
+  }
+
   func testManifestRemainsSmallBeyondOldAggregateAndRejectsMemberReplacement() async throws {
     let root = try await root()
     let length = 5 * 1_024 * 1_024

@@ -1,4 +1,5 @@
 #if RAIUN_VAULT_LINKED
+  import RaiunCore
   import SwiftUI
   import UniformTypeIdentifiers
 
@@ -19,6 +20,11 @@
     @State private var memberAccess: SpaceMembersContext?
     @State private var projectEdit: ProjectSpaceEditAccess?
     @State private var closeAfterProjectEdit = false
+    private struct CloudExportReview: Identifiable {
+      let id: UUID
+      let copy: VaultCloudCopy.Export
+    }
+    @State private var cloudExport: CloudExportReview?
     @State private var selectedExport: UUID?
     @State private var confirmation: Confirmation?
     @State private var folderSharing: VaultFolderSharingSetup?
@@ -219,6 +225,7 @@
         _, current in
         if !current {
           rootRename = nil
+          cloudExport = nil
           folderSharing = nil
         }
       }
@@ -228,6 +235,7 @@
           memberAccess = nil
           confirmation = nil
           selectedExport = nil
+          cloudExport = nil
         }
         if phase == .inactive,
           model.keepsBiometricAttemptCovered(presentation.id, owner: sceneID)
@@ -353,6 +361,8 @@
             } else if let result = model.exportResult {
               switch result {
               case .saved: Label("Copy saved in Files.", systemImage: "checkmark.circle")
+              case .cloudCopy:
+                Label("Copy saved in the cloud folder.", systemImage: "checkmark.circle")
               case .occupied: Text("A file or folder already uses this name.")
               case .failed:
                 Text("Couldn’t save the copy. Check the file and choose a writable folder.")
@@ -450,13 +460,22 @@
           }
         }
         .id(page.index)
+        .sheet(item: $cloudExport) { review in
+          VaultCloudCopyView(
+            model: model, presentation: presentation.id,
+            direction: .outOfVault(review.copy) { request in
+              model.exportVaultFile(
+                review.id, to: .cloud(request), presentation: presentation.id,
+                ownerScene: sceneID, in: store)
+            })
+        }
         .fileImporter(isPresented: $pickingExportFolder, allowedContentTypes: [.folder]) { result in
           defer { selectedExport = nil }
           guard let id = selectedExport else { return }
           switch result {
           case .success(let url):
             model.exportVaultFile(
-              id, to: url, presentation: presentation.id, ownerScene: sceneID, in: store)
+              id, to: .files(url), presentation: presentation.id, ownerScene: sceneID, in: store)
           case .failure(let error):
             exportPickerFailed = VaultFileExport.isPickerFailure(error)
           }
@@ -818,6 +837,14 @@
             confirmation = .exportFile(row.id)
           }
           .accessibilityIdentifier("vault.entry.export")
+          if store.allowsVaultCloudCopy, let size = row.estimatedBytes,
+            let copy = try? VaultCloudCopy.Export(original: row.name, length: size)
+          {
+            Button("Copy to cloud folder", systemImage: "icloud.and.arrow.up") {
+              exportPickerFailed = false
+              cloudExport = CloudExportReview(id: row.id, copy: copy)
+            }
+          }
         }
         if row.canRelocate && !row.draftAvailable && !row.onlineTextDraftAvailable
           && model.copySelection == nil

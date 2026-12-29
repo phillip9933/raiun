@@ -6,6 +6,8 @@ Raiun connects to the OpenCloud server you select. That server receives sign-in 
 
 Account names and server addresses stay in the app's protected local storage. App passwords and bound browser authorization sessions stay in separate services in this device's Keychain, accessible only while unlocked and not synchronized to other devices. Browser sign-in uses the system browser authentication session; the selected server and identity provider receive its requests. Ordinary files you save offline stay in the app's protected storage and are excluded from device backup. These are ordinary file copies, not encrypted vault files. Removing an offline copy does not delete the server file.
 
+**Transfer diagnostics** shows the start time, direction and status of up to 100 recent transfers for the selected account. It reads the protected transfer history without creating a separate log or sending a report. Clearing finished entries in Transfers removes them from this view.
+
 When the selected server supplies an authenticated profile, Raiun keeps the user ID and any display name in protected local storage. It uses the verified ID to confirm that a later browser sign-in belongs to the same saved account. The app also remembers the selected account in protected storage for the next launch.
 
 One-way backup stores your folder permission and selected settings in protected local storage. If you choose **New files only**, Raiun records hashes of existing relative file paths or Photos identifiers on this device. Camera backup needs full Photos access to set and use that starting point. **Skip identical files** may download a temporary copy of the existing cloud file and read the local original twice to compare contents. Backed-up originals can include location metadata. Removing the profile or saved camera settings clears the corresponding starting point.
@@ -109,7 +111,13 @@ to the folder you choose. The provider may sync it elsewhere. Other apps
 and people with access to that folder can read it. Locking Raiun or
 removing your account cannot recall an exported copy.
 
-**Local address on Wi-Fi** is optional. During setup, iOS may ask for
+**Copy to cloud folder** sends a separate unencrypted file to the ordinary folder you confirm. People with access to that folder can read it. **Copy from cloud folder** prepares an encrypted copy on this device for your review. The original stays in its existing location in both cases.
+
+When you open a local OpenCloud note from Files, Raiun uses the file permission that iOS provides. Saving creates a copy. The original file stays unchanged. Saved item shortcuts use a random code to look up a saved location on this device. If you choose **Copy shortcut code**, the code goes to the local clipboard. Removing the saved item invalidates its code.
+
+If your server does not provide an app identifier and you leave the optional client ID blank, Raiun can ask the identity provider to register the app. That request describes the app and its sign-in callback. It does not include your password or files.
+
+**Local address on Wi-Fi** is optional. You can use it with a client certificate for supported reads. In this mode file changes are disabled. During setup, iOS may ask for
 precise location access while using the app and for local network access.
 Raiun reads the Wi-Fi name to check for a match during setup and before
 routing supported file requests. It does not request your coordinates or

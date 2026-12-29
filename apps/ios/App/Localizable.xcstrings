@@ -1,6 +1,2701 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Transfer diagnostics": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übertragungsdiagnose"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnóstico de transferencias"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostic des transferts"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "転送の診断"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnóstico de transferências"
+          }
+        }
+      }
+    },
+    "View recent status without file names": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte Übertragungen ohne Dateinamen anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver el estado reciente sin nombres de archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voir les états récents sans les noms de fichiers"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイル名を表示せずに最近の転送状況を確認"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver estados recentes sem nomes de ficheiros"
+          }
+        }
+      }
+    },
+    "Recent transfers": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte Übertragungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferencias recientes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferts récents"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近の転送"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transferências recentes"
+          }
+        }
+      }
+    },
+    "Already present": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereits vorhanden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya existe"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déjà présent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すでに存在します"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Já existe"
+          }
+        }
+      }
+    },
+    "Interrupted": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unterbrochen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrumpida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompu"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中断"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompida"
+          }
+        }
+      }
+    },
+    "Name conflict": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Namenskonflikt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflicto de nombres"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflit de noms"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名前の競合"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conflito de nomes"
+          }
+        }
+      }
+    },
+    "Shows the start time, direction and status of up to 100 transfers for this account. Clear finished items in Transfers to remove them here too.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt Startzeit, Richtung und Status von bis zu 100 Übertragungen dieses Kontos. Wenn du abgeschlossene Einträge unter „Übertragungen“ entfernst, verschwinden sie auch hier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muestra la hora de inicio, la dirección y el estado de hasta 100 transferencias de esta cuenta. Si borras las finalizadas en Transferencias, también desaparecerán de aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affiche l’heure de début, le sens et l’état de 100 transferts au maximum pour ce compte. Effacez les transferts terminés dans Transferts pour les retirer aussi de cette liste."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアカウントの転送を最大100件まで表示します。開始日時、転送方向、状態を確認できます。「転送」で完了した項目を消去すると、この一覧からも消えます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostra a hora de início, o sentido e o estado de até 100 transferências desta conta. Ao limpar os itens concluídos em Transferências, estes também são removidos desta lista."
+          }
+        }
+      }
+    },
+    "Moved files": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschobene Dateien"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivos movidos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers déplacés"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動されたファイル"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ficheiros movidos"
+          }
+        }
+      }
+    },
+    "These files changed location. Raiun kept their existing offline copies.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Dateien wurden verschoben. Raiun hat die bisherigen Offlinekopien behalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos archivos se han movido. Raiun ha conservado sus copias sin conexión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces fichiers ont été déplacés. Raiun a conservé les copies hors ligne existantes."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルの場所が変わりました。既存のオフラインコピーは保持されています。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estes ficheiros mudaram de localização. O Raiun manteve as cópias offline existentes."
+          }
+        }
+      }
+    },
+    "The file was saved offline. Use Retry local cleanup to finish removing the previous copy.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei wurde offline gespeichert. Tippe auf „Lokale Bereinigung erneut versuchen“, um die bisherige Kopie vollständig zu entfernen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El archivo se ha guardado sin conexión. Pulsa «Reintentar la limpieza local» para terminar de eliminar la copia anterior."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier a été enregistré hors ligne. Touchez « Réessayer le nettoyage local » pour terminer la suppression de la copie précédente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフライン用に保存しました。「ローカルのクリーンアップを再試行」を選んで以前のコピーの削除を完了してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ficheiro foi guardado offline. Toque em «Repetir limpeza local» para terminar de remover a cópia anterior."
+          }
+        }
+      }
+    },
+    "Raiun could not verify whether the file was saved. Retry local cleanup before downloading again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun konnte nicht prüfen, ob die Datei gespeichert wurde. Tippe vor dem nächsten Download auf „Lokale Bereinigung erneut versuchen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun no ha podido comprobar si se guardó el archivo. Pulsa «Reintentar la limpieza local» antes de volver a descargarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun n’a pas pu vérifier si le fichier a été enregistré. Touchez « Réessayer le nettoyage local » avant de le télécharger à nouveau."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルが保存されたか確認できませんでした。もう一度ダウンロードする前に「ローカルのクリーンアップを再試行」を選んでください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun não conseguiu confirmar se o ficheiro foi guardado. Toque em «Repetir limpeza local» antes de voltar a transferir."
+          }
+        }
+      }
+    },
+    "Checking shared file…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geteilte Datei wird geprüft…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando archivo compartido…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérification du fichier partagé…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有ファイルを確認中…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificar o ficheiro partilhado…"
+          }
+        }
+      }
+    },
+    "This shared file exceeds the supported size.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese geteilte Datei ist zu groß."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este archivo compartido supera el tamaño admitido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce fichier partagé dépasse la taille prise en charge."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この共有ファイルは対応サイズを超えています。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este ficheiro partilhado excede o tamanho suportado."
+          }
+        }
+      }
+    },
+    "The server did not provide enough information to verify this shared file.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat nicht genügend Angaben zur Prüfung dieser geteilten Datei geliefert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor no ha proporcionado información suficiente para verificar este archivo compartido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur n’a pas fourni assez d’informations pour vérifier ce fichier partagé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーからこの共有ファイルの確認に必要な情報を取得できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O servidor não forneceu informações suficientes para verificar este ficheiro partilhado."
+          }
+        }
+      }
+    },
+    "Shared file actions are unavailable while Wi-Fi routing or a client certificate is enabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei aktivem WLAN-Routing oder Clientzertifikat sind Aktionen für geteilte Dateien nicht verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede operar con archivos compartidos si el enrutamiento wifi o un certificado de cliente están activos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les actions sur les fichiers partagés sont indisponibles avec le routage Wi-Fi ou un certificat client actif."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fiルーティングまたはクライアント証明書が有効な場合、共有ファイルは操作できません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As ações sobre ficheiros partilhados não estão disponíveis com o encaminhamento Wi-Fi ou um certificado de cliente ativo."
+          }
+        }
+      }
+    },
+    "Raiun could not verify the folders that contain this shared file.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun konnte die Ordner dieser geteilten Datei nicht prüfen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun no ha podido verificar las carpetas que contienen este archivo compartido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun n’a pas pu vérifier les dossiers contenant ce fichier partagé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この共有ファイルが含まれるフォルダを確認できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun não conseguiu verificar as pastas que contêm este ficheiro partilhado."
+          }
+        }
+      }
+    },
+    "Choose another file": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Andere Datei auswählen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir otro archivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir un autre fichier"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のファイルを選択"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolher outro ficheiro"
+          }
+        }
+      }
+    },
+    "Choose one file for an active destination.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle eine Datei für ein aktives Ziel aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un archivo para un destino activo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un fichier pour une destination active."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効な保存先に送るファイルを1つ選んでください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um ficheiro para um destino ativo."
+          }
+        }
+      }
+    },
+    "This destination changed. Cancel and open Upload again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Ziel hat sich geändert. Brich ab und öffne „Hochladen“ erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El destino ha cambiado. Cancela y vuelve a abrir «Subir»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La destination a changé. Annulez et rouvrez « Envoyer »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存先が変更されました。キャンセルして「アップロード」をもう一度開いてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O destino foi alterado. Cancele e volte a abrir «Carregar»."
+          }
+        }
+      }
+    },
+    "Account recovery required": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontowiederherstellung erforderlich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se requiere recuperar la cuenta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupération du compte requise"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アカウントの復元が必要です"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "É necessário recuperar a conta"
+          }
+        }
+      }
+    },
+    "Show original folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Originalordner anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar carpeta original"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le dossier d’origine"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元のフォルダを表示"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar pasta original"
+          }
+        }
+      }
+    },
+    "Edit drafts offline. To compare or upload, open the original file in Files when online.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst Entwürfe offline bearbeiten. Öffne zum Vergleichen oder Hochladen die Originaldatei unter „Dateien“, sobald du online bist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edita borradores sin conexión. Para comparar o subir los cambios, abre el archivo original en Archivos cuando tengas conexión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modifiez vos brouillons hors ligne. Pour les comparer ou les envoyer, ouvrez le fichier d’origine dans Fichiers une fois en ligne."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下書きはオフラインでも編集できます。比較やアップロードを行うには、オンラインで「ファイル」から元のファイルを開いてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edite rascunhos sem ligação. Para comparar ou enviar, abra o ficheiro original em Ficheiros quando tiver ligação."
+          }
+        }
+      }
+    },
+    "All reviewed files are saved offline.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle geprüften Dateien sind offline verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos los archivos revisados están disponibles sin conexión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les fichiers vérifiés sont disponibles hors ligne."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認したファイルはすべてオフラインで利用できます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todos os ficheiros revistos estão disponíveis sem ligação."
+          }
+        }
+      }
+    },
+    "Files to download": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herunterzuladende Dateien"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivos para descargar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichiers à télécharger"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ダウンロードするファイル"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ficheiros a descarregar"
+          }
+        }
+      }
+    },
+    "Review remaining files": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übrige Dateien prüfen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar archivos restantes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifier les fichiers restants"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残りのファイルを確認"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rever ficheiros restantes"
+          }
+        }
+      }
+    },
+    "Saving files offline…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dateien werden offline gespeichert…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando archivos sin conexión…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement hors ligne des fichiers…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルをオフライン用に保存中…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A guardar ficheiros para utilizar sem ligação…"
+          }
+        }
+      }
+    },
+    "Some files are still missing or out of date. Saved copies stay on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Dateien fehlen noch oder sind veraltet. Gespeicherte Kopien bleiben auf diesem Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún faltan archivos o algunos no están al día. Las copias guardadas se mantienen en este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certains fichiers manquent encore ou ne sont pas à jour. Les copies enregistrées restent sur cet appareil."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存または古いファイルがあります。保存済みのコピーはこのデバイスに残ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns ficheiros ainda faltam ou estão desatualizados. As cópias guardadas ficam neste dispositivo."
+          }
+        }
+      }
+    },
+    "Only downloaded files on this page are checked. Search looks inside text, Markdown and OpenCloud Notes. Duplicates have matching contents.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur heruntergeladene Dateien auf dieser Seite werden geprüft. Die Suche durchsucht Text-, Markdown- und OpenCloud-Notizdateien. Duplikate haben denselben Inhalt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo se comprueban los archivos descargados de esta página. Se busca en el contenido de archivos de texto, Markdown y notas de OpenCloud. Los duplicados tienen el mismo contenido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seuls les fichiers téléchargés de cette page sont vérifiés. La recherche porte sur le contenu des fichiers texte et Markdown et des notes OpenCloud. Les doublons ont un contenu identique."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このページのダウンロード済みファイルだけを確認します。テキスト、Markdown、OpenCloud ノートの内容を検索できます。内容が同じファイルを重複とみなします。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só são verificados os ficheiros descarregados desta página. A pesquisa inclui o conteúdo dos ficheiros de texto e Markdown e das notas do OpenCloud. Os duplicados têm conteúdo idêntico."
+          }
+        }
+      }
+    },
+    "Raiun can register automatically when your server supports it. Enter an iOS client ID if your administrator provided one.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn dein Server es unterstützt, kann Raiun sich automatisch registrieren. Gib die iOS-Client-ID ein, falls deine Administration dir eine gegeben hat."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun puede registrarse automáticamente si el servidor lo permite. Si tu administrador te dio un ID de cliente de iOS, introdúcelo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun peut s’enregistrer automatiquement si le serveur le permet. Si votre administrateur vous a fourni un identifiant client iOS, saisissez-le."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サーバーが対応していれば、Raiun は自動登録できます。管理者から iOS クライアント ID を受け取った場合は入力してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun pode registar-se automaticamente se o servidor o permitir. Se o administrador lhe forneceu um ID de cliente iOS, introduza-o."
+          }
+        }
+      }
+    },
+    "Administrator settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Admin-Einstellungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes de administrador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paramètres d’administration"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者設定"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Definições de administrador"
+          }
+        }
+      }
+    },
+    "Registered iOS client ID (optional)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registrierte iOS-Client-ID (optional)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID de cliente de iOS registrado (opcional)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifiant client iOS enregistré (facultatif)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登録済み iOS クライアント ID（任意）"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID de cliente iOS registado (opcional)"
+          }
+        }
+      }
+    },
+    "Sign in securely through your server’s browser page. Raiun stores the session in this device’s Keychain.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melde dich sicher im Browser über deinen Server an. Raiun speichert die Sitzung im Schlüsselbund dieses Geräts."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión de forma segura en la página de tu servidor en el navegador. Raiun guarda la sesión en el llavero de este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez-vous en toute sécurité sur la page de votre serveur dans le navigateur. Raiun conserve la session dans le trousseau de cet appareil."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザでサーバーのページから安全にサインインします。Raiun はセッションをこのデバイスのキーチェーンに保存します。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie sessão em segurança na página do seu servidor no navegador. O Raiun guarda a sessão no Porta-chaves deste dispositivo."
+          }
+        }
+      }
+    },
+    "Raiun could not register for browser sign-in. In Administrator settings, enter an iOS client ID registered for app.raiun.ios:/oauth.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun konnte sich nicht für die Browseranmeldung registrieren. Gib unter „Admin-Einstellungen“ eine für app.raiun.ios:/oauth registrierte iOS-Client-ID ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun no pudo registrarse para iniciar sesión en el navegador. En Ajustes de administrador, introduce un ID de cliente de iOS registrado para app.raiun.ios:/oauth."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun n’a pas pu s’enregistrer pour la connexion par navigateur. Dans les paramètres d’administration, saisissez un identifiant client iOS enregistré pour app.raiun.ios:/oauth."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザでのサインインに必要な登録ができませんでした。「管理者設定」で app.raiun.ios:/oauth 用に登録された iOS クライアント ID を入力してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun não conseguiu registar-se para iniciar sessão no navegador. Nas definições de administrador, introduza um ID de cliente iOS registado para app.raiun.ios:/oauth."
+          }
+        }
+      }
+    },
+    "Enter an administrator-provided iOS client ID registered for app.raiun.ios:/oauth.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die von deiner Administration für app.raiun.ios:/oauth registrierte iOS-Client-ID ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce el ID de cliente de iOS que tu administrador registró para app.raiun.ios:/oauth."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez l’identifiant client iOS que votre administrateur a enregistré pour app.raiun.ios:/oauth."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者から提供された app.raiun.ios:/oauth 用の iOS クライアント ID を入力してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduza o ID de cliente iOS registado pelo administrador para app.raiun.ios:/oauth."
+          }
+        }
+      }
+    },
+    "Upload a new copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Kopie hochladen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subir una copia nueva"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoyer une nouvelle copie"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しいコピーをアップロード"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar uma nova cópia"
+          }
+        }
+      }
+    },
+    "Raiun adds a unique suffix to the filename in this shared folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun ergänzt den Dateinamen in diesem geteilten Ordner um eine eindeutige Endung."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun añade un sufijo único al nombre del archivo en esta carpeta compartida."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun ajoute un suffixe unique au nom du fichier dans ce dossier partagé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この共有フォルダでは、ファイル名の末尾に固有の文字列が付きます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun acrescenta um sufixo único ao nome do ficheiro nesta pasta partilhada."
+          }
+        }
+      }
+    },
+    "The copy will be outside Raiun and may sync with the Files provider you choose.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopie liegt außerhalb von Raiun und kann mit dem in „Dateien“ ausgewählten Anbieter synchronisiert werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La copia estará fuera de Raiun y podría sincronizarse con el proveedor que elijas en Archivos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La copie sera conservée en dehors de Raiun et pourra être synchronisée par le fournisseur choisi dans Fichiers."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーは Raiun の外に保存され、「ファイル」で選んだサービスと同期される場合があります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cópia fica fora do Raiun e poderá ser sincronizada com o fornecedor escolhido em Ficheiros."
+          }
+        }
+      }
+    },
+    "Choose a file with a supported name.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle eine Datei mit einem unterstützten Namen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un archivo con un nombre compatible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un fichier dont le nom est pris en charge."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "対応する名前のファイルを選んでください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um ficheiro com um nome suportado."
+          }
+        }
+      }
+    },
+    "The file could not be prepared securely.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei konnte nicht sicher vorbereitet werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo preparar el archivo de forma segura."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de préparer le fichier en toute sécurité."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ファイルを安全に準備できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível preparar o ficheiro em segurança."
+          }
+        }
+      }
+    },
+    "A copy was uploaded to the shared folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Kopie wurde in den geteilten Ordner hochgeladen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se ha subido una copia a la carpeta compartida."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une copie a été envoyée dans le dossier partagé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有フォルダにコピーをアップロードしました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foi enviada uma cópia para a pasta partilhada."
+          }
+        }
+      }
+    },
+    "Action cancelled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorgang abgebrochen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acción cancelada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action annulée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "操作をキャンセルしました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ação cancelada."
+          }
+        }
+      }
+    },
+    "The file could not be uploaded to the shared folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Datei konnte nicht in den geteilten Ordner hochgeladen werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo subir el archivo a la carpeta compartida."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’envoyer le fichier dans le dossier partagé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有フォルダにファイルをアップロードできませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível enviar o ficheiro para a pasta partilhada."
+          }
+        }
+      }
+    },
+    "The shared file could not be saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die geteilte Datei konnte nicht gespeichert werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el archivo compartido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer le fichier partagé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有ファイルを保存できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível guardar o ficheiro partilhado."
+          }
+        }
+      }
+    },
+    "A temporary file could not be removed. Keep Raiun open and retry cleanup.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine temporäre Datei konnte nicht entfernt werden. Lass Raiun geöffnet und versuche die Bereinigung erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo eliminar un archivo temporal. Mantén Raiun abierto e intenta limpiar de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de supprimer un fichier temporaire. Gardez Raiun ouvert et relancez le nettoyage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一時ファイルを削除できませんでした。Raiun を開いたまま、もう一度削除してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível remover um ficheiro temporário. Mantenha o Raiun aberto e repita a limpeza."
+          }
+        }
+      }
+    },
+    "The share no longer allows this action. Refresh Shared with me.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Freigabe erlaubt diese Aktion nicht mehr. Aktualisiere „Mit mir geteilt“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El recurso compartido ya no permite esta acción. Actualiza Compartido conmigo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le partage ne permet plus cette action. Actualisez « Partagé avec moi »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この共有ではこの操作が許可されなくなりました。「自分と共有」を更新してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A partilha já não permite esta ação. Atualize Partilhado comigo."
+          }
+        }
+      }
+    },
+    "The shared file changed. Refresh the folder before trying again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die geteilte Datei wurde geändert. Aktualisiere den Ordner und versuche es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El archivo compartido ha cambiado. Actualiza la carpeta antes de volver a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier partagé a changé. Actualisez le dossier avant de réessayer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有ファイルが変更されました。フォルダを更新してからもう一度お試しください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O ficheiro partilhado foi alterado. Atualize a pasta antes de voltar a tentar."
+          }
+        }
+      }
+    },
+    "Upload could not be confirmed. Refresh the shared folder and check the filename before trying again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Upload konnte nicht bestätigt werden. Aktualisiere den geteilten Ordner und prüfe den Dateinamen, bevor du es erneut versuchst."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar la subida. Actualiza la carpeta compartida y comprueba el nombre del archivo antes de volver a intentarlo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’envoi n’a pas pu être confirmé. Actualisez le dossier partagé et vérifiez le nom du fichier avant de réessayer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アップロードを確認できませんでした。共有フォルダを更新し、ファイル名を確認してからもう一度お試しください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar o envio. Atualize a pasta partilhada e confirme o nome do ficheiro antes de voltar a tentar."
+          }
+        }
+      }
+    },
+    "Shared folder access is no longer available. Refresh Shared with me.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast keinen Zugriff mehr auf den geteilten Ordner. Aktualisiere „Mit mir geteilt“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ya no puedes acceder a la carpeta compartida. Actualiza Compartido conmigo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le dossier partagé n’est plus accessible. Actualisez « Partagé avec moi »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有フォルダにアクセスできなくなりました。「自分と共有」を更新してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixou de ter acesso à pasta partilhada. Atualize Partilhado comigo."
+          }
+        }
+      }
+    },
+    "Opening PDF…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF wird geöffnet…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abriendo PDF…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouverture du PDF…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF を開いています…"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A abrir PDF…"
+          }
+        }
+      }
+    },
+    "The shared file could not be opened.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die geteilte Datei konnte nicht geöffnet werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir el archivo compartido."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’ouvrir le fichier partagé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共有ファイルを開けませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível abrir o ficheiro partilhado."
+          }
+        }
+      }
+    },
+    "Previous upload": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriger Upload"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subida anterior"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envoi précédent"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回のアップロード"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregamento anterior"
+          }
+        }
+      }
+    },
+    "Open Saved Item": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeichertes Objekt öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir elemento guardado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir un élément enregistré"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済み項目を開く"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir item guardado"
+          }
+        }
+      }
+    },
+    "Open a file or folder using its Raiun shortcut code.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne eine Datei oder einen Ordner mit dem Raiun-Kurzbefehlscode."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre un archivo o una carpeta con su código de atajo de Raiun."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez un fichier ou un dossier avec son code de raccourci Raiun."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiunのショートカットコードでファイルやフォルダを開きます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra um ficheiro ou uma pasta com o respetivo código de atalho do Raiun."
+          }
+        }
+      }
+    },
+    "Saved item code": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code des gespeicherten Objekts"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código del elemento guardado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code de l’élément enregistré"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済み項目のコード"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código do item guardado"
+          }
+        }
+      }
+    },
+    "Copy the shortcut code from Saved Items in Raiun.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiere den Kurzbefehlscode aus den gespeicherten Objekten in Raiun."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia el código de atajo desde los elementos guardados de Raiun."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiez le code de raccourci depuis les éléments enregistrés dans Raiun."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiunの保存済み項目からショートカットコードをコピーしてください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie o código de atalho dos itens guardados no Raiun."
+          }
+        }
+      }
+    },
+    "Shortcut code copied.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzbefehlscode kopiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de atajo copiado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code de raccourci copié."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットコードをコピーしました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código de atalho copiado."
+          }
+        }
+      }
+    },
+    "Could not copy the shortcut code.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzbefehlscode konnte nicht kopiert werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido copiar el código de atajo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de copier le code de raccourci."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットコードをコピーできませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível copiar o código de atalho."
+          }
+        }
+      }
+    },
+    "Copy shortcut code": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurzbefehlscode kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar código de atajo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier le code de raccourci"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットコードをコピー"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar código de atalho"
+          }
+        }
+      }
+    },
+    "In Shortcuts, add Raiun’s Open Saved Item action, paste the code, then choose Add to Home Screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge in Kurzbefehle die Raiun-Aktion „Gespeichertes Objekt öffnen“ hinzu, setze den Code ein und wähle „Zum Home-Bildschirm“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En Atajos, añade la acción «Abrir elemento guardado» de Raiun, pega el código y selecciona «Añadir a pantalla de inicio»."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dans Raccourcis, ajoutez l’action « Ouvrir un élément enregistré » de Raiun, collez le code, puis choisissez « Sur l’écran d’accueil »."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「ショートカット」でRaiunの「保存済み項目を開く」を追加し、コードをペーストして「ホーム画面に追加」を選びます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em Atalhos, adicione a ação «Abrir item guardado» do Raiun, cole o código e escolha «Adicionar ao ecrã principal»."
+          }
+        }
+      }
+    },
+    "File changes are unavailable while both the local Wi-Fi address and the client certificate are enabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn die lokale WLAN-Adresse und das Clientzertifikat zusammen aktiviert sind, kannst du keine Dateien ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No puedes modificar archivos si la dirección wifi local y el certificado de cliente están activos a la vez."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les fichiers ne peuvent pas être modifiés quand l’adresse Wi-Fi locale et le certificat client sont tous deux activés."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルWi-Fiアドレスとクライアント証明書の両方が有効な場合、ファイルは変更できません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é possível alterar ficheiros com o endereço Wi-Fi local e o certificado de cliente ativos em simultâneo."
+          }
+        }
+      }
+    },
+    "Could not verify the client certificate on the local HTTPS connection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Clientzertifikat konnte über die lokale HTTPS-Verbindung nicht geprüft werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido verificar el certificado de cliente en la conexión HTTPS local."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de vérifier le certificat client sur la connexion HTTPS locale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルのHTTPS接続でクライアント証明書を確認できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível verificar o certificado de cliente na ligação HTTPS local."
+          }
+        }
+      }
+    },
+    "To use this certificate with the local address, join the selected Wi-Fi first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde dich zuerst mit dem gewählten WLAN, um dieses Zertifikat mit der lokalen Adresse zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para usar este certificado con la dirección local, conéctate primero a la red wifi seleccionada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour utiliser ce certificat avec l’adresse locale, connectez-vous d’abord au réseau Wi-Fi sélectionné."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この証明書をローカルアドレスで使うには、先に選択したWi-Fiに接続してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para usar este certificado com o endereço local, ligue-se primeiro à rede Wi-Fi selecionada."
+          }
+        }
+      }
+    },
+    "Run direct certificate test": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zertifikat direkt testen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probar certificado directamente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tester le certificat en connexion directe"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "直接接続で証明書をテスト"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testar certificado diretamente"
+          }
+        }
+      }
+    },
+    "Shared folder transfers are unavailable while Wi-Fi routing or a client certificate is enabled.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei aktivem WLAN-Routing oder Clientzertifikat sind Übertragungen in geteilten Ordnern nicht verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se permiten transferencias en carpetas compartidas con el enrutamiento wifi o un certificado de cliente activo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les transferts dans un dossier partagé sont indisponibles avec le routage Wi-Fi ou un certificat client actif."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fiルーティングまたはクライアント証明書が有効な場合、共有フォルダでの転送はできません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As transferências em pastas partilhadas não estão disponíveis com o encaminhamento Wi-Fi ou um certificado de cliente ativo."
+          }
+        }
+      }
+    },
+    "Copy saved in the cloud folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopie im Cloud-Ordner gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia guardada en la carpeta de la nube."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie enregistrée dans le dossier en ligne."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドフォルダにコピーを保存しました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia guardada na pasta na nuvem."
+          }
+        }
+      }
+    },
+    "Copy to cloud folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Cloud-Ordner kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar a carpeta de la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier dans un dossier en ligne"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドフォルダにコピー"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar para pasta na nuvem"
+          }
+        }
+      }
+    },
+    "Anyone with access to the destination can read this unencrypted copy. The original stays in the vault.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle mit Zugriff auf das Ziel können diese unverschlüsselte Kopie lesen. Das Original bleibt im Tresor."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cualquiera con acceso al destino podrá leer esta copia sin cifrar. El original seguirá en la bóveda."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toute personne ayant accès à la destination pourra lire cette copie non chiffrée. L’original restera dans le coffre."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピー先にアクセスできる人は誰でもこの暗号化されていないコピーを読めます。元のファイルは保管庫に残ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qualquer pessoa com acesso ao destino pode ler esta cópia não encriptada. O original fica no cofre."
+          }
+        }
+      }
+    },
+    "Choose a file up to 16 MiB. Review the encrypted copy before uploading. The original stays in its folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle eine Datei bis 16 MiB aus. Prüfe die verschlüsselte Kopie vor dem Hochladen. Das Original bleibt im Ordner."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige un archivo de hasta 16 MiB. Revisa la copia cifrada antes de subirla. El original seguirá en su carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un fichier de 16 Mio maximum. Vérifiez la copie chiffrée avant l’envoi. L’original restera dans son dossier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "16 MiB以下のファイルを選び、暗号化されたコピーをアップロード前に確認してください。元のファイルは元のフォルダに残ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um ficheiro até 16 MiB. Reveja a cópia encriptada antes de a carregar. O original fica na respetiva pasta."
+          }
+        }
+      }
+    },
+    "No eligible files in this folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine geeigneten Dateien in diesem Ordner."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay archivos compatibles en esta carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun fichier compatible dans ce dossier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダに対象のファイルはありません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não há ficheiros compatíveis nesta pasta."
+          }
+        }
+      }
+    },
+    "Save unencrypted copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverschlüsselte Kopie speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar copia sin cifrar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer une copie non chiffrée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化せずにコピーを保存"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar cópia não encriptada"
+          }
+        }
+      }
+    },
+    "Copy from cloud folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Cloud-Ordner kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar de carpeta de la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier depuis un dossier en ligne"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドフォルダからコピー"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar de pasta na nuvem"
+          }
+        }
+      }
+    },
+    "This encrypted copy stays on this device until you upload or discard it. The original stays in its folder.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese verschlüsselte Kopie bleibt auf diesem Gerät, bis du sie hochlädst oder verwirfst. Das Original bleibt im Ordner."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta copia cifrada permanecerá en el dispositivo hasta que la subas o la descartes. El original seguirá en su carpeta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette copie chiffrée restera sur cet appareil jusqu’à son envoi ou sa suppression. L’original restera dans son dossier."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暗号化されたコピーはアップロードまたは破棄するまでこのデバイスに残ります。元のファイルは元のフォルダに残ります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta cópia encriptada fica neste dispositivo até a carregar ou descartar. O original fica na respetiva pasta."
+          }
+        }
+      }
+    },
+    "Save device copy to cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerätekopie in der Cloud speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar copia del dispositivo en la nube"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer la copie de l’appareil en ligne"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイス上のコピーをクラウドに保存"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar cópia do dispositivo na nuvem"
+          }
+        }
+      }
+    },
+    "Device copy saved in the cloud. Compare again to see its name.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gerätekopie in der Cloud gespeichert. Vergleiche erneut, um den Namen zu sehen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia del dispositivo guardada en la nube. Vuelve a comparar para ver su nombre."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie de l’appareil enregistrée en ligne. Relancez la comparaison pour voir son nom."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイスのコピーをクラウドに保存しました。もう一度比較すると名前を確認できます。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia do dispositivo guardada na nuvem. Volte a comparar para ver o nome."
+          }
+        }
+      }
+    },
+    "Save the verified device copy of %@ under a unique name in %@? The original cloud path stays untouched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die geprüfte Gerätekopie von %@ unter einem eindeutigen Namen in %@ speichern? Der ursprüngliche Cloud-Pfad bleibt unverändert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Guardar la copia verificada del dispositivo de %@ con un nombre único en %@? La ruta original de la nube no cambiará."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer la copie vérifiée de %@ sous un nom unique dans %@ ? Le chemin d’origine en ligne restera inchangé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デバイスで検証済みの「%@」を「%@」に重複しない名前で保存しますか？クラウドの元のパスは変更されません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar a cópia verificada de %@ do dispositivo com um nome único em %@? O caminho original na nuvem fica inalterado."
+          }
+        }
+      }
+    },
+    "Cloud recovery copy verified as %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiederherstellungskopie in der Cloud als %@ bestätigt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia de recuperación en la nube verificada como %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copie de récupération en ligne vérifiée sous le nom %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドの復元用コピー「%@」を確認しました。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cópia de recuperação na nuvem verificada com o nome %@."
+          }
+        }
+      }
+    },
+    "Check %@ in the cloud. Raiun won’t repeat this upload.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe %@ in der Cloud. Raiun wiederholt diesen Upload nicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba %@ en la nube. Raiun no repetirá esta subida."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez %@ en ligne. Raiun ne répétera pas cet envoi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クラウドの「%@」を確認してください。Raiunは再アップロードしません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique %@ na nuvem. O Raiun não repetirá este carregamento."
+          }
+        }
+      }
+    },
     "Checking the file’s location…": {
       "extractionState": "manual",
       "localizations": {

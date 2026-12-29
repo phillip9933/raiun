@@ -79,8 +79,9 @@ enum LocalFileChecks {
       let outcome: Outcome
       do {
         switch job {
-        case .image, .pdf: try recognitionBudget.reserve(bytes: size)
-        case .text, .digest: break
+        case .image: try recognitionBudget.reserve(bytes: size)
+        case .pdf: try recognitionBudget.reserve(bytes: size, source: .pdf)
+        case .text, .note, .digest: break
         }
         remaining -= size
         outcome = try await inspect(
@@ -129,6 +130,8 @@ enum LocalFileChecks {
       }.map { ($0, .digest) }
     case .text(let query), .textIncludingImages(let query):
       return candidates.compactMap { candidate in
+        let suffix = (candidate.item.name as NSString).pathExtension.lowercased()
+        if suffix == "ocnote" { return (candidate, .note(query)) }
         let mime = candidate.item.listedContentType
         if LocalPDFTextSearch.supports(listedMIME: mime) {
           guard case .textIncludingImages = mode else { return nil }
@@ -140,8 +143,7 @@ enum LocalFileChecks {
           return (candidate, .image(query, format))
         }
         guard
-          mime?.hasPrefix("text/") == true
-            || textExtensions.contains((candidate.item.name as NSString).pathExtension.lowercased())
+          mime?.hasPrefix("text/") == true || textExtensions.contains(suffix)
         else { return nil }
         return (candidate, .text(query))
       }
@@ -151,14 +153,17 @@ enum LocalFileChecks {
   private enum Job {
     case digest
     case text(String)
+    case note(String)
     case image(String, LocalImageTextSearch.Format)
     case pdf(String)
 
     var maximumBytes: Int64 {
       switch self {
       case .digest: maximumDuplicateBytes
-      case .text: Int64(TextEditorDocument.maximumBytes)
-      case .image, .pdf: LocalImageTextSearch.maximumSourceBytes
+      case .text: LocalTextSearch.maximumSourceBytes
+      case .note: Int64(VersionedCloudNote.maximumBytes)
+      case .image: LocalImageTextSearch.maximumSourceBytes
+      case .pdf: LocalPDFTextSearch.maximumSourceBytes
       }
     }
   }
@@ -177,6 +182,9 @@ enum LocalFileChecks {
     -> Outcome
   {
     try Task.checkCancellation()
+    guard FileVersionsContext.sameSource(candidate.record.item, candidate.item) else {
+      throw OfflineCatalogError.invalidRecord
+    }
     let file = url.path.hasPrefix("/var/") ? URL(fileURLWithPath: "/private" + url.path) : url
     let fd = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW_ANY | O_CLOEXEC)
     guard fd >= 0 else { throw OfflineCatalogError.invalidFile }
@@ -185,6 +193,8 @@ enum LocalFileChecks {
     let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
     var hasher = SHA256()
     var bytes = Data()
+    var textSearch: LocalTextSearch?
+    if case .text(let query) = job { textSearch = LocalTextSearch(query: query) }
     var count: Int64 = 0
     let scopeInterval: Int64 = 1_024 * 1_024
     var scopeCheckpoint = scopeInterval
@@ -201,7 +211,8 @@ enum LocalFileChecks {
       count += Int64(data.count)
       switch job {
       case .digest: hasher.update(data: data)
-      case .text, .image, .pdf: bytes.append(data)
+      case .text: try textSearch?.consume(data)
+      case .note, .image, .pdf: bytes.append(data)
       }
     }
     try Task.checkCancellation()
@@ -211,12 +222,16 @@ enum LocalFileChecks {
     switch job {
     case .digest:
       return .digest(Data(hasher.finalize()))
-    case .text(let query):
-      guard let etag = candidate.item.etag else { throw OfflineCatalogError.invalidRecord }
-      let document = try TextEditorDocument(
-        item: candidate.item, bytes: bytes, verifiedETag: etag,
-        mimeType: candidate.item.listedContentType)
-      return .text(document.text.range(of: query, options: .caseInsensitive) != nil)
+    case .text:
+      guard let textSearch else { throw OfflineCatalogError.invalidRecord }
+      return .text(try textSearch.finish())
+    case .note(let query):
+      try await requireCurrent(candidate)
+      let text = try DownloadedCloudNoteText.searchableText(bytes)
+      guard try stamp(fd, at: file, expectedSize: size) == opened else {
+        throw OfflineCatalogError.invalidFile
+      }
+      return .text(text.range(of: query, options: .caseInsensitive) != nil)
     case .image(let query, let format):
       try await requireCurrent(candidate)
       let prepared = try LocalImageTextSearch.prepare(

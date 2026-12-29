@@ -1,21 +1,33 @@
 import Foundation
 
-enum PublicFormJSONKeys {
-  /// Run after JSON capacity checks. Foundation can coalesce repeated names when it
-  /// creates a dictionary, so use the original keys to reject ambiguous form or receipt data.
-  static func validate(_ bytes: Data) throws {
-    try bytes.withUnsafeBytes { try scan($0.bindMemory(to: UInt8.self)) }
+enum BoundedJSONKeys {
+  enum Failure: Error { case invalid }
+
+  /// Foundation can coalesce repeated names when it creates a dictionary.
+  /// Check the original keys and capacity before parsing the JSON value.
+  static func validate(_ bytes: Data, maximumDepth: Int, maximumContainers: Int) throws {
+    try bytes.withUnsafeBytes {
+      try scan(
+        $0.bindMemory(to: UInt8.self), maximumDepth: maximumDepth,
+        maximumContainers: maximumContainers)
+    }
   }
 
-  private static func scan(_ bytes: UnsafeBufferPointer<UInt8>) throws {
+  private static func scan(
+    _ bytes: UnsafeBufferPointer<UInt8>, maximumDepth: Int, maximumContainers: Int
+  ) throws {
     var objects: [Set<String>?] = []
+    var containerCount = 0
     var cursor = 0
     while cursor < bytes.count {
       switch bytes[cursor] {
-      case 123: objects.append([])
-      case 91: objects.append(nil)
+      case 123, 91:
+        containerCount += 1
+        guard objects.count < maximumDepth, containerCount <= maximumContainers
+        else { throw Failure.invalid }
+        objects.append(bytes[cursor] == 123 ? [] : nil)
       case 125, 93:
-        guard !objects.isEmpty else { throw PublicFormsError.invalidForm }
+        guard !objects.isEmpty else { throw Failure.invalid }
         objects.removeLast()
       case 34:
         let start = cursor
@@ -24,7 +36,7 @@ enum PublicFormJSONKeys {
         var next = end + 1
         while next < bytes.count, [9, 10, 13, 32].contains(bytes[next]) { next += 1 }
         if next < bytes.count, bytes[next] == 58 {
-          guard !objects.isEmpty else { throw PublicFormsError.invalidForm }
+          guard !objects.isEmpty else { throw Failure.invalid }
           let name: String
           if escaped {
             name = try JSONDecoder().decode(String.self, from: Data(bytes[start...end]))
@@ -32,14 +44,14 @@ enum PublicFormJSONKeys {
             name = String(decoding: bytes[(start + 1)..<end], as: UTF8.self)
           }
           guard objects[objects.count - 1]?.insert(name).inserted == true else {
-            throw PublicFormsError.invalidForm
+            throw Failure.invalid
           }
         }
       default: break
       }
       cursor += 1
     }
-    guard objects.isEmpty else { throw PublicFormsError.invalidForm }
+    guard objects.isEmpty else { throw Failure.invalid }
   }
 
   private static func stringEnd(
@@ -56,6 +68,6 @@ enum PublicFormJSONKeys {
       default: cursor += 1
       }
     }
-    throw PublicFormsError.invalidForm
+    throw Failure.invalid
   }
 }

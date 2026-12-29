@@ -101,6 +101,84 @@ final class TextDraftStoreTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: unrelated), corrupted)
   }
 
+  func testResumeOfflinePreservesBOMAndVersionAndRejectsStaleChanges() async throws {
+    let root = try temporaryLibrary()
+    let account = CloudAccount(id: owner, server: server, displayName: "Synthetic")
+    let other = CloudAccount(id: guest, server: server, displayName: "Other")
+    let scope = try target(owner)
+    let first = try TextDraftStore(library: root).save(
+      original(scope).replacingText("one"), in: scope, expectedRevision: nil)
+    let reopened = TextDraftStore(library: root)
+    let row = try XCTUnwrap(reopened.inventory(account: account, spaces: []).drafts.first)
+    XCTAssertThrowsError(try reopened.resume(row, account: other))
+    let draft = try reopened.resume(row, account: account)
+    XCTAssertEqual(draft.body, Data("one".utf8))
+    XCTAssertEqual(draft.summary.id, first.revision)
+    XCTAssertThrowsError(try reopened.saveResumed(draft, body: Data([0xff]), account: account))
+    XCTAssertThrowsError(
+      try reopened.saveResumed(
+        draft, body: Data(repeating: 65, count: TextEditorDocument.maximumBytes), account: account))
+    let edit = Data("cafe\u{301}\r\n".utf8)
+    let next = try reopened.saveResumed(draft, body: edit, account: account)
+    XCTAssertNotEqual(next.summary.id, first.revision)
+    XCTAssertThrowsError(try reopened.resume(row, account: account))
+    XCTAssertThrowsError(try reopened.saveResumed(draft, body: edit, account: account))
+    let read = try XCTUnwrap(TextDraftStore(library: root).load(scope))
+    XCTAssertEqual(read.encodedBytes, Data([0xef, 0xbb, 0xbf]) + edit)
+    XCTAssertEqual(read.baseETag, first.baseETag)
+    XCTAssertEqual(read.originalURL, first.originalURL)
+    try reopened.removeAccount(owner)
+    XCTAssertThrowsError(try reopened.saveResumed(next, body: edit, account: account))
+    XCTAssertNil(try reopened.load(scope))
+  }
+
+  func testCheckpointNameCanBeSavedWithoutDoublingTheSuffixOrChangingTheOriginal() throws {
+    let space = try target(owner).space
+    for filename in ["Trip.plan.markdown", "Plan.md", "a#b.md", "?.md"] {
+      let summary = ExistingDocumentDraftSummary(
+        id: UUID(), space: space, itemID: "item",
+        originalURL: space.davRoot.appendingPathComponent(filename),
+        kind: .markdown, editedAt: .now, transferID: nil)
+      let name = NewTextDraftStore.recoveryBasename(for: summary)
+      XCTAssertFalse(name.isEmpty)
+      XCTAssertFalse(name.contains("."))
+      XCTAssertEqual(summary.filename, filename)
+      XCTAssertEqual(
+        try NewTextDraftStore.handoffFilename(
+          basename: name, body: Data("# edit".utf8), kind: .markdown),
+        name + ".md")
+    }
+  }
+
+  func testResumeMarkdownFromNestedFolderDoesNotTakeOverNewTransfer() async throws {
+    let root = try temporaryLibrary()
+    let account = CloudAccount(id: owner, server: server, displayName: "Synthetic")
+    let space = try target(owner).space
+    let item = CloudItem(
+      id: "markdown", name: "Plan.md", url: space.davRoot.appendingPathComponent("Tasks/Plan.md"),
+      isFolder: false, size: 4, modifiedAt: nil, etag: "\"v1\"")
+    let scope = try TextDraftScope(account: account, space: space, item: item)
+    let disk = TextDraftStore(library: root)
+    let first = try disk.save(
+      original(scope).replacingText("# A"), in: scope, expectedRevision: nil)
+    let row = try XCTUnwrap(disk.inventory(account: account, spaces: []).drafts.first)
+    let draft = try disk.resume(row, account: account)
+    XCTAssertEqual(draft.summary.kind, .markdown)
+    XCTAssertEqual(draft.summary.folder, "Tasks")
+    try disk.recordTransfer(UUID().uuidString, in: scope, revision: first.revision)
+    XCTAssertThrowsError(try disk.saveResumed(draft, body: Data("# B".utf8), account: account))
+    XCTAssertEqual(try disk.load(scope)?.text, "# A")
+    let linkedRow = try XCTUnwrap(disk.inventory(account: account, spaces: []).drafts.first)
+    let receipt = try XCTUnwrap(linkedRow.transferID)
+    let linked = try disk.resume(linkedRow, account: account)
+    let later = try disk.saveResumed(linked, body: Data("# edit".utf8), account: account)
+    XCTAssertEqual(later.summary.transferID, receipt)
+    XCTAssertEqual(
+      try disk.inventory(account: account, spaces: []).drafts.first?.transferID, receipt)
+    XCTAssertThrowsError(try disk.discard(scope, expectedRevision: first.revision))
+    XCTAssertEqual(try disk.load(scope)?.text, "# edit")
+  }
+
   private func target(_ id: String, itemID: String = "text-id", etag: String = "\"v1\"") throws
     -> TextDraftScope
   {

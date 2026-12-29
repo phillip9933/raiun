@@ -22,6 +22,7 @@
     private var usedBy: UUID?
     private var closed = false
     private(set) var wasEstablished = false
+    var proxyPort: Int? { listener.port.map { Int($0.rawValue) } }
 
     init(
       route: WiFiServerRoute, request: URLRequest,

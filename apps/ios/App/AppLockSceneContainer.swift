@@ -4,6 +4,7 @@ import UIKit
 extension AppLockSceneHost {
   final class Container: UIViewController {
     let store: AppStore
+    var incomingNote = IncomingNote()
     weak var coordinator: Coordinator?
     private weak var owner: Owner?
     var preferredScheme: ColorScheme?

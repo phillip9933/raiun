@@ -111,7 +111,7 @@ enum OCNoteImport {
     else { throw OCNoteImportError.invalidUTF8 }
   }
 
-  private static func validateURL(_ url: URL) throws {
+  static func validateURL(_ url: URL) throws {
     guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
       url.baseURL == nil, components.scheme == "file",
       components.host == nil || components.host == "",

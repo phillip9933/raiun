@@ -28,6 +28,8 @@ struct ServerClientCertificateTestView: View {
     case success(ClientCertificateProbeResult)
     case enabled
     case unavailableFile
+    case wrongWiFi
+    case pairedTestFailed
     case failed
   }
 
@@ -85,11 +87,15 @@ struct ServerClientCertificateTestView: View {
             """
           )
           .foregroundStyle(theme.mutedText)
+          if store.browsingWiFiRoute != nil {
+            Text("To use this certificate with the local address, join the selected Wi-Fi first.")
+              .foregroundStyle(theme.mutedText)
+          }
         }
 
         Section {
           if active == nil {
-            Button("Run certificate test") { perform(.test) }
+            Button("Run direct certificate test") { perform(.test) }
               .disabled(file == nil)
               .accessibilityIdentifier("server-certificate.run")
             Button("Use for file reads") { perform(.enable) }
@@ -196,7 +202,12 @@ struct ServerClientCertificateTestView: View {
         result = outcome
       } catch {
         guard active === ticket, scope == current, !Task.isCancelled else { return }
-        result = error is ClientCertificateInput.Failure ? .unavailableFile : .failed
+        switch error {
+        case is ClientCertificateInput.Failure: result = .unavailableFile
+        case WiFiRouteNetwork.SetupError.differentNetwork: result = .wrongWiFi
+        case WiFiRouteNetwork.SetupError.pairedReadTestFailed: result = .pairedTestFailed
+        default: result = .failed
+        }
       }
     }
   }
@@ -227,6 +238,10 @@ struct ServerClientCertificateTestView: View {
       Text("The certificate is enabled. Return to Files and refresh to use it.")
     case .unavailableFile:
       Text("Choose a readable .p12 or .pfx file up to 256 KB.")
+    case .wrongWiFi:
+      Text("To use this certificate with the local address, join the selected Wi-Fi first.")
+    case .pairedTestFailed:
+      Text("Could not verify the client certificate on the local HTTPS connection.")
     case .failed:
       Text("Could not use the certificate. Check the file, its password and the server.")
     }

@@ -121,6 +121,22 @@ public struct EncryptedFile: Identifiable, Sendable {
   }
 }
 
+/// A still image type selected from a filename decoded under the active vault.
+/// The native preview also verifies the actual container and image data.
+public enum EncryptedStillImageFormat: Sendable {
+  case jpeg, png, heic, webP
+
+  public init?(fileName: String) {
+    switch (fileName as NSString).pathExtension.lowercased() {
+    case "jpg", "jpeg": self = .jpeg
+    case "png": self = .png
+    case "heic", "heif": self = .heic
+    case "webp": self = .webP
+    default: return nil
+    }
+  }
+}
+
 /// The presentation layer must decode the name with the exact current vault
 /// owner before displaying it. This type cannot become an ordinary CloudItem.
 public struct EncryptedDirectoryEntry: Identifiable, Sendable {
@@ -171,10 +187,8 @@ public struct EncryptedDirectoryEntry: Identifiable, Sendable {
   }
 
   static func supportsMediaPreview(named decodedName: String) -> Bool {
-    switch (decodedName as NSString).pathExtension.lowercased() {
-    case "pdf", "jpeg", "jpg", "png": return true
-    default: return false
-    }
+    (decodedName as NSString).pathExtension.lowercased() == "pdf"
+      || EncryptedStillImageFormat(fileName: decodedName) != nil
   }
 
   public let ciphertextBytes: Int64?

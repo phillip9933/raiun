@@ -6,14 +6,18 @@
   /// Hold plaintext only in an unlinked protected file until full authentication.
   /// The Files destination is explicit, external and cannot be recalled by Raiun.
   enum VaultFileExport {
-    enum Outcome { case saved, occupied, failed, uncertain }
+    enum Outcome { case saved, cloudCopy, occupied, failed, uncertain }
+    enum Destination: Sendable {
+      case files(URL)
+      case cloud(VaultCloudExport)
+    }
 
     static func isPickerFailure(_ error: Error) -> Bool {
       !(error is CancellationError) && (error as? CocoaError)?.code != .userCancelled
     }
 
     static func save(
-      _ download: EncryptedVaultDownload, name: String, to folder: URL,
+      _ download: EncryptedVaultDownload, name: String, to destination: Destination,
       directory: URL, proof: Data,
       account: CloudAccount, credential: AccessCredential, owner: VaultCodecOwner,
       scope: VaultCodecScope, requireSession: @escaping @Sendable () async throws -> Void,
@@ -21,7 +25,19 @@
       recheck: @escaping @Sendable () async throws -> Void
     ) async throws {
       try await requireSession()
-      let destination = try OCNoteExport.VaultDestination(folder: folder, name: name)
+      let external: OCNoteExport.VaultDestination?
+      switch destination {
+      case .files(let folder):
+        external = try OCNoteExport.VaultDestination(folder: folder, name: name)
+      case .cloud(let target):
+        guard target.copy.original.utf8.elementsEqual(name.utf8),
+          target.copy.length == download.plaintextBytes,
+          target.folder.target.session.account.id.utf8.elementsEqual(account.id.utf8),
+          target.folder.target.session.account.server.absoluteString.utf8.elementsEqual(
+            account.server.absoluteString.utf8)
+        else { throw CancellationError() }
+        external = nil
+      }
       let manager = FileManager.default
       let transfer = try VaultDownloadLease(
         directory: directory, key: download.checkpointKey(proof: proof))
@@ -39,6 +55,28 @@
       try await recheck()
       try await requireSession()
       try Task.checkCancellation()
+      if case .cloud(let target) = destination {
+        var bytes = try VaultCloudCopy.contents(length: download.plaintextBytes) {
+          try reader.read(upToCount: $0)
+        }
+        defer { bytes.resetBytes(in: bytes.startIndex..<bytes.endIndex) }
+        try await requireSession()
+        let folder = target.folder.target
+        do {
+          _ = try await OpenCloudClient(account: account).folderSyncUpload(
+            name: target.copy.filename, bytes: bytes, buffering: .memoryOnly, space: folder.space,
+            folder: folder.folder,
+            folderID: folder.folderItemID, credential: credential,
+            recheckSource: { try Task.checkCancellation() }, requireCurrent: requireSession)
+        } catch FileUploadError.destinationOccupied {
+          throw OCNoteExportError.destinationExists
+        } catch {
+          // A response lost after dispatch must never trigger a second PUT.
+          throw OCNoteExportError.publishUncertain
+        }
+        return
+      }
+      guard let destination = external else { throw CancellationError() }
       let lease = PhotoBackupRunLease()
       defer { lease.revoke() }
       try await withTaskCancellationHandler {

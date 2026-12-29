@@ -30,6 +30,7 @@
     let review: VaultTransferReview
     @State private var pickerID: UUID?
     @State private var picking = false
+    @State private var choosingCloudFile = false
     @State private var pickerFailed = false
     @State private var discardID: UUID?
     @State private var discarding = false
@@ -58,7 +59,7 @@
             } else if let row = review.ready {
               file(row)
               Text(
-                "This encrypted copy stays on this device until you upload or discard it. The original stays in Files."
+                "This encrypted copy stays on this device until you upload or discard it. The original stays in its folder."
               )
               .font(.footnote)
               Text(
@@ -76,6 +77,11 @@
                 pickerFailed = false
                 pickerID = review.id
                 picking = true
+              }
+              if store.allowsVaultCloudCopy {
+                Button("Copy from cloud folder", systemImage: "icloud.and.arrow.down") {
+                  choosingCloudFile = true
+                }
               }
               Text("Choose a nonempty file. Review the encrypted copy before uploading.")
                 .font(.footnote)
@@ -125,6 +131,11 @@
         .disabled(review.busy)
       }
       .privacySensitive()
+      .sheet(isPresented: $choosingCloudFile) {
+        VaultCloudCopyView(
+          model: model, presentation: presentation,
+          direction: .intoVault { request in run(.prepareCloud(request)) })
+      }
       .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
         defer { pickerID = nil }
         guard let id = pickerID, id == review.id else { return }

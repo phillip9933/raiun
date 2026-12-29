@@ -7,6 +7,57 @@ extension OpenCloudClient {
   /// publication. No current server discovery field guarantees that behavior.
   public var supportsAtomicSyncCreation: Bool { false }
 
+  /// A manual recovery saves the reviewed bytes under a private random name.
+  /// Neither the original location nor an existing cloud version is written.
+  public func folderSyncRecoveryCopy(
+    original: String, destination: String, stage: FolderSyncStage,
+    baseline: FolderSyncDecision.Baseline, space: CloudSpace, folder: URL, folderID: String,
+    credential: AccessCredential, path: FolderSyncPath,
+    recheckSource: @escaping @Sendable () throws -> Void,
+    reserve: @escaping @Sendable () async throws -> Void,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws -> FolderSyncDecision.Remote {
+    try Self.validateFolderSyncName(original)
+    try FolderSyncReview.validateCloudRecoveryDestination(destination)
+    let fingerprint = try stage.fingerprint()
+    guard baseline.local.providerIdentity != nil,
+      fingerprint == baseline.local, fingerprint.size == baseline.local.size
+    else { throw CloudError.preconditionRequired }
+    let scoped = scoped(to: requireCurrent, requireExactResponseURL: true)
+    let target = try await scoped.resolveFolderSyncPath(
+      space: space, folder: folder, folderID: folderID, credential: credential, path: path)
+    let staged = try StagedUploadFile(
+      id: UUID(), accountID: account.id, length: stage.size, url: stage.uploadURL())
+    let created = try await uniqueBackupUpload(
+      name: destination, staged: staged, fingerprint: fingerprint, space: space,
+      parent: target.url, parentID: target.id, credential: credential,
+      verifySource: { try recheckSource() },
+      beforePut: {
+        let items = try await scoped.folderSyncItems(
+          space: space, folder: folder, folderID: folderID, credential: credential, path: path)
+        let absentNames = [original, ".\(original).icloud", destination, ".\(destination).icloud"]
+          .map(FolderSyncReview.foldedName)
+        guard
+          !items.contains(where: {
+            absentNames.contains(FolderSyncReview.foldedName($0.name))
+              || $0.id.utf8.elementsEqual(baseline.remote.resourceID.utf8)
+          })
+        else { throw CloudError.preconditionRequired }
+        try recheckSource()
+        try await reserve()
+      }, requireCurrent: requireCurrent)
+    guard !created.resourceID.utf8.elementsEqual(baseline.remote.resourceID.utf8) else {
+      throw CloudError.preconditionRequired
+    }
+    let verified = try await scoped.folderSyncItems(
+      space: space, folder: folder, folderID: folderID, credential: credential, path: path)
+    let item = try Self.folderSyncItem(named: destination, in: verified)
+    _ = try Self.requireFolderSyncVersion(created, of: item)
+    try await requireCurrent()
+    try recheckSource()
+    return created
+  }
+
   /// The complete Depth 1 inventory can prove absence. A display listing cannot.
   public func folderSyncInventory(
     space: CloudSpace, folder: URL, folderID: String, credential: AccessCredential,
@@ -151,10 +202,18 @@ extension OpenCloudClient {
     }
   }
 
+  /// The vault export path must not materialize decrypted bytes in a named sync stage.
+  public enum UploadBuffering: Sendable {
+    case standard, memoryOnly
+
+    func usesStage(native: Bool) -> Bool { self == .standard && native }
+  }
+
   /// Sends one conditional create. If a later check fails, the caller must review again.
   /// The deployment must enforce If-None-Match for the entire PUT operation.
   public func folderSyncUpload(
-    name: String, bytes: Data, space: CloudSpace, folder: URL, folderID: String,
+    name: String, bytes: Data, buffering: UploadBuffering = .standard,
+    space: CloudSpace, folder: URL, folderID: String,
     credential: AccessCredential, path: FolderSyncPath = .init(),
     recheckSource: @Sendable () throws -> Void,
     requireCurrent: @escaping @Sendable () async throws -> Void
@@ -163,7 +222,8 @@ extension OpenCloudClient {
       throw CloudError.responseTooLarge
     }
     return try await writeFolderSyncFile(
-      name: name, content: .bytes(bytes), space: space, folder: folder, folderID: folderID,
+      name: name, content: .bytes(bytes, buffering), space: space, folder: folder,
+      folderID: folderID,
       credential: credential, path: path, recheckSource: recheckSource,
       requireCurrent: requireCurrent)
   }
@@ -495,8 +555,8 @@ extension OpenCloudClient {
     scoped: OpenCloudClient, requireCurrent: @escaping @Sendable () async throws -> Void
   ) async throws -> HTTPResponse {
     switch content {
-    case .bytes(let bytes):
-      if nativeSyncTransport {
+    case .bytes(let bytes, let buffering):
+      if buffering.usesStage(native: nativeSyncTransport) {
         let stage = try FolderSyncStage(expectedSize: Int64(bytes.count))
         defer { try? stage.discard() }
         var offset = bytes.startIndex
@@ -645,12 +705,12 @@ extension OpenCloudClient {
 }
 
 private enum FolderSyncContent: Sendable {
-  case bytes(Data)
+  case bytes(Data, OpenCloudClient.UploadBuffering = .standard)
   case stage(FolderSyncStage, deadline: ContinuousClock.Instant? = nil)
 
   var size: Int64 {
     switch self {
-    case .bytes(let bytes): Int64(bytes.count)
+    case .bytes(let bytes, _): Int64(bytes.count)
     case .stage(let stage, _): stage.size
     }
   }
@@ -662,13 +722,13 @@ private enum FolderSyncContent: Sendable {
 
   func digest() throws -> String {
     switch self {
-    case .bytes(let bytes): SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    case .bytes(let bytes, _): SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     case .stage(let stage, _): try stage.fingerprint().sha256
     }
   }
 
   func hasSameContent(as other: Self) throws -> Bool {
-    if case .bytes(let bytes) = self, case .bytes(let otherBytes) = other {
+    if case .bytes(let bytes, _) = self, case .bytes(let otherBytes, _) = other {
       return bytes == otherBytes
     }
     return try size == other.size && digest() == other.digest()

@@ -513,6 +513,16 @@ public final class NewTextDraftStore {
     try validateBasename(basename, kind: kind)
   }
 
+  /// Interrupted edits can reopen as a *new* file. Keep the actual draft path
+  /// intact and suggest a name the new-file editor accepts, without a second suffix.
+  public static func recoveryBasename(for draft: ExistingDocumentDraftSummary) -> String {
+    let stem = (draft.filename as NSString).deletingPathExtension
+    let suggestion = stem.components(separatedBy: CharacterSet(charactersIn: ".%:?#"))
+      .joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    if (try? validateBasename(suggestion, kind: draft.kind)) != nil { return suggestion }
+    return String(draft.id.uuidString.prefix(8))
+  }
+
   private static func validateBasename(_ basename: String, kind: NewTextDraftKind) throws {
     let maximumBasenameBytes = 255 - 1 - kind.fileExtension.utf8.count
     guard basename.utf8.count <= maximumBasenameBytes, !basename.contains("."),

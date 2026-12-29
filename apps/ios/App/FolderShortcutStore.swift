@@ -48,11 +48,16 @@ struct FolderShortcutStore {
     return records
   }
 
-  func save(_ record: SavedShortcut, account: CloudAccount) throws {
+  @discardableResult
+  func save(_ record: SavedShortcut, account: CloudAccount) throws -> UUID {
     try record.requireAccount(account)
     let existing = try all(account: account)
-    let records = [record] + existing.filter { !$0.matchesItem(record) }
+    let current =
+      try existing.first(where: record.matchesItem).map { try record.retainingCode(from: $0) }
+      ?? record
+    let records = [current] + existing.filter { !$0.matchesItem(record) }
     try write(records, accountID: account.id)
+    return current.id
   }
 
   func remove(id: UUID, account: CloudAccount) throws -> [SavedShortcut] {

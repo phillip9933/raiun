@@ -6,6 +6,7 @@ enum LocalPDFTextSearch {
     case invalidPDF
   }
 
+  static let maximumSourceBytes: Int64 = 32 * 1_024 * 1_024
   static let maximumPages = 20
   private static let maximumPageEdge: CGFloat = 14_400
   private static let maximumRasterEdge = 2_048
@@ -23,7 +24,7 @@ enum LocalPDFTextSearch {
     try Task.checkCancellation()
     try await requireCurrent()
     let deadline = try budget.operationDeadline()
-    guard Int64(bytes.count) <= LocalImageTextSearch.maximumSourceBytes,
+    guard Int64(bytes.count) <= maximumSourceBytes,
       bytes.starts(with: "%PDF-".utf8),
       let provider = CGDataProvider(data: bytes as CFData),
       let document = CGPDFDocument(provider), !document.isEncrypted

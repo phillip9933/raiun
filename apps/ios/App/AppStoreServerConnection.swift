@@ -16,7 +16,20 @@ struct ForegroundFileChangeConnection: Sendable {
   }
 }
 
+private struct DirectFileChangeTransport: HTTPTransport {
+  let requireCurrent: @MainActor @Sendable () throws -> Void
+
+  func send(_ request: URLRequest, maximumResponseBytes: Int) async throws -> HTTPResponse {
+    try await requireCurrent()
+    return try await URLSessionTransport().send(request, maximumResponseBytes: maximumResponseBytes)
+  }
+}
+
 extension AppStore {
+  var pairedConnectionBlocksFileChanges: Bool {
+    browsingWiFiRoute != nil && browsingCertificate != nil
+  }
+
   func browsingTransport(
     _ account: SavedAccount, admission: AppLockController.Admission,
     requireCurrent check: @escaping @MainActor @Sendable () throws -> Void = {}
@@ -42,6 +55,7 @@ extension AppStore {
     _ enabled: Bool, context: AccountSearchContext, in scene: AppLockSceneState.ID
   ) {
     guard serverConnectionIsCurrent(context, in: scene), browsingWiFiRoute != nil,
+      !enabled || !pairedConnectionBlocksFileChanges,
       routesForegroundFileChanges != enabled
     else { return }
     routesForegroundFileChanges = enabled
@@ -51,6 +65,9 @@ extension AppStore {
     _ account: SavedAccount, admission: AppLockController.Admission,
     isCurrent: @escaping @MainActor @Sendable () -> Bool
   ) async throws -> ForegroundFileChangeConnection? {
+    guard !pairedConnectionBlocksFileChanges else {
+      throw WiFiRouteNetwork.SetupError.pairedWritesUnavailable
+    }
     guard routesForegroundFileChanges, let route = browsingWiFiRoute else { return nil }
     let pathRevision = wifiRouteNetwork.pathRevision
     let check = connectionAdmission(account, admission: admission) { [weak self] in
@@ -85,7 +102,19 @@ extension AppStore {
     guard
       let connection = try await foregroundFileChangeConnection(
         account, admission: admission, isCurrent: isCurrent)
-    else { return client }
+    else {
+      // Recheck the ordinary fallback at dispatch, after asynchronous credential lookup.
+      // A second scene can pair the route and the identity while an action is open.
+      let requireCurrent = connectionAdmission(account, admission: admission) { [weak self] in
+        guard let self, isCurrent() else { throw CancellationError() }
+        guard !self.pairedConnectionBlocksFileChanges else {
+          throw WiFiRouteNetwork.SetupError.pairedWritesUnavailable
+        }
+      }
+      return OpenCloudClient(
+        account: client.account,
+        transport: DirectFileChangeTransport(requireCurrent: requireCurrent))
+    }
     return OpenCloudClient(
       account: client.account,
       transport: try connection.transport(change, target: target, in: space))
@@ -114,33 +143,37 @@ extension AppStore {
   ) async throws {
     let admission = try appLock.captureAdmission()
     try requireServerConnection(context, in: scene, revision: revision, admission: admission)
-    guard browsingCertificate == nil else {
-      throw WiFiRouteNetwork.SetupError.incompatibleCertificate
-    }
     guard WiFiServerRoute.isSupportedLocalAddress(localAddress) else {
       throw CloudError.invalidEndpoint
     }
     let connectionRevision = browsingConnectionRevision
+    let certificate = browsingCertificate
     wifiRouteNetwork.observe()
     defer { if browsingWiFiRoute == nil { wifiRouteNetwork.stop() } }
     let networkName = try await wifiRouteNetwork.nameForSetup()
     let route = try WiFiServerRoute(
       server: context.account.server, localAddress: localAddress, networkName: networkName)
     let requireCurrent: @MainActor @Sendable () throws -> Void = { [weak self] in
-      guard let self, self.browsingConnectionRevision == connectionRevision,
-        self.browsingCertificate == nil
-      else { throw CancellationError() }
+      guard let self, self.browsingConnectionRevision == connectionRevision else {
+        throw CancellationError()
+      }
       try self.requireServerConnection(context, in: scene, revision: revision, admission: admission)
     }
     try requireCurrent()
     let transport = admittedWiFiRoute(route, requireCurrent: requireCurrent)
-    let result = try await ServerConnectionProbe(
-      server: context.account.server, transport: transport
-    ).check {
-      try await requireCurrent()
+    let result: ServerConnectionResult
+    if let certificate {
+      result = try await certificate.checkOnSelectedWiFi(transport, requireCurrent: requireCurrent)
+    } else {
+      result = try await ServerConnectionProbe(
+        server: context.account.server, transport: transport
+      ).check { try await requireCurrent() }
     }
     try requireCurrent()
-    guard result == .reachable else { throw WiFiRouteNetwork.SetupError.failedTest }
+    guard result == .reachable else {
+      if certificate != nil { throw WiFiRouteNetwork.SetupError.pairedReadTestFailed }
+      throw WiFiRouteNetwork.SetupError.failedTest
+    }
     browsingWiFiRoute = route
   }
 
@@ -197,9 +230,7 @@ extension AppStore {
     ticket: ClientCertificateProbeTicket
   ) async throws {
     let connectionRevision = browsingConnectionRevision
-    guard browsingWiFiRoute == nil else {
-      throw WiFiRouteNetwork.SetupError.incompatibleCertificate
-    }
+    let route = browsingWiFiRoute
     try requireClientCertificateScope(
       context, in: scene, revision: revision, admission: admission, ticket: ticket)
     let load = Task.detached(priority: .utility) {
@@ -212,9 +243,25 @@ extension AppStore {
     } onCancel: {
       load.cancel()
     }
-    try requireClientCertificateScope(
-      context, in: scene, revision: revision, admission: admission, ticket: ticket)
-    guard browsingConnectionRevision == connectionRevision else { throw CancellationError() }
+    let requireCurrent: @MainActor @Sendable () throws -> Void = { [weak self] in
+      guard let self, self.browsingConnectionRevision == connectionRevision else {
+        throw CancellationError()
+      }
+      try self.requireClientCertificateScope(
+        context, in: scene, revision: revision, admission: admission, ticket: ticket)
+    }
+    try requireCurrent()
+    if let route {
+      guard route.matchesNetworkName(await wifiRouteNetwork.currentName()) else {
+        throw WiFiRouteNetwork.SetupError.differentNetwork
+      }
+      try requireCurrent()
+      let transport = admittedWiFiRoute(route, requireCurrent: requireCurrent)
+      let result = try await certificate.checkOnSelectedWiFi(
+        transport, requireCurrent: requireCurrent)
+      try requireCurrent()
+      guard result == .reachable else { throw WiFiRouteNetwork.SetupError.pairedReadTestFailed }
+    }
     browsingCertificate = certificate
   }
 

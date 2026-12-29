@@ -22,6 +22,7 @@ final class NewTextDraftSession {
   let id = UUID()
   let origin: NewTextDraftOrigin
   let kind: NewTextDraftKind
+  fileprivate(set) var resumed: ResumedDocumentDraft?
   private let persisted: SavedNewTextDraft?
   let initialRecovery: NewTextDraftRecovery?
   fileprivate var recoveryID: UUID
@@ -211,6 +212,38 @@ extension AppStore {
       account: access.cloudAccount, spaces: spaces)
   }
 
+  func resumeDocumentDraft(
+    _ summary: ExistingDocumentDraftSummary, access: NewTextDraftAccess
+  ) throws -> NewTextDraftSession {
+    try requireLocalTextDraftAccess(access)
+    let draft = try TextDraftStore(library: FileLibraryDisk.root()).resume(
+      summary, account: access.cloudAccount)
+    if summary.kind == .openCloudNote { try OCNoteImport.validateBytes(draft.body) }
+    // The original folder ID is not in legacy drafts. An interruption recovery is
+    // a separate copy at the known Space root, never a replacement for this file.
+    let space = summary.space
+    let recoveryOrigin = try NewTextDraftOrigin(
+      account: access.cloudAccount, space: space, folderID: space.rootItemID,
+      folderURL: space.davRoot, folderName: space.name)
+    let session = NewTextDraftSession(access: access, origin: recoveryOrigin, kind: summary.kind)
+    session.resumed = draft
+    return session
+  }
+
+  func saveResumedDraft(
+    _ session: NewTextDraftSession, body: Data, revision: UUID?
+  ) throws -> UUID {
+    try requireLocalTextDraftAccess(session.access)
+    guard let draft = session.resumed, draft.summary.id == revision else {
+      throw TextDraftError.changed
+    }
+    if session.kind == .openCloudNote { try OCNoteImport.validateBytes(body) }
+    let updated = try TextDraftStore(library: FileLibraryDisk.root()).saveResumed(
+      draft, body: body, account: session.access.cloudAccount)
+    session.resumed = updated
+    return updated.summary.id
+  }
+
   func showExistingDocumentDraftFolder(
     _ summary: ExistingDocumentDraftSummary, access: NewTextDraftAccess
   ) async throws {
@@ -284,12 +317,14 @@ extension AppStore {
       else { throw TextDraftError.changed }
       base = saved.summary
     } else {
-      guard revision == nil else { throw TextDraftError.changed }
+      guard revision == session.resumed?.summary.id else { throw TextDraftError.changed }
       base = nil
     }
     session.checkpoint = try disk.checkpoint(
       session.recoveryID, expectedCheckpoint: session.checkpoint?.revision, account: account,
-      origin: session.origin, kind: session.kind, basename: name, body: body, base: base,
+      origin: session.origin, kind: session.kind,
+      basename: session.resumed.map { NewTextDraftStore.recoveryBasename(for: $0.summary) } ?? name,
+      body: body, base: base,
       key: NewDraftRecoveryKey.loadOrCreate())
   }
 
@@ -408,7 +443,9 @@ extension AppStore {
     baseName: String, body: Data, in session: NewTextDraftSession, revision: UUID?
   ) throws -> SavedNewTextDraft {
     try Task.checkCancellation()
-    guard isLocalTextDraftSessionCurrent(session) else { throw CancellationError() }
+    guard session.resumed == nil, isLocalTextDraftSessionCurrent(session) else {
+      throw CancellationError()
+    }
     let disk = try library.localTextDraftDisk()
     let account = session.access.cloudAccount
     if let checkpoint = session.checkpoint {
@@ -447,7 +484,7 @@ extension AppStore {
 
 extension AppStore {
   func draftUploadDestination(_ session: NewTextDraftSession) -> OrdinaryFolderDestination? {
-    guard isLocalTextDraftSessionCurrent(session),
+    guard session.resumed == nil, isLocalTextDraftSessionCurrent(session),
       let destination = session.destination ?? folderDestination(),
       draftDestinationIsCurrent(destination, session: session)
     else { return nil }

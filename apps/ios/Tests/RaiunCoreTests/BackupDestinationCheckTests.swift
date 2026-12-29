@@ -523,6 +523,102 @@ final class BackupDestinationCheckTests: XCTestCase {
     }
   }
 
+  func testExportCanRequireNoNamedPlaintextStageEvenWithNativeTransport() {
+    let privateCopy = OpenCloudClient.UploadBuffering.memoryOnly
+    XCTAssertFalse(privateCopy.usesStage(native: true))
+    XCTAssertFalse(privateCopy.usesStage(native: false))
+    XCTAssertTrue(OpenCloudClient.UploadBuffering.standard.usesStage(native: true))
+    XCTAssertFalse(OpenCloudClient.UploadBuffering.standard.usesStage(native: false))
+  }
+
+  func testReviewedSyncRecoveryReservesAndWritesOnlyAnUndisclosedPath() async throws {
+    let name = "original.txt"
+    let recovery = try FolderSyncReview.cloudRecoveryName(for: name)
+    let original = fixture.base.appendingPathComponent(name)
+    let target = fixture.base.appendingPathComponent(recovery)
+    let bytes = Data(repeating: 41, count: Int(fixture.length))
+    let stage = try FolderSyncStage(expectedSize: fixture.length)
+    defer { try? stage.discard() }
+    for offset in stride(from: 0, to: bytes.count, by: 65_536) {
+      try stage.append(bytes.subdata(in: offset..<min(offset + 65_536, bytes.count)))
+    }
+    let local = try stage.seal().identified(by: Data("synthetic-file-id".utf8))
+    let previous = try XCTUnwrap(FolderSyncDecision.Remote(resourceID: "removed", etag: "\"old\""))
+    let baseline = FolderSyncDecision.Baseline(local: local, remote: previous)
+    let vacant = fixture.baseProof + [fixture.baseInventory()]
+    let firstChecks = fixture.baseProof + vacant + vacant
+    let placed = fixture.file(at: target, id: "recovery")
+    let occupied = fixture.baseProof + [fixture.baseInventory([placed])]
+    let acknowledgement = FileUploadResponse(
+      url: target, status: 201, receivedBytes: 0, etag: fixture.etag)
+
+    func save(_ transport: BackupDestinationTransport) async throws -> FolderSyncDecision.Remote {
+      let client = OpenCloudClient(
+        account: CloudAccount(
+          id: UUID().uuidString, server: fixture.server, displayName: "Synthetic"),
+        transport: transport)
+      XCTAssertFalse(client.supportsAtomicSyncCreation)
+      return try await client.folderSyncRecoveryCopy(
+        original: name, destination: recovery, stage: stage, baseline: baseline,
+        space: fixture.space, folder: fixture.base, folderID: "backup",
+        credential: fixture.credential, path: .init(), recheckSource: {},
+        reserve: { await transport.reserve() },
+        requireCurrent: { try await transport.requireCurrent() })
+    }
+
+    for row in [
+      fixture.file(at: original),
+      fixture.file(at: fixture.base.appendingPathComponent("renamed.txt"), id: previous.resourceID),
+    ] {
+      let restoredDuringReview = BackupDestinationTransport(
+        firstChecks + fixture.baseProof + [fixture.baseInventory([row])])
+      do {
+        _ = try await save(restoredDuringReview)
+        XCTFail("A returned or renamed original should require a fresh review.")
+      } catch { XCTAssertEqual(error as? CloudError, .preconditionRequired) }
+      let restoredRequests = await restoredDuringReview.requests
+      let restoredReservations = await restoredDuringReview.reservations
+      XCTAssertTrue(restoredReservations.isEmpty)
+      XCTAssertFalse(restoredRequests.contains { $0.httpMethod == "PUT" })
+    }
+
+    let beforePUT = firstChecks + vacant
+    for matches in [true, false] {
+      let returned = matches ? bytes : Data(repeating: 7, count: bytes.count)
+      let transport = BackupDestinationTransport(
+        beforePUT + occupied + occupied + [fixture.content(returned)] + occupied
+          + [fixture.xml([placed])] + occupied, acknowledgement: acknowledgement)
+      do {
+        let saved = try await save(transport)
+        XCTAssertTrue(matches)
+        XCTAssertEqual(saved.resourceID, "recovery")
+      } catch {
+        XCTAssertFalse(matches)
+        XCTAssertEqual(error as? CloudError, .preconditionRequired)
+      }
+      let requests = await transport.requests
+      let reservations = await transport.reservations
+      XCTAssertEqual(reservations, [beforePUT.count])
+      let writes = requests.filter { $0.httpMethod == "PUT" }
+      XCTAssertEqual(writes.map(\.url), [target])
+      XCTAssertEqual(writes.first?.value(forHTTPHeaderField: "If-None-Match"), "*")
+      XCTAssertTrue(
+        requests.prefix(beforePUT.count).allSatisfy { $0.url != target && $0.url != original })
+      XCTAssertEqual(
+        requests.first { $0.httpMethod == "GET" && $0.url == target }?
+          .value(forHTTPHeaderField: "If-Match"), fixture.etag)
+    }
+    let lostReply = BackupDestinationTransport(beforePUT)
+    do {
+      _ = try await save(lostReply)
+      XCTFail("A lost reply must leave recovery pending.")
+    } catch { XCTAssertEqual(error as? CloudError, .network) }
+    let requests = await lostReply.requests
+    let reservations = await lostReply.reservations
+    XCTAssertEqual(requests.filter { $0.httpMethod == "PUT" }.map(\.url), [target])
+    XCTAssertEqual(reservations, [beforePUT.count])
+  }
+
   func testUniqueBackupRevocationDuringPUTStopsWithoutReadbackOrReplay() async throws {
     let staged = try fixture.staged(Data(repeating: 41, count: Int(fixture.length)))
     defer { try? FileManager.default.removeItem(at: staged.url) }

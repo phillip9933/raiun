@@ -214,6 +214,14 @@ struct ReceivedSharesView: View {
         Text("No visible shared items.")
           .fixedSize(horizontal: false, vertical: true)
       }
+      if !store.receivedShareTransfersAreAvailable,
+        displayed.contains(where: \.canPrepareDirectFile)
+      {
+        Text(
+          "Shared file actions are unavailable while Wi-Fi routing or a client certificate is enabled."
+        )
+        .fixedSize(horizontal: false, vertical: true)
+      }
       ReceivedShareItems(items: displayed, layout: layout) { row in
         if row.isFolder {
           NavigationLink {
@@ -229,7 +237,7 @@ struct ReceivedSharesView: View {
             }
           }
         } else {
-          ReceivedShareRow(name: row.name, isFolder: false, isHidden: row.isHidden, layout: layout)
+          directFileRow(row)
             .contextMenu {
               Button("Details", systemImage: "info.circle") {
                 presentRootDetails(for: row.id, request: request)
@@ -239,6 +247,18 @@ struct ReceivedSharesView: View {
       }
     case .loaded:
       ProgressView("Checking shared items…")
+    }
+  }
+
+  @ViewBuilder private func directFileRow(_ row: ReceivedShare) -> some View {
+    if row.canPrepareDirectFile && store.receivedShareTransfersAreAvailable {
+      NavigationLink {
+        ReceivedShareDirectFileView(context: context, share: row)
+      } label: {
+        ReceivedShareRow(name: row.name, isFolder: false, isHidden: row.isHidden, layout: layout)
+      }
+    } else {
+      ReceivedShareRow(name: row.name, isFolder: false, isHidden: row.isHidden, layout: layout)
     }
   }
 
@@ -401,13 +421,21 @@ private struct ReceivedShareFolderView: View {
   @State private var refreshID = UUID()
   @State private var status: Status = .loading
   @State private var selectedDetails: DetailsSelection?
+  @State private var selectedTransfer: TransferSelection?
   @State private var observedSceneRevision: UUID?
   @State private var observedAppLockIdentity: UUID?
 
   private enum Status {
     case loading
-    case loaded(Request, [ReceivedShareNavigableEntry])
-    case failed
+    case loaded(Request, ReceivedShareFolderListing)
+    case failed(LocalizedStringKey)
+  }
+
+  private struct TransferSelection: Identifiable {
+    let operation: ReceivedShareTransferView.Operation
+    let scene: AppLockSceneState.ID
+    let admission: AppLockController.Admission
+    var id: UUID { operation.id }
   }
 
   private struct Request: Equatable, Sendable {
@@ -415,6 +443,7 @@ private struct ReceivedShareFolderView: View {
     let sceneID: AppLockSceneState.ID?
     let sceneRevision: UUID?
     let appLockIdentity: UUID
+    let connectionRevision: UUID
   }
 
   private struct DetailsSelection: Identifiable {
@@ -444,7 +473,8 @@ private struct ReceivedShareFolderView: View {
   var body: some View {
     let request = Request(
       refreshID: refreshID, sceneID: currentScene, sceneRevision: observedSceneRevision,
-      appLockIdentity: observedAppLockIdentity ?? store.appLock.presentationIdentity)
+      appLockIdentity: observedAppLockIdentity ?? store.appLock.presentationIdentity,
+      connectionRevision: store.browsingConnectionRevision)
     List {
       if request.sceneID == nil {
         Text("Shared items are unavailable.").fixedSize(horizontal: false, vertical: true)
@@ -452,16 +482,22 @@ private struct ReceivedShareFolderView: View {
         switch status {
         case .loading:
           ProgressView("Checking shared folder…")
-        case .failed:
-          Text("Shared folder could not be opened.").fixedSize(horizontal: false, vertical: true)
-        case .loaded(let loadedRequest, let rows) where loadedRequest == request:
-          if rows.isEmpty {
+        case .failed(let message):
+          Text(message).fixedSize(horizontal: false, vertical: true)
+        case .loaded(let loadedRequest, let listing) where loadedRequest == request:
+          if !store.receivedShareTransfersAreAvailable {
+            Text(
+              "Shared folder transfers are unavailable while Wi-Fi routing or a client certificate is enabled."
+            )
+            .fixedSize(horizontal: false, vertical: true)
+          }
+          if listing.rows.isEmpty {
             Text("The server returned no items in this folder.")
               .fixedSize(horizontal: false, vertical: true)
           }
-          ReceivedShareItems(items: rows, layout: layout) { row in
+          ReceivedShareItems(items: listing.rows, layout: layout) { row in
             childRow(row)
-              .contextMenu { detailsAction(for: row, request: request) }
+              .contextMenu { rowActions(for: row, request: request) }
           }
         case .loaded:
           ProgressView("Checking shared folder…")
@@ -469,6 +505,12 @@ private struct ReceivedShareFolderView: View {
       }
     }
     .task(id: request) { await load(request) }
+    .sheet(item: $selectedTransfer) { selection in
+      ReceivedShareTransferView(
+        operation: selection.operation, context: context, share: share, destinationName: folderName,
+        owner: selection.scene, admission: selection.admission,
+        onUploaded: { refreshID = UUID() })
+    }
     .sheet(item: $selectedDetails) { details in
       if detailsAreCurrent(details) {
         ReceivedShareDetailsView(
@@ -516,6 +558,14 @@ private struct ReceivedShareFolderView: View {
     .navigationBarTitleDisplayMode(.inline)
     .toolbar {
       ToolbarItemGroup(placement: .primaryAction) {
+        if store.receivedShareTransfersAreAvailable,
+          case .loaded(let loaded, let listing) = status, loaded == request,
+          let folder = listing.uploadFolder
+        {
+          Button("Upload file", systemImage: "square.and.arrow.up") {
+            presentTransfer(.upload(UUID(), folder), request: request)
+          }
+        }
         Button("Refresh", systemImage: "arrow.clockwise") {
           status = .loading
           refreshID = UUID()
@@ -536,25 +586,26 @@ private struct ReceivedShareFolderView: View {
       request.appLockIdentity == store.appLock.presentationIdentity
     else { return }
     do {
-      let rows: [ReceivedShareNavigableEntry]
+      let listing: ReceivedShareFolderListing
       switch location {
       case .root:
-        rows = try await store.receivedShareFolder(share, context: context, in: scene)
+        listing = try await store.receivedShareFolderActions(share, context: context, in: scene)
       case .descendant(let child, let parent, _):
-        rows = try await store.receivedShareFolder(
+        listing = try await store.receivedShareFolderActions(
           share, parent: parent, opening: child, context: context, in: scene)
       }
       guard canPublish(request) else { return }
-      status = .loaded(request, rows)
+      status = .loaded(request, listing)
     } catch {
       guard canPublish(request) else { return }
-      status = .failed
+      status = .failed(receivedShareTransferNotice(error) ?? "Shared folder could not be opened.")
     }
   }
 
   private func canPublish(_ request: Request) -> Bool {
     !Task.isCancelled && request.refreshID == refreshID && currentScene == request.sceneID
       && currentSceneRevision == request.sceneRevision
+      && store.browsingConnectionRevision == request.connectionRevision
       && store.appLock.presentationIdentity == request.appLockIdentity
   }
 
@@ -570,7 +621,7 @@ private struct ReceivedShareFolderView: View {
     } else if let file = row.textPreview {
       NavigationLink {
         ReceivedShareTextPreviewView(
-          context: context, share: share, parent: folderHandle, file: file,
+          context: context, share: share, source: .folder(file, parent: folderHandle),
           filename: row.entry.name)
       } label: {
         ReceivedShareRow(
@@ -579,8 +630,17 @@ private struct ReceivedShareFolderView: View {
     } else if let file = row.imagePreview {
       NavigationLink {
         ReceivedShareImagePreviewView(
-          context: context, share: share, parent: folderHandle, file: file,
+          context: context, share: share, source: .folder(file, parent: folderHandle),
           filename: row.entry.name)
+      } label: {
+        ReceivedShareRow(
+          name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
+      }
+    } else if store.receivedShareTransfersAreAvailable, let file = row.transferableFile,
+      ReceivedSharePDFPreviewView.canOpen(file)
+    {
+      NavigationLink {
+        ReceivedSharePDFPreviewView(context: context, share: share, file: file)
       } label: {
         ReceivedShareRow(
           name: row.entry.name, isFolder: false, size: row.entry.size, layout: layout)
@@ -592,19 +652,34 @@ private struct ReceivedShareFolderView: View {
     }
   }
 
-  @ViewBuilder private func detailsAction(
+  @ViewBuilder private func rowActions(
     for row: ReceivedShareNavigableEntry, request: Request
   ) -> some View {
     Button("Details", systemImage: "info.circle") { presentDetails(row, request: request) }
+    if store.receivedShareTransfersAreAvailable, let file = row.transferableFile,
+      OCNoteExport.OrdinaryDestination.supports(file.name)
+    {
+      Button("Save a copy to Files", systemImage: "square.and.arrow.down") {
+        presentTransfer(.save(UUID(), file), request: request)
+      }
+    }
+  }
+
+  private func presentTransfer(_ operation: ReceivedShareTransferView.Operation, request: Request) {
+    guard store.receivedShareTransfersAreAvailable, canPublish(request),
+      let scene = request.sceneID, selectedTransfer == nil,
+      let admission = try? store.appLock.captureAdmission()
+    else { return }
+    selectedTransfer = TransferSelection(operation: operation, scene: scene, admission: admission)
   }
 
   private func presentDetails(_ row: ReceivedShareNavigableEntry, request: Request) {
     guard canPublish(request), let scene = request.sceneID,
       let revision = request.sceneRevision,
-      case .loaded(let loadedRequest, let rows) = status,
+      case .loaded(let loadedRequest, let listing) = status,
       loadedRequest == request
     else { return }
-    let matchingRows = rows.filter { $0.entry.id == row.entry.id }
+    let matchingRows = listing.rows.filter { $0.entry.id == row.entry.id }
     guard matchingRows.count == 1, let currentRow = matchingRows.first else { return }
     selectedDetails = DetailsSelection(
       refreshID: refreshID, sceneID: scene, sceneRevision: revision,
@@ -618,13 +693,13 @@ private struct ReceivedShareFolderView: View {
       refreshID == details.refreshID,
       currentSceneRevision == details.sceneRevision,
       store.appLock.presentationIdentity == details.appLockIdentity,
-      case .loaded(let loadedRequest, let rows) = status,
+      case .loaded(let loadedRequest, let listing) = status,
       loadedRequest.refreshID == details.refreshID,
       loadedRequest.sceneID == details.sceneID,
       loadedRequest.sceneRevision == details.sceneRevision,
       loadedRequest.appLockIdentity == details.appLockIdentity
     else { return false }
-    return rows.filter { $0.entry.id == details.entryID }.count == 1
+    return listing.rows.filter { $0.entry.id == details.entryID }.count == 1
   }
 }
 
@@ -655,23 +730,16 @@ extension AppStore {
     }
   }
 
-  func receivedShareFolder(
-    _ folder: ReceivedShare, context: AccountSearchContext, in scene: AppLockSceneState.ID
-  ) async throws -> [ReceivedShareNavigableEntry] {
-    try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
-      try await client.browseNavigableFolder(
-        folder, credential: credential, requireCurrent: requireCurrent)
-    }
-  }
-
-  func receivedShareFolder(
-    _ share: ReceivedShare, parent: ReceivedShareDescendant?,
-    opening child: ReceivedShareDescendant,
+  func receivedShareFolderActions(
+    _ share: ReceivedShare, parent: ReceivedShareDescendant? = nil,
+    opening child: ReceivedShareDescendant? = nil,
     context: AccountSearchContext, in scene: AppLockSceneState.ID
-  ) async throws -> [ReceivedShareNavigableEntry] {
-    try await withReceivedShareClient(context, in: scene) { client, credential, requireCurrent in
-      try await client.browseNavigableFolder(
-        share, parent: parent, opening: child, credential: credential,
+  ) async throws -> ReceivedShareFolderListing {
+    let includeUpload = receivedShareTransfersAreAvailable
+    return try await withReceivedShareClient(context, in: scene) {
+      client, credential, requireCurrent in
+      try await client.browseFolderActions(
+        share, parent: parent, opening: child, includeUpload: includeUpload, credential: credential,
         requireCurrent: requireCurrent)
     }
   }
@@ -705,9 +773,10 @@ extension AppStore {
     return bytes
   }
 
-  private func withReceivedShareClient<Result: Sendable>(
+  func withReceivedShareClient<Result: Sendable>(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID,
     sceneRevision expectedRevision: UUID? = nil,
+    transferOnly: Bool = false,
     perform: @escaping @Sendable (
       ReceivedSharesClient, AccessCredential, @Sendable () async throws -> Void
     ) async throws -> Result
@@ -715,31 +784,41 @@ extension AppStore {
     try Task.checkCancellation()
     guard receivedSharesAreCurrent(context, in: scene),
       let sceneRevision = appLock.activeSceneRevision(scene),
-      expectedRevision == nil || expectedRevision == sceneRevision
+      expectedRevision == nil || expectedRevision == sceneRevision,
+      !transferOnly || receivedShareTransfersAreAvailable
     else { throw CancellationError() }
     let admission = try appLock.captureAdmission()
+    let routeRevision = transferOnly ? browsingConnectionRevision : nil
+    let noCellular = transferOnly && browsingDisallowsCellular
     let account = context.account
     let authorization = try await credential(account)
-    try requireReceivedShares(context, in: scene, revision: sceneRevision, admission: admission)
+    try requireReceivedShares(
+      context, in: scene, revision: sceneRevision, admission: admission,
+      routeRevision: routeRevision)
     let client = ReceivedSharesClient(
       account: CloudAccount(
-        id: account.id, server: account.server, displayName: account.displayName))
+        id: account.id, server: account.server, displayName: account.displayName),
+      disallowsCellular: noCellular)
     let rows = try await checkedSearchResult(context: context) {
       try await perform(client, authorization) {
         try await self.requireReceivedShares(
-          context, in: scene, revision: sceneRevision, admission: admission)
+          context, in: scene, revision: sceneRevision, admission: admission,
+          routeRevision: routeRevision)
       }
     }
-    try requireReceivedShares(context, in: scene, revision: sceneRevision, admission: admission)
+    try requireReceivedShares(
+      context, in: scene, revision: sceneRevision, admission: admission,
+      routeRevision: routeRevision)
     return rows
   }
 
   private func requireReceivedShares(
     _ context: AccountSearchContext, in scene: AppLockSceneState.ID, revision: UUID,
-    admission: AppLockController.Admission
+    admission: AppLockController.Admission, routeRevision: UUID?
   ) throws {
     try appLock.require(admission)
     guard receivedSharesAreCurrent(context, in: scene),
+      routeRevision == nil || routeRevision == browsingConnectionRevision,
       appLock.activeSceneRevision(scene) == revision,
       selectedAccount?.id.utf8.elementsEqual(context.account.id.utf8) == true,
       selectedAccount?.server.absoluteString.utf8.elementsEqual(

@@ -57,11 +57,127 @@ final class OrdinaryFolderOfflineReviewTests: XCTestCase {
     }
   }
 
-  func testTwentyOneFilesMissingSelfAndDuplicateIDsAreRefused() async throws {
-    let files = (0..<21).map { row(root.url.appendingPathComponent("\($0).txt"), id: "\($0)") }
+  func testTwentyTwentyOneAndTwoHundredFiftyFilesUseBoundedBatchesAcrossSubfolders()
+    async throws
+  {
+    for (count, expectedBatches) in [
+      (20, [20]), (21, [20, 1]), (250, Array(repeating: 20, count: 12) + [10]),
+    ] {
+      let review = try await review(treeFixture(count: count))
+      let plan = try review.downloadPlan(using: [])
+      XCTAssertEqual(plan.batches.map(\.count), expectedBatches)
+      XCTAssertEqual(plan.batches.flatMap { $0 }.map(\.id), (0..<count).map(String.init))
+      XCTAssertEqual(plan.remainingCount, count)
+      XCTAssertEqual(plan.remainingBytes, Int64(count * 4))
+      XCTAssertEqual(plan.savedCount, 0)
+      let last = try XCTUnwrap(review.files.last)
+      XCTAssertEqual(
+        review.ancestorIDs(for: last), [Data(root.id.utf8), Data("nested".utf8)])
+    }
+  }
+
+  func testInterruptedReviewResumesFromCommittedCopiesAndPreservesFailedRefresh() async throws {
+    let location = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "raiun-offline-folder-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: location) }
+    let catalog = OfflineCatalog(root: location)
+    let initial = try await review(treeFixture(count: 21), account: pinAccount)
+    for item in initial.files.prefix(20) {
+      let receipt = OfflineRecord(accountID: pinAccount.id, item: item, spaceID: space.id)
+      let stage = try catalog.stagingURL(for: receipt)
+      try Data("data".utf8).write(to: stage)
+      _ = try catalog.commit(receipt, downloadedFile: stage)
+    }
+
+    let reopened = OfflineCatalog(root: location)
+    let resumed = try await review(treeFixture(count: 21), account: pinAccount)
+    let saved = try reopened.read(accountID: pinAccount.id)
+    let remaining = try resumed.downloadPlan(using: saved)
+    XCTAssertEqual(remaining.savedCount, 20)
+    XCTAssertEqual(remaining.batches.flatMap { $0 }.map(\.id), ["20"])
+    XCTAssertEqual(remaining.remainingBytes, 4)
+    XCTAssertTrue(try reopened.read(accountID: UUID().uuidString).isEmpty)
+
+    let changed = try await review(
+      treeFixture(count: 21, firstVersion: "\"v2\""), account: pinAccount)
+    let refresh = try changed.downloadPlan(using: saved)
+    XCTAssertEqual(refresh.savedCount, 19)
+    XCTAssertEqual(refresh.batches.flatMap { $0 }.map(\.id), ["0", "20"])
+    let previous = try XCTUnwrap(refresh.previousCopies[Data("0".utf8)])
+    let replacement = OfflineRecord(
+      accountID: pinAccount.id, item: changed.files[0], spaceID: space.id)
+    let damagedStage = try reopened.stagingURL(for: replacement)
+    try Data("short?".utf8).write(to: damagedStage)
+    XCTAssertThrowsError(
+      try reopened.commit(replacement, downloadedFile: damagedStage, replacing: previous))
+    XCTAssertEqual(try reopened.read(accountID: pinAccount.id), saved)
+    XCTAssertEqual(
+      try Data(contentsOf: reopened.fileURL(for: previous)), Data("data".utf8))
+  }
+
+  func testMovedFilePreservesItsOfflineCopyWhileOtherFilesRemainEligible() async throws {
+    let location = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "raiun-offline-folder-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: location) }
+    let catalog = OfflineCatalog(root: location)
+    let initial = try await review(treeFixture(count: 2), account: pinAccount)
+    let record = OfflineRecord(
+      accountID: pinAccount.id, item: initial.files[0], spaceID: space.id)
+    let staging = try catalog.stagingURL(for: record)
+    try Data("data".utf8).write(to: staging)
+    let oldFile = try catalog.commit(record, downloadedFile: staging)
+
+    let changed = try await review(
+      treeFixture(count: 2, firstName: "Renamed.txt"), account: pinAccount)
+    let inventory = try catalog.read(accountID: pinAccount.id)
+    let plan = try changed.downloadPlan(using: inventory)
+    XCTAssertEqual(plan.movedFiles.map(\.name), ["Renamed.txt"])
+    XCTAssertEqual(plan.savedCount, 0)
+    XCTAssertEqual(plan.remainingCount, 1)
+    XCTAssertEqual(plan.remainingBytes, 4)
+    XCTAssertEqual(plan.batches.flatMap { $0 }.map(\.id), ["1"])
+    XCTAssertEqual(plan.previousCopies[Data("0".utf8)], record)
+    XCTAssertEqual(try Data(contentsOf: oldFile), Data("data".utf8))
+    let duplicated = OfflineRecord(
+      accountID: pinAccount.id, item: record.item, spaceID: space.id)
+    XCTAssertThrowsError(try changed.downloadPlan(using: inventory + [duplicated])) {
+      XCTAssertEqual($0 as? OfflineCatalogError, .invalidRecord)
+    }
+  }
+
+  func testDownloadRequestRefusesReplacementOfAReviewedAncestor() async throws {
+    let nested = root.url.appendingPathComponent("Nested")
+    let file = nested.appendingPathComponent("file.txt")
+    let reviewed = CloudItem(
+      id: "file", name: "file.txt", url: file, isFolder: false, size: 4,
+      modifiedAt: nil, etag: "\"v1\"")
+    for nestedID in ["nested", "replacement"] {
+      let transport = SearchFixtureTransport([
+        SearchFixtures.spaces(),
+        report(
+          space.davRoot, id: space.rootItemID, children: [row(root.url, id: root.id, folder: true)]),
+        report(root.url, id: root.id, children: [row(nested, id: nestedID, folder: true)]),
+        report(nested, id: nestedID, children: [row(file, id: reviewed.id)]),
+      ])
+      let client = OpenCloudClient(account: SearchFixtures.account, transport: transport)
+      do {
+        let request = try await client.checkedDownloadRequest(
+          for: reviewed, in: space, credential: SearchFixtures.credential,
+          expectedAncestorIDs: [Data(root.id.utf8), Data("nested".utf8)])
+        XCTAssertEqual(nestedID, "nested")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "If-Match"), "\"v1\"")
+      } catch {
+        XCTAssertEqual(nestedID, "replacement")
+        XCTAssertEqual(error as? CloudError, .preconditionRequired)
+      }
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.map(\.httpMethod), ["GET", "PROPFIND", "PROPFIND", "PROPFIND"])
+    }
+  }
+
+  func testMissingSelfAndDuplicateIDsAreRefused() async throws {
     for final in [
-      report(root.url, id: root.id, children: files),
-      SearchFixtures.report([files[0]]),
+      SearchFixtures.report([row(root.url.appendingPathComponent("a.txt"), id: "a")]),
       report(
         root.url, id: root.id,
         children: [
@@ -70,6 +186,22 @@ final class OrdinaryFolderOfflineReviewTests: XCTestCase {
         ]),
     ] {
       await assertRefused(SearchFixtureTransport(try prefix() + [final]))
+    }
+  }
+
+  func testPartialOrDeniedInventoryCannotProduceADownloadPlan() async throws {
+    let href = root.url.appendingPathComponent("denied.txt").absoluteString
+    let denied =
+      "<d:response><d:href>\(href)</d:href><d:status>HTTP/1.1 403 Forbidden</d:status></d:response>"
+    let incomplete = report(root.url, id: root.id)
+    for response in [
+      report(root.url, id: root.id, children: [denied]),
+      HTTPResponse(status: incomplete.status, body: incomplete.body, link: "<next>; rel=\"next\""),
+    ] {
+      let transport = SearchFixtureTransport(try prefix() + [response])
+      await assertRefused(transport)
+      let requests = await transport.recorded()
+      XCTAssertEqual(requests.count, 5)
     }
   }
 
@@ -211,13 +343,38 @@ final class OrdinaryFolderOfflineReviewTests: XCTestCase {
     return HTTPResponse(status: response.status, body: response.body, url: endpoint)
   }
 
-  private func review(_ transport: SearchFixtureTransport) async throws
+  private func review(
+    _ transport: SearchFixtureTransport, account: CloudAccount = SearchFixtures.account
+  ) async throws
     -> OrdinaryFolderOfflineReview
   {
-    try await OpenCloudClient(account: SearchFixtures.account, transport: transport)
+    try await OpenCloudClient(account: account, transport: transport)
       .reviewOrdinaryFolderOffline(
         root, in: space, credential: SearchFixtures.credential,
         requireCurrent: {})
+  }
+
+  private func treeFixture(
+    count: Int, firstVersion: String = "\"v1\"", firstName: String = "0.txt"
+  ) throws
+    -> SearchFixtureTransport
+  {
+    let nested = root.url.appendingPathComponent("Nested")
+    return SearchFixtureTransport(
+      try prefix() + [
+        report(
+          root.url, id: root.id,
+          children: [
+            row(root.url.appendingPathComponent(firstName), id: "0", version: firstVersion),
+            row(nested, id: "nested", folder: true),
+          ]),
+        report(
+          nested, id: "nested",
+          children: (1..<count).map {
+            row(nested.appendingPathComponent("\($0).txt"), id: String($0))
+          }),
+        report(root.url, id: root.id),
+      ])
   }
 
   private func assertRefused(_ transport: SearchFixtureTransport) async {

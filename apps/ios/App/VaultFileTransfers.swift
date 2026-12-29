@@ -40,7 +40,7 @@
         case .reload: true
         case .verify(let id):
           if case .scanRecovery(let expected) = self { id == expected } else { true }
-        case .prepare, .send, .discard: !isRecovery
+        case .prepare, .prepareCloud, .send, .discard: !isRecovery
         }
       }
     }
@@ -48,6 +48,7 @@
     enum Action: Sendable {
       case reload
       case prepare(URL)
+      case prepareCloud(VaultCloudImport)
       case send(UUID)
       case discard(UUID)
       case verify(UUID)
@@ -69,7 +70,7 @@
       activity =
         switch action {
         case .reload: .checking
-        case .prepare: .preparing
+        case .prepare, .prepareCloud: .preparing
         case .send: .sending
         case .discard: .discarding
         case .verify: .verifying
@@ -121,7 +122,16 @@
         case .reload: break
         case .prepare(let url):
           guard review.ready == nil else { throw CancellationError() }
-          try await prepare(url)
+          let source = try VaultImportSource(url: url)
+          try await prepare(label: source.label) { file in
+            try await source.encrypt(
+              to: file, owner: owner, scope: scope, requireCurrent: { try await current() })
+          }
+        case .prepareCloud(let request):
+          guard review.ready == nil else { throw CancellationError() }
+          try await prepare(label: request.source.name) { file in
+            try await encrypt(request, to: file)
+          }
         case .send(let id), .discard(let id):
           guard let ready = review.ready, ready.id == id,
             let stage = try storage.preparedImport(slot), stage.receipt == ready.item.receipt,
@@ -157,6 +167,7 @@
         switch action {
         case .verify: next.notice = .uncertain
         case .prepare: next.notice = .invalidFile
+        case .prepareCloud: next.notice = .failed
         default: next.notice = .failed
         }
       }
@@ -210,11 +221,45 @@
       return .init(label: label, item: item, plaintextBytes: plaintextBytes)
     }
 
-    private func prepare(_ url: URL) async throws {
+    private func encrypt(_ request: VaultCloudImport, to file: URL) async throws -> Int64 {
+      let folder = request.folder.target
+      let source = request.source
+      guard folder.session.account.id.utf8.elementsEqual(account.id.utf8),
+        folder.session.account.server.absoluteString.utf8.elementsEqual(
+          account.server.absoluteString.utf8),
+        VaultCloudCopy.supports(source.length)
+      else { throw CancellationError() }
+      let credential = try await access()
+      try current()
+      let client = OpenCloudClient(account: account)
+      return try await VaultPhotoOriginalReader.withSpool(maximumBytes: source.length) { sink in
+        var data = try await client.folderSyncDownload(
+          name: source.name, expected: source.version, space: folder.space, folder: folder.folder,
+          folderID: folder.folderItemID, credential: credential,
+          requireCurrent: { try await current() })
+        defer { data.resetBytes(in: data.startIndex..<data.endIndex) }
+        try current()
+        try sink(data)
+      } consume: { reader, size in
+        try current()
+        guard size == source.length else { throw VaultImportSourceError.invalidStage }
+        let length = try await owner.encryptFile(
+          reader.fileDescriptor, expectedLength: size, to: file, scope: scope)
+        try current()
+        guard length == (try RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: size))
+        else { throw VaultImportSourceError.invalidStage }
+        try FileManager.default.setAttributes(
+          [.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path)
+        return size
+      }
+    }
+
+    private func prepare(label: String, encrypt: @MainActor (URL) async throws -> Int64)
+      async throws
+    {
       guard try storage.preparedImport(slot) == nil else { throw LocalStorageError.unavailable }
-      let source = try VaultImportSource(url: url)
       let proposal = try EncryptedVaultImport(
-        label: source.label, directory: directory, account: account)
+        label: label, directory: directory, account: account)
       let manager = FileManager.default
       let package = manager.temporaryDirectory.appendingPathComponent(
         "vault-preparation-" + UUID().uuidString, isDirectory: true)
@@ -223,9 +268,7 @@
         attributes: [.posixPermissions: 0o700, .protectionKey: FileProtectionType.complete])
       defer { try? manager.removeItem(at: package) }
       let file = package.appendingPathComponent("content")
-      let size = try await source.encrypt(
-        to: file, owner: owner, scope: scope,
-        requireCurrent: { try await current() })
+      let size = try await encrypt(file)
       try current()
       let receipt = try await proposal.prepare(
         ciphertext: file, plaintextBytes: size,

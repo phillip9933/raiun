@@ -867,7 +867,7 @@ enum AppLockSceneHost {
         })
       host.rootView = AnyView(
         RootView(
-          presentationObservation: presentationObservation,
+          presentationObservation: presentationObservation, incomingNote: container.incomingNote,
           admittedShortcutScene: {
             [weak self, weak host] in
             guard let self, let host else { return nil }
@@ -877,10 +877,11 @@ enum AppLockSceneHost {
               self.recordDockOwnerProbe(
                 admitted: admitted, presentationCurrent: presentationCurrent)
             #endif
-            guard presentationCurrent, self.privacy.isHidden, host.presentedViewController == nil,
-              self.window.rootViewController?.presentedViewController == nil
-            else { return nil }
-            return self.shortcutSceneEpoch
+            guard presentationCurrent, self.privacy.isHidden else { return nil }
+            return SavedShortcutPresentation(
+              epoch: self.shortcutSceneEpoch,
+              hasPresentation: host.presentedViewController != nil
+                || self.window.rootViewController?.presentedViewController != nil)
           }
         )
         .environmentObject(store).environmentObject(store.library)

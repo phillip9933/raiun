@@ -366,6 +366,9 @@ struct UploadItemView: View {
         ? String(localized: "A file with this name already exists in the destination.")
         : problem.localizedDescription
     case let problem as UploadAdmissionError: selection.message = problem.localizedDescription
+    case let problem as WiFiRouteNetwork.SetupError
+    where problem == .pairedWritesUnavailable:
+      selection.message = problem.localizedDescription
     case is CancellationError:
       conflict = nil
       selection.message = String(localized: "The destination check was cancelled.")

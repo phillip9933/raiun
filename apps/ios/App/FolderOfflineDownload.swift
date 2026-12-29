@@ -34,6 +34,8 @@ struct FolderOfflineDownloadAccess: Identifiable, Sendable {
     return false
   }
 
+  var accountID: String { session.account.id }
+
   @MainActor
   init(item: CloudItem, store: AppStore, scene: AppLockSceneState.ID) throws {
     guard item.isFolder, !item.isEncryptedBoundary,
@@ -86,13 +88,29 @@ struct FolderOfflineDownloadOffer: Identifiable, Sendable {
   let id = UUID()
   fileprivate let access: FolderOfflineDownloadAccess
   fileprivate let review: OrdinaryFolderOfflineReview
+  fileprivate let plan: OrdinaryFolderOfflineReview.DownloadPlan
   @MainActor fileprivate final class Use {
     var consumed = false
   }
   fileprivate let use: Use
 
   var count: Int { review.files.count }
-  var totalBytes: Int64 { review.totalBytes }
+  var savedCount: Int { plan.savedCount }
+  var remainingCount: Int { plan.remainingCount }
+  var remainingBytes: Int64 { plan.remainingBytes }
+  var movedFiles: [CloudItem] { plan.movedFiles }
+
+  /// Present only the reviewed subpath. Never display a DAV endpoint or use this label for lookup.
+  func relativeLabel(for file: CloudItem) -> String {
+    let folder = review.root.url.pathComponents
+    let path = file.url.pathComponents
+    guard path.count > folder.count, path.starts(with: folder) else { return file.name }
+    return path.dropFirst(folder.count).joined(separator: "/")
+  }
+
+  func currentPlan(in inventory: [OfflineRecord]) -> OrdinaryFolderOfflineReview.DownloadPlan? {
+    try? review.downloadPlan(using: inventory)
+  }
 
   func matches(_ pin: OfflineFolderPin) -> Bool {
     pin.accountID.utf8.elementsEqual(review.accountID.utf8)
@@ -141,19 +159,20 @@ extension AppStore {
         result.root.url.absoluteString.utf8.elementsEqual(pin.folderURL.absoluteString.utf8)
       else { throw CloudError.invalidResponse }
     }
-    return FolderOfflineDownloadOffer(access: access, review: result, use: .init())
+    let plan = try result.downloadPlan(using: library.offline)
+    return FolderOfflineDownloadOffer(access: access, review: result, plan: plan, use: .init())
   }
 
-  func pinReviewedOfflineFolder(_ offer: FolderOfflineDownloadOffer) throws {
+  func pinReviewedOfflineFolder(_ offer: FolderOfflineDownloadOffer) throws -> OfflineFolderPin {
     let access = offer.access
     try access.requireCurrent(in: self)
     guard !access.isPinReview else { throw CancellationError() }
     let review = offer.review
-    try library.pinOfflineFolder(
-      OfflineFolderPin(
-        accountID: review.accountID, spaceID: review.space.id, folderID: review.root.id,
-        folderURL: review.root.url, displayName: review.root.name),
-      admission: access.admission)
+    let pin = OfflineFolderPin(
+      accountID: review.accountID, spaceID: review.space.id, folderID: review.root.id,
+      folderURL: review.root.url, displayName: review.root.name)
+    try library.pinOfflineFolder(pin, admission: access.admission)
+    return pin
   }
 
   func unpinOfflineFolder(_ access: FolderOfflineDownloadAccess) throws {
@@ -162,58 +181,62 @@ extension AppStore {
     try library.unpinOfflineFolder(pin, admission: access.admission)
   }
 
-  func startFolderOffline(_ offer: FolderOfflineDownloadOffer) throws {
+  func startFolderOffline(
+    _ offer: FolderOfflineDownloadOffer, pin: OfflineFolderPin? = nil
+  ) throws {
     let access = offer.access
     try access.requireCurrent(in: self)
-    guard !offer.use.consumed, !ordinaryFileDownloads.running, offer.count > 0 else {
+    guard !offer.use.consumed, !ordinaryFileDownloads.running, offer.remainingCount > 0,
+      !library.hasPendingDownloadCleanup(accountID: access.accountID),
+      pin.map(offer.matches) ?? true,
+      try offer.review.downloadPlan(using: library.offline) == offer.plan
+    else {
       throw CancellationError()
     }
     let requireCurrent: @MainActor @Sendable () throws -> Void = { [weak self] in
       guard let self else { throw CancellationError() }
       try access.requireCurrent(in: self)
+      if let pin, !self.library.offlineFolderPins.contains(pin) { throw CancellationError() }
     }
     let account = access.session.account
     let space = offer.review.space
-    let originalCopies = access.isPinReview ? library.offline : []
     let driver = OrdinaryFileBatchDownload.Driver(
       requireCurrent: requireCurrent,
       enqueue: { [weak self] item in
         guard let self else { throw CancellationError() }
-        let initial = Self.folderDownloadCopies(
-          originalCopies, of: item, in: space, account: account)
-        guard initial.count <= 1,
-          initial.first.map({
-            $0.item.url.absoluteString.utf8.elementsEqual(item.url.absoluteString.utf8)
-          }) ?? true
-        else { throw OfflineCatalogError.invalidRecord }
+        let previous = offer.plan.previousCopies[Data(item.id.utf8)]
+        guard let ancestors = offer.review.ancestorIDs(for: item) else {
+          throw CloudError.invalidResponse
+        }
+        let expected = previous.map { [$0] } ?? []
         guard
           let transfer = try await self.enqueueCheckedOfflineDownload(
-            item, in: space, account: account, replacing: initial.first,
+            item, in: space, account: account,
+            expecting: previous.map(OfflineCatalog.ExistingCopy.exact) ?? .absent,
+            expectedAncestorIDs: ancestors,
             requireCurrent: { [weak self] in
               try requireCurrent()
-              if access.isPinReview {
-                guard let self,
-                  Self.folderDownloadCopies(
-                    self.library.offline, of: item, in: space, account: account)
-                    == initial
-                else { throw CancellationError() }
-              }
+              guard let self,
+                Self.folderDownloadCopies(
+                  self.library.offline, of: item, in: space, account: account)
+                  == expected
+              else { throw CancellationError() }
             })
         else { throw CloudError.invalidResponse }
         return transfer
       })
     offer.use.consumed = true
     try ordinaryFileDownloads.startObserved(
-      items: offer.review.files, driver: driver, scopeID: offer.id, store: self)
+      batches: offer.plan.batches, driver: driver, scopeID: offer.id, store: self)
   }
 
   private static func folderDownloadCopies(
     _ records: [OfflineRecord], of item: CloudItem, in space: CloudSpace, account: SavedAccount
   ) -> [OfflineRecord] {
     records.filter {
-      $0.accountID.utf8.elementsEqual(account.id.utf8)
-        && $0.spaceID.utf8.elementsEqual(space.id.utf8)
-        && $0.item.id.utf8.elementsEqual(item.id.utf8)
+      // Use the catalog's grouping semantics so a spelling alias cannot
+      // silently become a replacement while this review is open.
+      $0.accountID == account.id && $0.spaceID == space.id && $0.item.id == item.id
     }
   }
 }

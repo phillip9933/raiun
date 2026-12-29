@@ -1,7 +1,7 @@
 import Foundation
 
 public enum OIDCClientIDSource: String, Codable, Hashable, Sendable {
-  case advertised, administrator
+  case advertised, administrator, dynamic
 }
 
 public struct OIDCConfiguration: Hashable, Sendable {
@@ -31,22 +31,26 @@ public enum OIDCDiscoveryError: Error, Equatable, Sendable, LocalizedError {
     case .unsupportedFlow:
       "This identity provider does not support the required secure sign-in flow."
     case .clientIDRequired(true):
-      "This server offers dynamic client registration, which Raiun iOS does not yet use. Enter an administrator-provided iOS client ID."
+      "Raiun could not register for browser sign-in. In Administrator settings, enter an iOS client ID registered for app.raiun.ios:/oauth."
     case .clientIDRequired(false):
       "Enter an administrator-provided iOS client ID registered for app.raiun.ios:/oauth."
     }
   }
 }
 
-/// Unauthenticated metadata discovery only. Browser authorization and token operations
-/// belong to an established OAuth library. This type performs no client registration.
+/// Unauthenticated metadata discovery and public client registration. Browser
+/// authorization and token exchange belong to AppAuth.
 public struct OIDCDiscovery: Sendable {
   private let transport: any HTTPTransport
+  private let clientRegistration: OIDCPublicClientRegistration
   private static let maximumMetadataBytes = 256 * 1_024
   private static let standardIssuerRelation = "http://openid.net/specs/connect/1.0/issuer"
   private static let legacyIssuerRelation = "http://opencloud.eu/ns/oidc/issuer"
 
-  public init(transport: any HTTPTransport = URLSessionTransport()) { self.transport = transport }
+  public init(transport: any HTTPTransport = URLSessionTransport()) {
+    self.transport = transport
+    clientRegistration = OIDCPublicClientRegistration(transport: transport)
+  }
 
   public func discover(server: URL, administratorClientID: String? = nil) async throws
     -> OIDCConfiguration
@@ -76,6 +80,9 @@ public struct OIDCDiscovery: Sendable {
     let authorization = try Self.endpoint(metadata.authorizationEndpoint)
     let token = try Self.endpoint(metadata.tokenEndpoint)
     let registration = try metadata.registrationEndpoint.map { try Self.endpoint($0) }
+    let scopes = try webFinger?.scopes ?? metadata.scopes?.validated(grouped: false) ?? []
+    var requestedScopes = scopes.isEmpty ? ["openid", "profile"] : scopes
+    try Task.checkCancellation()
     let advertisedClientID = webFinger?.clientID
     let clientID: String
     let source: OIDCClientIDSource
@@ -87,15 +94,25 @@ public struct OIDCDiscovery: Sendable {
     {
       clientID = try Self.metadataString(administratorClientID)
       source = .administrator
+    } else if let registration {
+      do { try OAuthCallbackPolicy.validateAuthorizationEndpoint(authorization) } catch {
+        throw OIDCDiscoveryError.invalidMetadata
+      }
+      let registered = try await clientRegistration.resolve(
+        endpoint: registration, server: canonicalServer, issuer: issuer,
+        authorization: authorization, token: token,
+        requestsRefreshToken: metadata.requestsRefreshToken)
+      clientID = registered.id
+      if !registered.acceptsRefresh { requestedScopes.removeAll { $0 == "offline_access" } }
+      source = .dynamic
     } else {
-      throw OIDCDiscoveryError.clientIDRequired(dynamicRegistrationAvailable: registration != nil)
+      throw OIDCDiscoveryError.clientIDRequired(dynamicRegistrationAvailable: false)
     }
-    let scopes = try webFinger?.scopes ?? metadata.scopes?.validated(grouped: false) ?? []
     try Task.checkCancellation()
     return OIDCConfiguration(
       server: canonicalServer, issuer: issuer, authorizationEndpoint: authorization,
       tokenEndpoint: token, registrationEndpoint: registration, clientID: clientID,
-      clientIDSource: source, scopes: scopes.isEmpty ? ["openid", "profile"] : scopes,
+      clientIDSource: source, scopes: requestedScopes.isEmpty ? ["openid"] : requestedScopes,
       authorizationResponseIssParameterSupported: metadata.issuerResponseSupported)
   }
 
@@ -253,6 +270,9 @@ private struct ProviderMetadata: Decodable, Sendable {
   private let responseTypes: [String]?
   private let grantTypes: [String]?
   private let challengeMethods: [String]?
+
+  // An omitted grant list does not advertise the refresh_token grant.
+  var requestsRefreshToken: Bool { grantTypes?.contains("refresh_token") == true }
 
   enum CodingKeys: String, CodingKey {
     case issuer

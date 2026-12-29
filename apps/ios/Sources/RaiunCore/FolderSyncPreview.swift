@@ -323,7 +323,7 @@ public final class FolderSyncPreview: Identifiable {
         else { return nil }
         identities = [.local(id), .remote(Data(copy.remote.resourceID.utf8))]
         sibling = copy.destinationName
-      case .restoreCloud, .restoreDevice: return nil
+      case .restoreCloud, .restoreDevice, .saveCloudRecoveryCopy: return nil
       }
     }
 
@@ -361,7 +361,9 @@ public final class FolderSyncPreview: Identifiable {
     case .suggestDownload(let remote, let local): (local, remote)
     case .offerLocalEdit(let local, let previous): (local, previous.remote)
     case .offerServerCopy(let copy): (copy.local, copy.remote)
-    case .offerDeviceRestore(let saved), .offerCloudRestore(let saved): (saved.local, saved.remote)
+    case .offerDeviceRestore(let saved), .offerCloudRestore(let saved),
+      .offerCloudRecoveryCopy(let saved):
+      (saved.local, saved.remote)
     default: (row.match?.local, row.match?.remote)
     }
   }
@@ -548,6 +550,7 @@ public final class FolderSyncPreview: Identifiable {
     case download(FolderSyncDecision.Remote)
     case restoreDevice(FolderSyncDecision.Remote, matching: FolderSyncDecision.Local)
     case restoreCloud(FolderSyncDecision.Local, previous: FolderSyncDecision.Remote)
+    case saveCloudRecoveryCopy(FolderSyncDecision.Baseline)
     case saveServerCopy(FolderSyncDecision.ServerCopy)
   }
 
@@ -579,6 +582,11 @@ public final class FolderSyncPreview: Identifiable {
     case .suggestDownload(let remote, nil): return .download(remote)
     case .offerDeviceRestore(let saved): return .restoreDevice(saved.remote, matching: saved.local)
     case .offerCloudRestore(let saved): return .restoreCloud(saved.local, previous: saved.remote)
+    case .offerCloudRecoveryCopy(let saved):
+      guard FolderSyncReview.validLocalEditName(row.name), saved.local.providerIdentity != nil,
+        saved.local.size != nil
+      else { return nil }
+      return .saveCloudRecoveryCopy(saved)
     case .offerServerCopy(let copy):
       guard let expected = FolderSyncReview.serverCopyName(for: row.name, remote: copy.remote),
         expected.utf8.elementsEqual(copy.destinationName.utf8)

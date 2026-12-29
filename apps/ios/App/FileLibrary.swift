@@ -310,9 +310,13 @@ final class FileLibrary: ObservableObject {
     visibleFolderPins = []
     guard let accountID, isAccountAdmitted(accountID) else { return }
     do {
-      let inventory = try catalog().readInventory(accountID: accountID)
+      let inventory = try catalog().visibleInventory(accountID: accountID)
       visibleOffline = inventory.files
       visibleFolderPins = inventory.folderPins
+      if inventory.cleanupPending {
+        pendingDownloadCleanupAccounts.insert(accountID)
+        refreshLocalRecoveryAccounts()
+      }
     } catch {
       message = "Saved files could not be opened. Unlock your device and try again."
     }
@@ -323,19 +327,30 @@ final class FileLibrary: ObservableObject {
     admittedAccounts.insert(accountID)
   }
 
+  func hasPendingDownloadCleanup(accountID: String) -> Bool {
+    accessController.contentIsReady && pendingDownloadCleanupAccounts.contains(accountID)
+  }
+
+  enum DownloadPublicationRecovery { case cleanupPending, uncertain }
+
   @discardableResult
   func download(
     item: CloudItem, space: CloudSpace, account: SavedAccount, request: URLRequest,
     using browsingDownloader: FileDownloader? = nil,
     continuationIsCurrent: (@MainActor @Sendable () -> Bool)? = nil,
     requireCurrent: (@MainActor @Sendable () throws -> Void)? = nil,
-    replacing expectedPrevious: OfflineRecord? = nil,
+    expecting previous: OfflineCatalog.ExistingCopy = .unrestricted,
+    onPublicationRecovery: (@MainActor (DownloadPublicationRecovery) -> Void)? = nil,
     onSettled: (@MainActor (TransferEntry.Status) -> Void)? = nil
   ) -> String? {
     guard let admission = try? accessController.captureAdmission(),
       admittedAccounts.contains(account.id), !Task.isCancelled, !item.isFolder,
       let length = item.size, let etag = item.etag
     else { return nil }
+    guard !hasPendingDownloadCleanup(accountID: account.id) else {
+      message = String(localized: "Retry local cleanup")
+      return nil
+    }
     guard
       !history.contains(where: {
         $0.accountID == account.id && $0.item.id == item.id && $0.space.id == space.id
@@ -389,12 +404,30 @@ final class FileLibrary: ObservableObject {
             }
             try requireAdmission(account.id, admission: admission)
             try requireCurrent?()
-            _ = try catalog.commit(record, downloadedFile: staging, replacing: expectedPrevious)
+            guard !hasPendingDownloadCleanup(accountID: account.id) else {
+              throw OfflineCatalogError.cleanupFailed
+            }
+            let (_, inventory) = try catalog.publishDownload(
+              record, downloadedFile: staging, expecting: previous)
             settledStatus = .completed
+            if activeAccountID == account.id {
+              visibleOffline = inventory.files
+              visibleFolderPins = inventory.folderPins
+            }
             finish(id: entry.id, status: .completed)
-            if activeAccountID == account.id { selectAccount(account.id) }
+            if inventory.cleanupPending {
+              pendingDownloadCleanupAccounts.insert(account.id)
+              onPublicationRecovery?(.cleanupPending)
+              message = String(
+                localized:
+                  "The file was saved offline. Use Retry local cleanup to finish removing the previous copy."
+              )
+            }
           } catch {
-            if error as? FileDownloadError == .cleanupFailed {
+            let catalogError = error as? OfflineCatalogError
+            if error as? FileDownloadError == .cleanupFailed
+              || catalogError == .cleanupFailed || catalogError == .publicationUncertain
+            {
               pendingDownloadCleanupAccounts.insert(account.id)
             }
             // Only this transfer owns this staging destination.
@@ -407,6 +440,13 @@ final class FileLibrary: ObservableObject {
             }
             settledStatus = Task.isCancelled || error is CancellationError ? .cancelled : .failed
             finish(id: entry.id, status: settledStatus)
+            if catalogError == .publicationUncertain {
+              onPublicationRecovery?(.uncertain)
+              message = String(
+                localized:
+                  "Raiun could not verify whether the file was saved. Retry local cleanup before downloading again."
+              )
+            }
           }
         })
       return entry.id
@@ -914,7 +954,13 @@ final class FileLibrary: ObservableObject {
         failed = true
       } else {
         do {
-          try catalog().discardInterruptedDownloads(accountID: accountID)
+          let catalog = try catalog()
+          try catalog.discardInterruptedDownloads(accountID: accountID)
+          let inventory = try catalog.readInventory(accountID: accountID)
+          if activeAccountID == accountID {
+            visibleOffline = inventory.files
+            visibleFolderPins = inventory.folderPins
+          }
           pendingDownloadCleanupAccounts.remove(accountID)
         } catch { failed = true }
       }

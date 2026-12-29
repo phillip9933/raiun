@@ -58,16 +58,27 @@ enum LocalImageTextSearch {
   }
 
   struct Budget {
+    enum Source {
+      case image, pdf
+
+      var maximumBytes: Int64 {
+        switch self {
+        case .image: LocalImageTextSearch.maximumSourceBytes
+        case .pdf: LocalPDFTextSearch.maximumSourceBytes
+        }
+      }
+    }
+
     private var remainingCount = 8
     private var remainingBytes: Int64 = 32 * 1_024 * 1_024
     private var remainingPixels = 32_000_000
     private var runDeadline: ContinuousClock.Instant?
 
-    mutating func reserve(bytes: Int64) throws {
+    mutating func reserve(bytes: Int64, source: Source = .image) throws {
       let now = ContinuousClock.now
       let deadline = runDeadline ?? now.advanced(by: .seconds(20))
       guard bytes > 0 else { throw Failure.invalidImage }
-      guard remainingCount > 0, bytes <= maximumSourceBytes, bytes <= remainingBytes,
+      guard remainingCount > 0, bytes <= source.maximumBytes, bytes <= remainingBytes,
         now < deadline
       else { throw Failure.limitReached }
       remainingCount -= 1

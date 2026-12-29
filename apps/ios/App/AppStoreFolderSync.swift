@@ -250,7 +250,8 @@ extension AppStore {
       return try pair.compare(
         local: local, remote: remote, offerCloudRestore: client.supportsAtomicSyncCreation,
         // Pending writes require a separate manual decision. A group may never retry one.
-        offerLocalEdits: true, path: scope.path, automatic: automatic || grouped)
+        offerLocalEdits: true, path: scope.path, automatic: automatic || grouped,
+        offerCloudRecovery: !automatic && !grouped)
     }
     try requireSync(scope)
     guard try syncPairs(scope.session).revision == revision else {
@@ -277,9 +278,15 @@ extension AppStore {
       let fresh = try await self.compare(scope, revision: preview.revision)
       try self.requireSync(scope)
       try preview.confirm(row, against: fresh)
-      _ = try await self.copySyncFile(
-        row.name, copy: copy, scope: scope, revision: preview.revision, admission: admission,
-        deadline: preview.expires)
+      if case .saveCloudRecoveryCopy(let baseline) = copy {
+        try await self.saveCloudSyncRecoveryCopy(
+          name: row.name, baseline: baseline, scope: scope, revision: preview.revision,
+          deadline: preview.expires, admission: admission)
+      } else {
+        _ = try await self.copySyncFile(
+          row.name, copy: copy, scope: scope, revision: preview.revision, admission: admission,
+          deadline: preview.expires)
+      }
       return FolderBackupSummary()
     }
     _ = try await withTaskCancellationHandler {
@@ -477,6 +484,8 @@ extension AppStore {
     }
     let verified: FolderSyncDecision.Baseline
     switch copy {
+    case .saveCloudRecoveryCopy:
+      throw FolderSyncPreview.Failure.manual
     case .upload(let local), .restoreCloud(let local, _), .uploadEdit(let local, _):
       if case .restoreCloud = copy, !client.supportsAtomicSyncCreation {
         throw FolderSyncPreview.Failure.stale

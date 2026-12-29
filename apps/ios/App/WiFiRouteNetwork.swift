@@ -12,9 +12,19 @@ final class WiFiRouteNetwork {
   private(set) var pathRevision = UUID()
   private var initialPathWaiters: [UUID: AsyncStream<Void>.Continuation] = [:]
 
-  enum SetupError: Error {
-    case permissionRequested, permission, unavailable, differentNetwork, incompatibleCertificate
-    case failedTest
+  enum SetupError: LocalizedError {
+    case permissionRequested, permission, unavailable, differentNetwork
+    case failedTest, pairedReadTestFailed, pairedWritesUnavailable
+
+    var errorDescription: String? {
+      if self == .pairedWritesUnavailable {
+        return String(
+          localized:
+            "File changes are unavailable while both the local Wi-Fi address and the client certificate are enabled."
+        )
+      }
+      return nil
+    }
   }
 
   func observe() {

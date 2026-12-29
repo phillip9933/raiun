@@ -71,6 +71,20 @@
         requireCurrent: {}, ticket: ClientCertificateProbeTicket())
       XCTAssertEqual(noChallenge, .noClientCertificateChallenge(statusCode: 200))
 
+      let requiredOnPlain = try FileBrowsingClientCertificate(
+        server: fixture.plain, pkcs12: pkcs12, passphrase: fixture.passphrase)
+      let requiredBrowsingClient = OpenCloudClient(
+        account: CloudAccount(id: "plain", server: fixture.plain, displayName: "Plain"),
+        transport: FileBrowsingConnectionTransport(
+          server: fixture.plain, disallowsCellular: true, certificate: requiredOnPlain,
+          requireCurrent: {}))
+      do {
+        _ = try await requiredBrowsingClient.listSpaces(credential: authorization)
+        XCTFail("A configured identity must not accept reads without a certificate challenge.")
+      } catch let error as CloudError {
+        XCTAssertEqual(error, .invalidResponse)
+      }
+
       let redirect = try ClientCertificateProbe(server: fixture.redirect)
       do {
         _ = try await redirect.check(

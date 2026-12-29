@@ -194,8 +194,11 @@ def inspect_bundle(bundle, checkout):
     evidence["share_extension"] = inspect_share_extension(bundle, info)
     evidence["quick_actions"] = inspect_actions_widget(bundle, info)
     document_keys = ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace")
-    if any(info.get(key, False) is not False for key in document_keys):
+    if info.get("UIFileSharingEnabled", False) is not False:
         raise ValueError("Normal app builds must not expose their Documents directory")
+    for key in ("LSSupportsOpeningDocumentsInPlace", "CFBundleDocumentTypes", "UTImportedTypeDeclarations"):
+        if info.get(key) != source_info.get(key):
+            raise ValueError("Compiled document handling differs from source")
     evidence["documents_visibility"] = {key: info.get(key, False) for key in document_keys}
     primary_icon = info.get("CFBundleIcons", {}).get("CFBundlePrimaryIcon", {})
     if primary_icon.get("CFBundleIconName") != "AppIcon" or not primary_icon.get("CFBundleIconFiles"):

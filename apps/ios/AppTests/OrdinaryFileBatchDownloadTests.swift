@@ -86,6 +86,68 @@ final class OrdinaryFileBatchDownloadTests: XCTestCase {
     XCTAssertTrue(backend.cancelled.isEmpty)
   }
 
+  func testPublicationCleanupStopsBatchWithoutCountingTheSavedCopyAsFailed() async throws {
+    let backend = BatchDownloadDriver()
+    let batch = OrdinaryFileBatchDownload()
+    let work = try batch.start(items: files(), driver: backend.driver)
+    try await wait { backend.enqueued == ["one"] }
+    backend.finish("one", .savedWithCleanupPending)
+    let result = await work.value
+    XCTAssertEqual(result.saved, 1)
+    XCTAssertEqual(result.failed, 0)
+    XCTAssertEqual(result.notStarted, 2)
+    XCTAssertTrue(result.cleanupPending)
+    XCTAssertFalse(result.publicationUncertain)
+    XCTAssertEqual(backend.enqueued, ["one"])
+  }
+
+  func testUncertainPublicationStopsBatchWithoutCountingTheFileAsSaved() async throws {
+    let backend = BatchDownloadDriver()
+    let batch = OrdinaryFileBatchDownload()
+    let work = try batch.start(items: files(), driver: backend.driver)
+    try await wait { backend.enqueued == ["one"] }
+    backend.finish("one", .publicationUncertain)
+    let result = await work.value
+    XCTAssertEqual(result.saved, 0)
+    XCTAssertEqual(result.failed, 0)
+    XCTAssertEqual(result.notStarted, 2)
+    XCTAssertTrue(result.publicationUncertain)
+    XCTAssertEqual(backend.enqueued, ["one"])
+  }
+
+  func testFolderRunCrossesBatchBoundaryAndCancelsOnlyTheActiveFile() async throws {
+    let backend = BatchDownloadDriver()
+    let download = OrdinaryFileBatchDownload()
+    let items = folderFiles()
+    for item in items.prefix(20) { backend.finish(item.id, .saved) }
+    let work = try download.start(
+      batches: [Array(items.prefix(20)), Array(items.dropFirst(20))], driver: backend.driver)
+    try await wait { backend.enqueued.count == 21 }
+    download.cancel()
+    let result = await work.value
+    XCTAssertEqual(result.saved, 20)
+    XCTAssertEqual(result.cancelled, 1)
+    XCTAssertEqual(result.notStarted, 1)
+    XCTAssertEqual(backend.cancelled, [items[20].id])
+    XCTAssertEqual(backend.enqueued, items.prefix(21).map(\.id))
+  }
+
+  func testLosingAccessWhileLastFileOfBatchSettlesPreventsNextBatch() async throws {
+    let backend = BatchDownloadDriver()
+    let download = OrdinaryFileBatchDownload()
+    let items = folderFiles()
+    for item in items.prefix(19) { backend.finish(item.id, .saved) }
+    let work = try download.start(
+      batches: [Array(items.prefix(20)), Array(items.dropFirst(20))], driver: backend.driver)
+    try await wait { backend.enqueued.count == 20 }
+    backend.current = false
+    backend.finish(items[19].id, .saved)
+    let result = await work.value
+    XCTAssertEqual(result.saved, 20)
+    XCTAssertEqual(result.notStarted, 2)
+    XCTAssertEqual(backend.enqueued, items.prefix(20).map(\.id))
+  }
+
   func testAuthorityChangeAfterFirstSuccessNeverEnqueuesTheNextFile() async throws {
     let backend = BatchDownloadDriver()
     let batch = OrdinaryFileBatchDownload()
@@ -174,6 +236,15 @@ final class OrdinaryFileBatchDownloadTests: XCTestCase {
     ["one", "two", "three"].map {
       CloudItem(
         id: $0, name: "Same name.txt", url: URL(string: "https://cloud.example.invalid/\($0).txt")!,
+        isFolder: false, size: 4, modifiedAt: nil, etag: "\"v1\"")
+    }
+  }
+
+  private func folderFiles() -> [CloudItem] {
+    (0..<22).map {
+      CloudItem(
+        id: String($0), name: "\($0).txt",
+        url: URL(string: "https://cloud.example.invalid/folder/\($0).txt")!,
         isFolder: false, size: 4, modifiedAt: nil, etag: "\"v1\"")
     }
   }

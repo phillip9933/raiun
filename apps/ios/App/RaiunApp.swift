@@ -48,7 +48,6 @@ struct RaiunApp: App {
         .environmentObject(store.library)
         .modifier(RaiunPaletteScope())
         .preferredColorScheme(preferredScheme)
-        .onOpenURL { store.resumeOAuth(url: $0) }
     }
     .backgroundTask(.appRefresh(BackupCheckBackgroundRuntime.identifier)) { [store] in
       await store.runScheduledBackgroundBackupCheck()

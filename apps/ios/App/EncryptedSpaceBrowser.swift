@@ -967,7 +967,7 @@
           permit: permit, in: store)
         return
       }
-      if let format = VaultStillImage.Format(fileName: name) {
+      if let format = EncryptedStillImageFormat(fileName: name) {
         guard imageIsCurrent(presentation, ownerScene: ownerScene, in: store) else { return }
         previewImage(
           file, name: name, format: format, directory: directory, session: active,
@@ -1001,7 +1001,7 @@
     }
 
     private func previewImage(
-      _ file: EncryptedFile, name: String, format: VaultStillImage.Format,
+      _ file: EncryptedFile, name: String, format: EncryptedStillImageFormat,
       directory: EncryptedDirectory, session: Session, retained: EncryptedFileCiphertext?,
       permit: Admission, in store: AppStore
     ) {
@@ -3399,7 +3399,7 @@
     }
 
     func exportVaultFile(
-      _ row: UUID, to folder: URL, presentation: UUID,
+      _ row: UUID, to target: VaultFileExport.Destination, presentation: UUID,
       ownerScene: AppLockSceneState.ID?, in store: AppStore
     ) {
       guard !store.isUITest, imageIsCurrent(presentation, ownerScene: ownerScene, in: store),
@@ -3413,6 +3413,11 @@
       let route = directories
       let source = item.entry
       guard let expectedETag = source.strongETag else { return }
+      if case .cloud(let destination) = target {
+        guard store.allowsVaultCloudCopy, destination.folder.scope.scene == ownerScene,
+          store.scanDestinationIsCurrent(destination.folder.target, choice: destination.folder)
+        else { return }
+      }
       let label = item.row.name
       fileActivity = .saving
       phase = .loading
@@ -3429,10 +3434,20 @@
           let storage = try AccountStorage().offlineVaultFileStore(account: permit.context.account)
           let destination = try storage.vaultDownloadDirectory()
           try await VaultFileExport.save(
-            download, name: label, to: folder,
+            download, name: label, to: target,
             directory: destination, proof: active.proof.opaqueProof,
             account: account, credential: credential, owner: active.owner, scope: active.scope,
-            requireSession: { try await self.requireImage(permit, in: store) },
+            requireSession: {
+              try await MainActor.run {
+                try self.requireImage(permit, in: store)
+                if case .cloud(let destination) = target {
+                  guard store.allowsVaultCloudCopy, destination.folder.scope.scene == ownerScene,
+                    store.scanDestinationIsCurrent(
+                      destination.folder.target, choice: destination.folder)
+                  else { throw CancellationError() }
+                }
+              }
+            },
             progress: downloadProgress(for: permit, in: store, then: .saving),
             recheck: {
               let current = try await self.recheckWriteRoute(
@@ -3452,7 +3467,10 @@
                 })
               else { throw EncryptedSpaceProofError.staleLocator }
             })
-          outcome = .saved
+          switch target {
+          case .files: outcome = .saved
+          case .cloud: outcome = .cloudCopy
+          }
         } catch OCNoteExportError.destinationExists {
           outcome = .occupied
         } catch OCNoteExportError.publishUncertain {
@@ -3529,6 +3547,11 @@
           try self.requireImage(permit, in: store)
           guard self.transferReview?.id == reviewID, case .vaultTransfers = self.phase else {
             throw CancellationError()
+          }
+          if case .prepareCloud(let request) = action {
+            guard store.allowsVaultCloudCopy, request.folder.scope.scene == permit.imageScene?.id,
+              store.scanDestinationIsCurrent(request.folder.target, choice: request.folder)
+            else { throw CancellationError() }
           }
         }
         do {
@@ -4293,7 +4316,7 @@
             try requireReader(permit, in: store)
             pdfCiphertext = ciphertext
             phase = .pdfPreview(name: row.name, page: first)
-          } else if let format = VaultStillImage.Format(fileName: row.name) {
+          } else if let format = EncryptedStillImageFormat(fileName: row.name) {
             let image = try await active.owner.withDecodedContent(
               ciphertext.bytes, expectedPlaintextLength: ciphertext.expectedPlaintextBytes,
               scope: active.scope, media: true
@@ -4330,7 +4353,7 @@
     }
 
     private static func supportsMedia(_ name: String) -> Bool {
-      VaultStillImage.Format(fileName: name) != nil || isVaultPDF(name)
+      EncryptedStillImageFormat(fileName: name) != nil || isVaultPDF(name)
     }
   }
   extension EncryptedSpaceBrowser {

@@ -187,7 +187,14 @@ struct LocalTextDraftsView: View {
       recoverySections
       ExistingDocumentDraftRows(
         access: access, inventory: existingDrafts, failed: existingDraftsError,
-        openDraftFolder: openDraftFolder, refresh: refreshExistingDrafts)
+        openDraftFolder: openDraftFolder, refresh: refreshExistingDrafts
+      ) { summary in
+        do {
+          session = try store.resumeDocumentDraft(summary, access: access)
+        } catch {
+          refreshChangedDrafts()
+        }
+      }
       if let inventory {
         if inventory.unreadableCount > 0 {
           Section { Text("Some drafts could not be read.") }
@@ -579,32 +586,37 @@ private struct NewTextDraftEditor: View {
     Form {
       TextDraftOriginSection(
         account: store.selectedAccount?.displayName ?? "", server: session.origin.server,
-        space: session.origin.spaceName, folder: session.origin.folderName)
-      Section {
-        TextField("File name", text: edit($name, field: .name))
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .focused($focused, equals: .name)
-          .disabled(publishing)
-          .accessibilityIdentifier("text-draft.name")
-        if name.isEmpty,
-          let suggestion = QuickNoteName.suggestion(String(decoding: text, as: UTF8.self))
-        {
-          Button {
-            edit($name, field: .name).wrappedValue = suggestion
-          } label: {
-            Label {
-              Text(verbatim: suggestion).lineLimit(1)
-            } icon: {
-              Image(systemName: "wand.and.stars")
+        space: session.origin.spaceName,
+        folder: session.resumed?.summary.folder ?? session.origin.folderName)
+      if let draft = session.resumed {
+        Text(verbatim: draft.summary.filename).font(.headline)
+      } else {
+        Section {
+          TextField("File name", text: edit($name, field: .name))
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($focused, equals: .name)
+            .disabled(publishing)
+            .accessibilityIdentifier("text-draft.name")
+          if name.isEmpty,
+            let suggestion = QuickNoteName.suggestion(String(decoding: text, as: UTF8.self))
+          {
+            Button {
+              edit($name, field: .name).wrappedValue = suggestion
+            } label: {
+              Label {
+                Text(verbatim: suggestion).lineLimit(1)
+              } icon: {
+                Image(systemName: "wand.and.stars")
+              }
             }
+            .accessibilityHint("Use the first line as the file name")
+            .disabled(publishing)
           }
-          .accessibilityHint("Use the first line as the file name")
-          .disabled(publishing)
+          inputRejection(.name)
+        } footer: {
+          Text(nameHelp)
         }
-        inputRejection(.name)
-      } footer: {
-        Text(nameHelp)
       }
       Section(documentLabel) {
         if let markdownPreview {
@@ -678,7 +690,7 @@ private struct NewTextDraftEditor: View {
       } footer: {
         Text("The editor supports files up to 256 KiB.")
       }
-      if let revision {
+      if let revision, session.resumed == nil {
         PlainTextDraftPublicationSection(
           session: session, revision: revision, current: current, dirty: dirty,
           dismissKeyboard: { focused = nil }, publishing: $publishing)
@@ -737,7 +749,13 @@ private struct NewTextDraftEditor: View {
   private func restore() {
     guard current, !loaded else { return }
     loaded = true
-    if let saved = session.saved {
+    if let draft = session.resumed {
+      revision = draft.summary.id
+      savedName = Data(draft.summary.filename.utf8)
+      savedText = draft.body
+      name = savedName
+      text = savedText
+    } else if let saved = session.saved {
       revision = saved.summary.revision
       savedName = Data(saved.summary.basename.utf8)
       savedText = saved.body
@@ -790,10 +808,14 @@ private struct NewTextDraftEditor: View {
     guard current, !publishing, rejectedFields.isEmpty else { return false }
     focused = nil
     do {
-      let saved = try store.saveLocalTextDraft(
-        baseName: String(decoding: name, as: UTF8.self),
-        text: String(decoding: text, as: UTF8.self), in: session, revision: revision)
-      revision = saved.summary.revision
+      if session.resumed != nil {
+        revision = try store.saveResumedDraft(session, body: text, revision: revision)
+      } else {
+        let saved = try store.saveLocalTextDraft(
+          baseName: String(decoding: name, as: UTF8.self),
+          text: String(decoding: text, as: UTF8.self), in: session, revision: revision)
+        revision = saved.summary.revision
+      }
       savedName = name
       savedText = text
       failure = nil

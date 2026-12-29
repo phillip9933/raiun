@@ -1182,6 +1182,7 @@ final class AppStore: ObservableObject {
   func connectWithBrowser(
     server: String, administratorClientID: String?,
     presenting: UIViewController, prefersPrivateBrowser: Bool,
+    discovery: OIDCDiscovery,
     reauthorizing account: SavedAccount? = nil
   ) async -> Bool {
     do {
@@ -1189,14 +1190,14 @@ final class AppStore: ObservableObject {
         await self.connectWithBrowserTransaction(
           server: server, administratorClientID: administratorClientID,
           presenting: presenting, prefersPrivateBrowser: prefersPrivateBrowser,
-          admission: admission, reauthorizing: account)
+          discovery: discovery, admission: admission, reauthorizing: account)
       }
     } catch { return false }
   }
 
   private func connectWithBrowserTransaction(
     server: String, administratorClientID: String?, presenting: UIViewController,
-    prefersPrivateBrowser: Bool, admission: AppLockController.Admission,
+    prefersPrivateBrowser: Bool, discovery: OIDCDiscovery, admission: AppLockController.Admission,
     reauthorizing existingAccount: SavedAccount?
   ) async -> Bool {
     guard appLock.accepts(admission) else { return false }
@@ -1223,8 +1224,7 @@ final class AppStore: ObservableObject {
       }
       let clientID = previous?.clientID ?? administratorClientID
       let configuration = try await network {
-        try await OIDCDiscovery().discover(
-          server: url, administratorClientID: clientID)
+        try await discovery.discover(server: url, administratorClientID: clientID)
       }
       try Task.checkCancellation()
       guard contentIsReady, generation == epoch, !recoveryRequired else {
@@ -1547,6 +1547,9 @@ final class AppStore: ObservableObject {
   }
 
   private func userMessage(_ error: Error) -> String {
+    if let issue = error as? WiFiRouteNetwork.SetupError, let message = issue.errorDescription {
+      return message
+    }
     if error as? OrdinaryFileChangeTransport.WriteError == .outcomeUncertain {
       return String(localized: "The server may have saved the change. Refresh before trying again.")
     }
@@ -1554,6 +1557,20 @@ final class AppStore: ObservableObject {
     if error is LocalStorageError { return "Unlock your device to access this account." }
     if let cloudError = error as? CloudError { return cloudError.localizedDescription }
     if let discoveryError = error as? OIDCDiscoveryError {
+      if discoveryError == .clientIDRequired(dynamicRegistrationAvailable: true) {
+        return String(
+          localized: """
+            Raiun could not register for browser sign-in. In Administrator settings, \
+            enter an iOS client ID registered for app.raiun.ios:/oauth.
+            """
+        )
+      }
+      if discoveryError == .clientIDRequired(dynamicRegistrationAvailable: false) {
+        return String(
+          localized:
+            "Enter an administrator-provided iOS client ID registered for app.raiun.ios:/oauth."
+        )
+      }
       return discoveryError.localizedDescription
     }
     if let oauthError = error as? OAuthCoordinatorError { return oauthError.localizedDescription }

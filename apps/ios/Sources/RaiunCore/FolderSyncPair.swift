@@ -59,6 +59,8 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
   private var receipts: [Receipt] = []
   // Optional for pairs saved before conflict copies were available.
   private var serverCopies: [Receipt]?
+  private var cloudRecoveries: [FolderSyncCloudRecoveryReceipt]?
+  private static let maximumCloudRecoveries = 128
 
   private struct Branch: Codable, Sendable {
     let path: FolderSyncPath
@@ -157,19 +159,22 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     local: FolderSyncReview.Inventory<FolderSyncDecision.Local>,
     remote: FolderSyncReview.Inventory<FolderSyncDecision.Remote>,
     offerCloudRestore: Bool = false, offerLocalEdits: Bool = false, path: FolderSyncPath = .init(),
-    automatic: Bool = false
+    automatic: Bool = false, offerCloudRecovery: Bool = false
   ) throws -> [FolderSyncPreview.Row] {
     let index = try branchIndex(for: path)
     let records = path.steps.isEmpty ? receipts : (index.flatMap { branches?[$0].receipts } ?? [])
     let history = try records.map { try $0.history() }
     let copies = path.steps.isEmpty ? serverCopies : index.flatMap { branches?[$0].serverCopies }
     let canRecord = canRecordHistory(in: path, branchIndex: index)
-    let rows = try FolderSyncReview.compare(
+    var rows = try FolderSyncReview.compare(
       local: local, remote: remote, history: history,
       offerServerCopies: canRecord, serverCopies: try Self.copyEvidence(copies),
       offerCloudRestore: offerCloudRestore, offerLocalEdits: offerLocalEdits,
       reservedFolders: reservedFolders(in: path),
       offerMissingFolders: (branches?.count ?? 0) < Self.maximumBranches && path.steps.count < 64)
+    if offerCloudRecovery && !automatic && canRecord {
+      rows = recoveryRows(rows, local: local, remote: remote, history: history, path: path)
+    }
     let interrupted =
       automatic
       ? Set(history.filter { $0.value.pendingDownload }.map { Data($0.name.utf8) }) : []
@@ -190,6 +195,56 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
         return .init(name: row.name, value: .awaitingVerification)
       }
       return row
+    }
+  }
+
+  private func recoveryRows(
+    _ rows: [FolderSyncPreview.Row], local: FolderSyncReview.Inventory<FolderSyncDecision.Local>,
+    remote: FolderSyncReview.Inventory<FolderSyncDecision.Remote>,
+    history: [FolderSyncReview.Entry<FolderSyncReview.History>], path: FolderSyncPath
+  ) -> [FolderSyncPreview.Row] {
+    let prior = Dictionary(uniqueKeysWithValues: history.map { (Data($0.name.utf8), $0.value) })
+    let phone = Dictionary(
+      uniqueKeysWithValues: local.entries.map { (Data($0.name.utf8), $0.value) })
+    let cloud = Dictionary(
+      uniqueKeysWithValues: remote.entries.map { (Data($0.name.utf8), $0.value) })
+    let cloudNames = Set(remote.entries.map { FolderSyncReview.foldedName($0.name) })
+    let cloudIDs = Set(
+      remote.entries.compactMap { entry in
+        if case .file(let version) = entry.value { return Data(version.resourceID.utf8) }
+        return nil
+      })
+    let localNames = Set(local.entries.map { FolderSyncReview.foldedName($0.name) })
+    return rows.map { row in
+      let key = Data(row.name.utf8)
+      let folded = FolderSyncReview.foldedName(row.name)
+      let placeholder = FolderSyncReview.foldedName(".\(row.name).icloud")
+      guard row.value == .conflict(.previousCopyMissing),
+        FolderSyncReview.validLocalEditName(row.name),
+        !cloudNames.contains(folded), !cloudNames.contains(placeholder),
+        !localNames.contains(placeholder),
+        let history = prior[key], !history.pendingDownload, !history.pendingEdit,
+        let baseline = history.baseline, case .file(let current)? = phone[key],
+        !cloudIDs.contains(Data(baseline.remote.resourceID.utf8)),
+        current == baseline.local, current.providerIdentity != nil, current.size != nil
+      else { return row }
+      if let saved = cloudRecoveries?.first(where: {
+        $0.matches(path: path, name: row.name, baseline: baseline)
+      }) {
+        let confirmed: Bool
+        if case .file(let version)? = cloud[Data(saved.destination.utf8)] {
+          confirmed = saved.verified?.matches(version) == true
+        } else {
+          confirmed = false
+        }
+        return .init(
+          name: row.name,
+          value: .cloudRecoveryCopyRecorded(name: saved.destination, confirmed: confirmed))
+      }
+      guard (cloudRecoveries?.count ?? 0) < Self.maximumCloudRecoveries else { return row }
+      return .init(
+        name: row.name,
+        value: .offerCloudRecoveryCopy(.init(local: current, remote: baseline.remote)))
     }
   }
 
@@ -338,6 +393,45 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     }
     branches = all
     lastVerifiedCopy = scoped.lastVerifiedCopy
+    cloudRecoveries = scoped.cloudRecoveries
+  }
+
+  fileprivate mutating func reserveCloudRecoveryCopy(
+    name: String, baseline: FolderSyncDecision.Baseline, destination: String, path: FolderSyncPath
+  ) throws {
+    try FolderSyncReview.validateCloudRecoveryDestination(destination)
+    let previous = try receipts.first(where: { $0.name.utf8.elementsEqual(name.utf8) })?.history()
+      .value
+    var records = cloudRecoveries ?? []
+    guard FolderSyncReview.validLocalEditName(name), previous?.baseline == baseline,
+      previous?.pendingEdit == false, baseline.local.providerIdentity != nil,
+      baseline.local.size != nil,
+      records.count < Self.maximumCloudRecoveries,
+      !records.contains(where: {
+        $0.matches(path: path, name: name, baseline: baseline) || $0.destination == destination
+      })
+    else { throw FolderSyncPreview.Failure.stale }
+    records.append(
+      FolderSyncCloudRecoveryReceipt(
+        path: path, original: name, digest: baseline.local.sha256,
+        baseID: baseline.remote.resourceID, baseETag: baseline.remote.etag, destination: destination
+      ))
+    cloudRecoveries = records
+  }
+
+  fileprivate mutating func confirmCloudRecoveryCopy(
+    name: String, baseline: FolderSyncDecision.Baseline, destination: String,
+    created: FolderSyncDecision.Remote, path: FolderSyncPath
+  ) throws {
+    guard
+      let index = cloudRecoveries?.firstIndex(where: {
+        $0.matches(path: path, name: name, baseline: baseline) && $0.destination == destination
+      }), cloudRecoveries?[index].verified == nil,
+      let size = created.size, size == baseline.local.size,
+      !created.resourceID.utf8.elementsEqual(baseline.remote.resourceID.utf8)
+    else { throw FolderSyncPreview.Failure.stale }
+    cloudRecoveries?[index].verified = .init(
+      resourceID: created.resourceID, etag: created.etag, size: size)
   }
 
   private static func copyEvidence(_ serverCopies: [Receipt]?) throws -> [FolderSyncReview.Entry<
@@ -436,6 +530,11 @@ public struct FolderSyncPair: Codable, Identifiable, Sendable {
     }
     serverCopies = records
     _ = try Self.copyEvidence(serverCopies)
+    let recoveries = cloudRecoveries ?? []
+    guard recoveries.count <= Self.maximumCloudRecoveries,
+      Set(recoveries.map(\.destination)).count == recoveries.count
+    else { throw FolderBackupProfileError.invalidProfile }
+    for recovery in recoveries { try recovery.validate() }
     if let index = receipts.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }),
       receipts[index].editInFlight == .serverCopy
     {
@@ -858,6 +957,31 @@ extension FolderBackupProfileStore {
   ) throws -> UUID {
     try updatePair(id, account: account, revision: revision, path: path) {
       try $0.recordCloudRestore(name: name, previous: previous, created: created)
+    }
+  }
+
+  /// A reservation belongs to this original and version. It survives a lost
+  /// response without rewriting the last verified sync baseline.
+  public func reserveCloudRecoveryCopy(
+    _ id: UUID, name: String, baseline: FolderSyncDecision.Baseline, destination: String,
+    for account: CloudAccount, revision: UUID, path: FolderSyncPath, reservation: UUID
+  ) throws {
+    _ = try updatePair(
+      id, account: account, revision: revision, path: path, nextRevision: reservation
+    ) {
+      try $0.reserveCloudRecoveryCopy(
+        name: name, baseline: baseline, destination: destination, path: path)
+    }
+  }
+
+  public func confirmCloudRecoveryCopy(
+    _ id: UUID, name: String, baseline: FolderSyncDecision.Baseline, destination: String,
+    created: FolderSyncDecision.Remote, for account: CloudAccount,
+    reservation: UUID, path: FolderSyncPath
+  ) throws -> UUID {
+    try updatePair(id, account: account, revision: reservation, path: path) {
+      try $0.confirmCloudRecoveryCopy(
+        name: name, baseline: baseline, destination: destination, created: created, path: path)
     }
   }
 

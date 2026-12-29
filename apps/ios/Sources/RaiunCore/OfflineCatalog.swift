@@ -24,12 +24,24 @@ public struct OfflineRecord: Codable, Identifiable, Hashable, Sendable {
 
 public enum OfflineCatalogError: Error, Equatable {
   case invalidRecord, invalidPath, invalidCatalog, invalidFile, duplicateRecord
-  case tooManyFolderPins, cleanupFailed
+  case tooManyFolderPins, cleanupFailed, publicationUncertain
 }
 
 /// Private, account-scoped ordinary-file inventory. The caller serializes catalog
 /// operations and cancels an account's downloads before removing that account.
 public struct OfflineCatalog {
+  public enum ExistingCopy: Sendable {
+    case unrestricted
+    case absent
+    case exact(OfflineRecord)
+  }
+
+  public struct Inventory {
+    public let files: [OfflineRecord]
+    public let folderPins: [OfflineFolderPin]
+    public let cleanupPending: Bool
+  }
+
   private struct Snapshot: Codable {
     var version = 1
     var records: [OfflineRecord] = []
@@ -94,6 +106,13 @@ public struct OfflineCatalog {
     return (snapshot.records, snapshot.folderPins ?? [])
   }
 
+  /// Opens the published copies even if a retired copy still needs local cleanup.
+  public func visibleInventory(accountID: String) throws -> Inventory {
+    let account = try accountDirectory(accountID)
+    return inventory(
+      try recover(account: account, accountID: accountID, allowPendingDeletion: true))
+  }
+
   /// Adds a local refresh locator after validating its account, ordinary DAV
   /// path and uniqueness. This does not contact or mutate the server.
   public func pinFolder(_ pin: OfflineFolderPin) throws {
@@ -136,7 +155,8 @@ public struct OfflineCatalog {
   public func fileURL(for record: OfflineRecord) throws -> URL {
     try validate(record)
     let account = try accountDirectory(record.accountID)
-    let snapshot = try recover(account: account, accountID: record.accountID)
+    let snapshot = try recover(
+      account: account, accountID: record.accountID, allowPendingDeletion: true)
     guard snapshot.records.contains(record) else { throw OfflineCatalogError.invalidRecord }
     let file = storedURL(record, account: account)
     try validateFile(file, expectedSize: record.item.size)
@@ -215,9 +235,28 @@ public struct OfflineCatalog {
   public func commit(
     _ record: OfflineRecord, downloadedFile: URL, replacing expectedPrevious: OfflineRecord? = nil
   ) throws -> URL {
+    try commit(
+      record, downloadedFile: downloadedFile,
+      expecting: expectedPrevious.map(ExistingCopy.exact) ?? .unrestricted)
+  }
+
+  public func commit(
+    _ record: OfflineRecord, downloadedFile: URL, expecting previous: ExistingCopy
+  ) throws -> URL {
+    let (url, inventory) = try publishDownload(
+      record, downloadedFile: downloadedFile, expecting: previous)
+    guard !inventory.cleanupPending else { throw OfflineCatalogError.cleanupFailed }
+    return url
+  }
+
+  /// Returns the committed inventory separately from whether retirement finished.
+  public func publishDownload(
+    _ record: OfflineRecord, downloadedFile: URL, expecting previous: ExistingCopy
+  ) throws -> (url: URL, inventory: Inventory) {
     try validate(record)
     let account = try accountDirectory(record.accountID)
     var snapshot = try recover(account: account, accountID: record.accountID)
+    let before = snapshot
     guard !snapshot.removingAccount,
       !snapshot.records.contains(where: { canonical($0.id) == canonical(record.id) })
     else {
@@ -226,11 +265,24 @@ public struct OfflineCatalog {
     let replaced = snapshot.records.filter {
       $0.spaceID == record.spaceID && $0.item.id == record.item.id
     }
-    if let expectedPrevious {
-      guard replaced == [expectedPrevious],
+    guard replaced.count <= 1,
+      replaced.allSatisfy({
+        $0.accountID.utf8.elementsEqual(record.accountID.utf8)
+          && $0.spaceID.utf8.elementsEqual(record.spaceID.utf8)
+          && $0.item.id.utf8.elementsEqual(record.item.id.utf8)
+      })
+    else { throw OfflineCatalogError.invalidRecord }
+    switch previous {
+    case .unrestricted:
+      break
+    case .absent:
+      guard replaced.isEmpty else { throw OfflineCatalogError.invalidRecord }
+    case .exact(let expectedPrevious):
+      guard replaced == [expectedPrevious], let existing = replaced.first,
         record.accountID.utf8.elementsEqual(expectedPrevious.accountID.utf8),
         record.spaceID.utf8.elementsEqual(expectedPrevious.spaceID.utf8),
         record.item.id.utf8.elementsEqual(expectedPrevious.item.id.utf8),
+        record.item.url.absoluteString.utf8.elementsEqual(existing.item.url.absoluteString.utf8),
         record.item.url.absoluteString.utf8.elementsEqual(
           expectedPrevious.item.url.absoluteString.utf8)
       else { throw OfflineCatalogError.invalidRecord }
@@ -256,14 +308,26 @@ public struct OfflineCatalog {
     snapshot.records.removeAll { $0.spaceID == record.spaceID && $0.item.id == record.item.id }
     snapshot.records.append(record)
     snapshot.pendingDeletionFiles.append(contentsOf: replaced.map(fileName))
-    do { try save(snapshot, account: account) } catch {
-      guard Darwin.unlink(destination.path) == 0 || errno == ENOENT else {
-        throw OfflineCatalogError.cleanupFailed
+    do {
+      try save(snapshot, account: account)
+    } catch {
+      // A write error may arrive after the atomic replacement. Only remove
+      // the new file when the index can still be proven to be the old one.
+      guard let disk = try? load(account: account, accountID: record.accountID),
+        let actual = try? Self.comparisonBytes(disk)
+      else { throw OfflineCatalogError.publicationUncertain }
+      if actual == (try? Self.comparisonBytes(before)) {
+        try unlink(destination)
+        throw error
       }
-      throw error
+      guard actual == (try? Self.comparisonBytes(snapshot)) else {
+        throw OfflineCatalogError.publicationUncertain
+      }
     }
-    _ = try recover(account: account, accountID: record.accountID)
-    return destination
+    // The committed record remains authoritative if old-file deletion or
+    // recording completion of that deletion must be retried.
+    try? finishPendingDeletions(&snapshot, account: account)
+    return (destination, inventory(snapshot))
   }
 
   public func remove(_ record: OfflineRecord) throws {
@@ -289,7 +353,25 @@ public struct OfflineCatalog {
     _ = try recover(account: account, accountID: id)
   }
 
-  private func recover(account: URL, accountID: String) throws -> Snapshot {
+  private func inventory(_ snapshot: Snapshot) -> Inventory {
+    Inventory(
+      files: snapshot.records, folderPins: snapshot.folderPins ?? [],
+      cleanupPending: !snapshot.pendingDeletionFiles.isEmpty)
+  }
+
+  private func finishPendingDeletions(_ snapshot: inout Snapshot, account: URL) throws {
+    while let name = snapshot.pendingDeletionFiles.first {
+      try unlink(account.appendingPathComponent("files").appendingPathComponent(name))
+      var next = snapshot
+      next.pendingDeletionFiles.removeFirst()
+      try save(next, account: account)
+      snapshot = next
+    }
+  }
+
+  private func recover(
+    account: URL, accountID: String, allowPendingDeletion: Bool = false
+  ) throws -> Snapshot {
     var snapshot = try load(account: account, accountID: accountID)
     if snapshot.removingAccount {
       try removeOwnedFiles(in: account.appendingPathComponent("files"), pending: false)
@@ -297,10 +379,10 @@ public struct OfflineCatalog {
       // Keep the small account tombstone. A stale callback cannot recreate an entry.
       return snapshot
     }
-    while let name = snapshot.pendingDeletionFiles.first {
-      try unlink(account.appendingPathComponent("files").appendingPathComponent(name))
-      snapshot.pendingDeletionFiles.removeFirst()
-      try save(snapshot, account: account)
+    do {
+      try finishPendingDeletions(&snapshot, account: account)
+    } catch {
+      guard allowPendingDeletion else { throw error }
     }
     let present = snapshot.records.filter {
       FileManager.default.fileExists(atPath: storedURL($0, account: account).path)
@@ -313,7 +395,7 @@ public struct OfflineCatalog {
       try validateFile(storedURL(record, account: account), expectedSize: record.item.size)
     }
     // Recover only opaque, app-owned final files; active pending downloads are untouched.
-    let registered = Set(snapshot.records.map(fileName))
+    let registered = Set(snapshot.records.map(fileName)).union(snapshot.pendingDeletionFiles)
     try removeOwnedFiles(
       in: account.appendingPathComponent("files"), pending: false,
       keeping: registered, maximumRemovals: 128)
@@ -323,7 +405,11 @@ public struct OfflineCatalog {
   private func load(account: URL, accountID: String, forInspection: Bool = false) throws -> Snapshot
   {
     let file = account.appendingPathComponent("catalog.json")
-    guard FileManager.default.fileExists(atPath: file.path) else { return Snapshot() }
+    var info = stat()
+    if Darwin.lstat(file.path, &info) != 0 {
+      guard errno == ENOENT else { throw OfflineCatalogError.invalidCatalog }
+      return Snapshot()
+    }
     let bytes: Data
     if forInspection {
       bytes = try Self.readInspectionIndex(file)
@@ -421,6 +507,12 @@ public struct OfflineCatalog {
 
   private func save(_ snapshot: Snapshot, account: URL) throws {
     try persist(JSONEncoder().encode(snapshot), account.appendingPathComponent("catalog.json"))
+  }
+
+  private static func comparisonBytes(_ snapshot: Snapshot) throws -> Data {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    return try encoder.encode(snapshot)
   }
 
   private static func writeIndex(_ data: Data, _ file: URL) throws {

@@ -10,6 +10,10 @@ Use native SwiftUI controls, navigation, typography, sheets, context menus, focu
 
 ## Information architecture
 
+For an existing draft, the filename opens the local editor. **Show original folder** is a separate online action. In the editor, display the original name and folder, label device-only saves, and keep the prior upload status separate. A copy that leaves a vault must name the destination, show the proposed filename and say who can read it before confirmation.
+
+In **Saved Items**, **Copy shortcut code** gives the user an opaque reference. In Apple Shortcuts, choose Raiun’s **Open Saved Item**, paste the code, then use **Add to Home Screen**. A shortcut must pass the same account, lock and item checks as opening the saved row.
+
 The compact dock uses the Android destination names **Recents**,
 **Favorites**, **Personal**, **Shares**, **Spaces**, **Offline** and
 **Transfers**.
@@ -128,7 +132,7 @@ Browsing earlier Photos pages does not advance the saved backup position.
 Planned screen groups from Android source:Planned screen groups from Android source:
 
 - On iPhone, the profile button opens Accounts. On iPad, use Accounts in the sidebar. Add account appears first. Each card shows an initial, identity and server. Tap the initial to set a color. A filled circle identifies the selected account. Removal requires confirmation.
-- Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. Choose **Local address on Wi-Fi** while connected to your preferred network. Enter a private IPv4 address, choose **Test and enable on current Wi-Fi** and grant the requested permissions. Repeat the test after granting permission if needed. The selection lasts for this sign-in. Choose **Use local address for file changes** separately for picker uploads, folder creation, rename, copy, move and single-file deletion. Refresh after an uncertain result. The local route and Files client certificate cannot be active together. Permissions explains that original media can include GPS data.
+- Security includes **Wi-Fi & certificates**. It shows the active interface type and offers separate HTTPS and client certificate tests. Choose **Local address on Wi-Fi** while connected to your preferred network. Enter a private IPv4 address, choose **Test and enable on current Wi-Fi** and grant the requested permissions. Repeat the test after granting permission if needed. The selection lasts for this sign-in. Choose **Use local address for file changes** separately for picker uploads, folder creation, rename, copy, move and single-file deletion. Refresh after an uncertain result. A Files client certificate can also be tested through the selected Wi-Fi route. While both are active, supported reads remain available and file changes are disabled. Permissions explains that original media can include GPS data.
 - On compact screens, Encrypted Spaces replaces the Settings stack in the same window. Closing revokes the vault before returning to Settings. The privacy window still covers inactive scenes.
 - In **Bottom navigation**, each pinned row has an outline around the entire row and handle during drag editing. **Use arrows** switches to inline move controls.
 - Open **Backup & sync** from the drawer or iPad sidebar. **Backups** shows the folder profiles and camera backup. Use **Add backup** or **+** for a new folder backup, **Manage** for existing profiles and **Add sync pair** on the two-way tab.
@@ -887,7 +891,7 @@ encrypted snapshot. Confirm inclusion of all descendants and hidden files.
 **Browse saved snapshot** shows saved versions after online unlock. Separately
 choose **Allow offline unlock** to open one snapshot per sign-in from
 **Settings → Offline vault snapshot** with the vault password and an active
-account. You can save text and Markdown changes as encrypted drafts. JPEG, PNG and PDF files up to 32 MiB each can use individual downloads or
+account. You can save text and Markdown changes as encrypted drafts. JPEG, HEIC, PNG, WebP and PDF files up to 32 MiB each can use individual downloads or
 **Save snapshot** within its 512 MiB ciphertext budget. Replacing or removing the snapshot revokes
 offline approval and leaves individual downloads and drafts separate.
 Offline access cannot detect unseen password or revocation changes. A pending

@@ -18,14 +18,18 @@ Apple scene capture and the complete editor UI require native checks.
 
 ## Folder timeline and local checks
 
+The [Files location rehearsal](../FilesLocation/README.md) is isolated from the normal app. Its read-only exports require a new simulator checkout. A successful domain registration does not prove that Files can enumerate a child or return its contents. No production capability or signing change belongs in this rehearsal.
+
+For opt-in PDF OCR, the source ceiling is 32 MiB, up to 20 pages. Files share the current scan’s total byte, pixel, time and count budgets. Larger sources and incomplete reads must produce an incomplete result.
+
 The synthetic browser displays photo placeholders and uses an empty set
 of private downloads. Its UI checks exercise navigation and empty results.
 Use separate synthetic file fixtures to test reading and comparison.
 
 Local checks take up to 128 matching saved files from the visible page.
 Duplicate detection compares equal-sized files and reads at most 64 MiB
-per file and 256 MiB per run. Text search reads up to 256 KiB per UTF-8
-file, with a query of at most 256 characters and 1,024 UTF-8 bytes.
+per file and 256 MiB per run. Text search reads up to 32 MiB per UTF-8 file in chunks. OpenCloud note
+search extracts visible text from supported documents up to 256 KiB, with a query of at most 256 characters and 1,024 UTF-8 bytes.
 The reader requires the current account, folder, scene, version and
 catalog record. It does not download files or repair the offline catalog.
 Interrupted, limited or unreadable scans cannot prove that no matches exist.
@@ -301,9 +305,10 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   capture, physical backgrounding and live-server acceptance remain pending.
 - **Content transport** The candidate content client accepts epoch-bound,
   directly listed files with a strong ETag and an encoded length that fits
-  the 256 KiB text limit. Online JPEG, PNG and PDF previews
-  and encrypted scan uploads use separate 32 MiB limits. Still images
-  retain the 4,096-pixel edge and 8,388,608-pixel source ceilings. PDFs retain
+  the 256 KiB text limit. Online JPEG, HEIC, PNG, WebP and PDF previews
+  and encrypted scan uploads use separate 32 MiB limits. JPEG and supported
+  HEIC stills allow up to 6,144 pixels per edge and 25 million pixels total.
+  PNG and WebP retain 4,096-pixel and 8,388,608-pixel ceilings. PDFs retain
   a 100-page limit. Individual offline media downloads allow 32 MiB.
   The client returns ciphertext in memory for the separate authenticated decoder.
 
@@ -364,7 +369,7 @@ Live OIDC acceptance, physical provider-copy delivery and upload, live copy/move
   versions above 100 MiB cannot be restored through this action.
 - **Snapshot** One foreground snapshot per vault can cover one supported file or a folder including hidden
   descendants, capped at 128 files, 64 directories and 512 MiB of ciphertext.
-  Text and Markdown allow 256 KiB per file. JPEG, PNG and PDF allow 32 MiB each.
+  Text and Markdown allow 256 KiB per file. JPEG, HEIC, PNG, WebP and PDF allow 32 MiB each.
   New captures keep ciphertext members on disk with a sealed manifest. Legacy
   inline envelopes remain limited to 8 MiB. Verify peak memory during native decoding. Browsing normally requires a fresh
   online unlock. Separate opt-in permits password-only access to one

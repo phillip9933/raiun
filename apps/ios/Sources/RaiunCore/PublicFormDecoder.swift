@@ -29,8 +29,7 @@ enum PublicFormDecoder {
     guard (1...maximumBytes).contains(bytes.count), String(data: bytes, encoding: .utf8) != nil
     else { throw PublicFormsError.invalidForm }
     do {
-      try FormPreview.checkJSONCapacity(bytes)
-      try PublicFormJSONKeys.validate(bytes)
+      try BoundedJSONKeys.validate(bytes, maximumDepth: 12, maximumContainers: 4_096)
       guard let result = try JSONSerialization.jsonObject(with: bytes) as? [String: Any] else {
         throw PublicFormsError.invalidForm
       }

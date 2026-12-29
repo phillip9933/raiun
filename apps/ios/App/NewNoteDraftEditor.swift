@@ -111,32 +111,37 @@ struct NewNoteDraftEditor: View {
     Form {
       TextDraftOriginSection(
         account: store.selectedAccount?.displayName ?? "", server: session.origin.server,
-        space: session.origin.spaceName, folder: session.origin.folderName)
-      Section {
-        TextField("File name", text: nameInput)
-          .textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
-          .focused($nameFocused)
-          .disabled(busy)
-          .accessibilityIdentifier("note-draft.name")
-        if name.isEmpty, let latestBytes, let title = QuickNoteName.fromNote(latestBytes) {
-          Button {
-            nameInput.wrappedValue = title
-          } label: {
-            Label {
-              Text(verbatim: title).lineLimit(1)
-            } icon: {
-              Image(systemName: "wand.and.stars")
+        space: session.origin.spaceName,
+        folder: session.resumed?.summary.folder ?? session.origin.folderName)
+      if let draft = session.resumed {
+        Text(verbatim: draft.summary.filename).font(.headline)
+      } else {
+        Section {
+          TextField("File name", text: nameInput)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .focused($nameFocused)
+            .disabled(busy)
+            .accessibilityIdentifier("note-draft.name")
+          if name.isEmpty, let latestBytes, let title = QuickNoteName.fromNote(latestBytes) {
+            Button {
+              nameInput.wrappedValue = title
+            } label: {
+              Label {
+                Text(verbatim: title).lineLimit(1)
+              } icon: {
+                Image(systemName: "wand.and.stars")
+              }
             }
+            .accessibilityHint("Use the first line as the file name")
+            .disabled(busy)
           }
-          .accessibilityHint("Use the first line as the file name")
-          .disabled(busy)
+          if nameTooLong {
+            Text("Enter a valid file name without an extension.")
+          }
+        } footer: {
+          Text("Raiun adds the .ocnote extension.")
         }
-        if nameTooLong {
-          Text("Enter a valid file name without an extension.")
-        }
-      } footer: {
-        Text("Raiun adds the .ocnote extension.")
       }
       Section {
         editorContent
@@ -251,14 +256,14 @@ struct NewNoteDraftEditor: View {
   private func mount() {
     guard current, owner == nil else { return }
     let saved = session.savedNote
-    savedName = saved?.summary.basename ?? ""
+    savedName = session.resumed?.summary.filename ?? saved?.summary.basename ?? ""
     let recovery = session.initialRecovery
     name = recovery?.summary.basename ?? savedName
     if recovery != nil { recoveryStatus = .saved }
-    revision = saved?.summary.revision
+    revision = session.resumed?.summary.id ?? saved?.summary.revision
     publication = saved?.summary.notePublication
     uploadUncertain = publication != nil
-    savedBytes = saved?.body ?? Self.emptyNote
+    savedBytes = session.resumed?.body ?? saved?.body ?? Self.emptyNote
     let bytes = recovery?.body ?? savedBytes
     originalBytes = bytes
     latestBytes = bytes
@@ -358,14 +363,18 @@ struct NewNoteDraftEditor: View {
       // The editor can normalize JSON without changing the note.
       let body = bytes == baseline ? originalBytes : bytes
       do {
-        let saved = try store.saveLocalNoteDraft(
-          baseName: name, body: body, in: session, revision: revision)
-        revision = saved.summary.revision
-        savedName = saved.summary.basename
+        if session.resumed != nil {
+          revision = try store.saveResumedDraft(session, body: body, revision: revision)
+        } else {
+          let saved = try store.saveLocalNoteDraft(
+            baseName: name, body: body, in: session, revision: revision)
+          revision = saved.summary.revision
+          savedName = saved.summary.basename
+        }
         self.baseline = bytes
-        self.originalBytes = saved.body
-        savedBytes = saved.body
-        latestBytes = saved.body
+        self.originalBytes = body
+        savedBytes = body
+        latestBytes = body
         message = "Draft saved on this device."
         do {
           try store.finishNewDraftSave(session)

@@ -236,6 +236,126 @@ final class OfflineCatalogTests: XCTestCase {
     }
   }
 
+  func testPublishedReplacementRemainsVisibleUntilPreviousCopyCanBeCleanedUp() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let first = record()
+      let oldFile = try catalog.commit(first, downloadedFile: stage(first, in: catalog))
+      let held = root.appendingPathComponent("held")
+      let replacement = record(name: "Updated.pdf")
+      let staging = try stage(replacement, in: catalog, bytes: "next")
+      let delayed = OfflineCatalog(
+        root: root,
+        persist: { data, index in
+          try data.write(to: index, options: .atomic)
+          try FileManager.default.moveItem(at: oldFile, to: held)
+          try FileManager.default.createDirectory(at: oldFile, withIntermediateDirectories: false)
+        })
+      let publication = try delayed.publishDownload(
+        replacement, downloadedFile: staging, expecting: .exact(first))
+      XCTAssertTrue(publication.inventory.cleanupPending)
+      XCTAssertEqual(publication.inventory.files, [replacement])
+      XCTAssertEqual(try Data(contentsOf: held), Data("data".utf8))
+      XCTAssertEqual(try Data(contentsOf: publication.url), Data("next".utf8))
+
+      let reopened = try catalog.visibleInventory(accountID: account)
+      XCTAssertEqual(reopened.files, [replacement])
+      XCTAssertTrue(reopened.cleanupPending)
+      XCTAssertEqual(try catalog.fileURL(for: replacement), publication.url)
+      XCTAssertThrowsError(try catalog.fileURL(for: first))
+      XCTAssertThrowsError(try catalog.stagingURL(for: record()))
+
+      try FileManager.default.removeItem(at: oldFile)
+      try FileManager.default.moveItem(at: held, to: oldFile)
+      XCTAssertEqual(try catalog.read(accountID: account), [replacement])
+      XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path))
+      XCTAssertFalse(try catalog.visibleInventory(accountID: account).cleanupPending)
+    }
+  }
+
+  func testCleanupReceiptWriteFailureDoesNotUndoCommittedReplacement() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let first = record()
+      let oldFile = try catalog.commit(first, downloadedFile: stage(first, in: catalog))
+      let replacement = record(name: "Updated.pdf")
+      let staging = try stage(replacement, in: catalog, bytes: "next")
+      var writes = 0
+      let failing = OfflineCatalog(
+        root: root,
+        persist: { data, index in
+          writes += 1
+          guard writes == 1 else { throw OfflineTestFailure.interruptedWrite }
+          try data.write(to: index, options: .atomic)
+        })
+      let publication = try failing.publishDownload(
+        replacement, downloadedFile: staging, expecting: .exact(first))
+      XCTAssertTrue(publication.inventory.cleanupPending)
+      XCTAssertEqual(publication.inventory.files, [replacement])
+      XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path))
+      XCTAssertTrue(try failing.visibleInventory(accountID: account).cleanupPending)
+      XCTAssertEqual(try catalog.read(accountID: account), [replacement])
+      XCTAssertEqual(try Data(contentsOf: publication.url), Data("next".utf8))
+    }
+  }
+
+  func testWriteErrorAfterAtomicPublicationReconcilesToCommittedReplacement() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let first = record()
+      let oldFile = try catalog.commit(first, downloadedFile: stage(first, in: catalog))
+      let replacement = record(name: "Updated.pdf")
+      let staging = try stage(replacement, in: catalog, bytes: "next")
+      var writes = 0
+      let lateError = OfflineCatalog(
+        root: root,
+        persist: { data, index in
+          writes += 1
+          try data.write(to: index, options: .atomic)
+          if writes == 1 { throw OfflineTestFailure.interruptedWrite }
+        })
+      let publication = try lateError.publishDownload(
+        replacement, downloadedFile: staging, expecting: .exact(first))
+      XCTAssertFalse(publication.inventory.cleanupPending)
+      XCTAssertEqual(publication.inventory.files, [replacement])
+      XCTAssertFalse(FileManager.default.fileExists(atPath: oldFile.path))
+      XCTAssertEqual(try Data(contentsOf: publication.url), Data("next".utf8))
+    }
+  }
+
+  func testUnverifiablePublicationKeepsBothFilesForRecovery() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let first = record()
+      let oldFile = try catalog.commit(first, downloadedFile: stage(first, in: catalog))
+      let replacement = record(name: "Updated.pdf")
+      let staging = try stage(replacement, in: catalog, bytes: "next")
+      let index = oldFile.deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("catalog.json")
+      let previous = try Data(contentsOf: index)
+      let failing = OfflineCatalog(
+        root: root,
+        persist: { _, index in
+          try Data("unreadable".utf8).write(to: index, options: .atomic)
+          throw OfflineTestFailure.interruptedWrite
+        })
+      XCTAssertThrowsError(
+        try failing.publishDownload(replacement, downloadedFile: staging, expecting: .exact(first))
+      ) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .publicationUncertain)
+      }
+      XCTAssertThrowsError(try catalog.visibleInventory(accountID: account))
+      let leaves = try FileManager.default.contentsOfDirectory(
+        at: oldFile.deletingLastPathComponent(), includingPropertiesForKeys: nil)
+      XCTAssertEqual(
+        try Set(leaves.map { try Data(contentsOf: $0) }),
+        Set([Data("data".utf8), Data("next".utf8)]))
+      try previous.write(to: index, options: .atomic)
+      XCTAssertEqual(try catalog.read(accountID: account), [first])
+      XCTAssertEqual(try Data(contentsOf: oldFile), Data("data".utf8))
+    }
+  }
+
   func testRefreshReplacesOnlyTheExactPreviousRecord() throws {
     try withRoot { root in
       let catalog = OfflineCatalog(root: root)
@@ -279,6 +399,32 @@ final class OfflineCatalogTests: XCTestCase {
       XCTAssertEqual(try catalog.read(accountID: account), [newer])
       XCTAssertEqual(try Data(contentsOf: current), Data("keep".utf8))
       XCTAssertEqual(try Data(contentsOf: pending), Data("late".utf8))
+    }
+  }
+
+  func testReviewedAdditionCannotOverwriteACopyAddedAfterReview() throws {
+    try withRoot { root in
+      let catalog = OfflineCatalog(root: root)
+      let addition = record(name: "Reviewed.pdf")
+      let pending = try stage(addition, in: catalog, bytes: "late")
+      XCTAssertTrue(try catalog.read(accountID: account).isEmpty)
+
+      let newer = record(name: "Current.pdf")
+      let current = try catalog.commit(
+        newer, downloadedFile: stage(newer, in: catalog, bytes: "keep"))
+      XCTAssertThrowsError(
+        try catalog.commit(addition, downloadedFile: pending, expecting: .absent)
+      ) {
+        XCTAssertEqual($0 as? OfflineCatalogError, .invalidRecord)
+      }
+      XCTAssertEqual(try catalog.read(accountID: account), [newer])
+      XCTAssertEqual(try Data(contentsOf: current), Data("keep".utf8))
+      XCTAssertEqual(try Data(contentsOf: pending), Data("late".utf8))
+
+      try catalog.remove(newer)
+      let saved = try catalog.commit(addition, downloadedFile: pending, expecting: .absent)
+      XCTAssertEqual(try catalog.read(accountID: account), [addition])
+      XCTAssertEqual(try Data(contentsOf: saved), Data("late".utf8))
     }
   }
 

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// A display row. Its private selection identity must be revalidated before opening.
 public struct ReceivedShare: Identifiable, Sendable {
@@ -15,6 +16,12 @@ public struct ReceivedShare: Identifiable, Sendable {
       && !name.lowercased().hasSuffix(".vault")
   }
 
+  public var canPrepareDirectFile: Bool {
+    !isFolder && !isHidden && !selection.isDeleted && selection.driveID?.isEmpty == false
+      && id != selection.remoteID && ReceivedShareTextExpectation.isFullFileID(selection.remoteID)
+      && !name.lowercased().hasSuffix(".vault")
+  }
+
   fileprivate struct Selection: Equatable, Sendable {
     let accountID: Data
     let server: Data
@@ -22,6 +29,220 @@ public struct ReceivedShare: Identifiable, Sendable {
     let driveID: Data?
     let advertisedURL: Data?
     let isDeleted: Bool
+  }
+}
+
+extension ReceivedSharesClient {
+  public func prepareDirectFile(
+    _ selected: ReceivedShare, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> ReceivedShareTransferFile {
+    let proof = try await proveDirectFile(
+      selected, credential: credential, requireCurrent: requireCurrent)
+    try await requireCurrent()
+    try Task.checkCancellation()
+    return ReceivedShareTransferFile(
+      shareID: selected.id, selection: selected.selection, scope: .direct(proof.ancestors),
+      version: proof.version)
+  }
+
+  public func readFileCopy(
+    _ file: ReceivedShareTransferFile, in selected: ReceivedShare, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> Data {
+    guard file.shareID == selected.id, file.selection == selected.selection
+    else { throw ReceivedShareTransferError.changed }
+    let authorization = try credential.header()
+    try await requireCurrentFile(
+      file, in: selected, credential: credential, requireCurrent: requireCurrent)
+    let bytes = try await file.version.read(
+      transport: downloadTransport, authorization: authorization,
+      disallowsCellular: disallowsCellular,
+      requireCurrent: requireCurrent)
+    try await requireCurrentFile(
+      file, in: selected, credential: credential, requireCurrent: requireCurrent)
+    return bytes
+  }
+
+  private func requireCurrentFile(
+    _ file: ReceivedShareTransferFile, in selected: ReceivedShare, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws {
+    switch file.scope {
+    case .direct(let ancestors):
+      let current = try await proveDirectFile(
+        selected, credential: credential, requireCurrent: requireCurrent)
+      guard file.version.matches(current.version), ancestors.count == current.ancestors.count,
+        zip(ancestors, current.ancestors).allSatisfy({ $0.0.matches($0.1) })
+      else { throw ReceivedShareTransferError.changed }
+    case .folder(let trail):
+      try await requireCurrentFolderFile(
+        file.version, in: selected, trail: trail, credential: credential,
+        requireCurrent: requireCurrent)
+    }
+  }
+
+  private func requireCurrentFolderFile(
+    _ version: ReceivedShareFileVersion, in selected: ReceivedShare,
+    trail: [ReceivedShareDAV.Location], credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws {
+    guard let parent = trail.last, ReceivedShareDAV.isChild(version.location.url, of: parent.url)
+    else { throw ReceivedShareTransferError.changed }
+    let current = try await proveFolder(
+      selected, trail: trail, verifyEveryParent: true, credential: credential,
+      requireCurrent: requireCurrent)
+    guard current.entries.contains(where: version.matches),
+      !current.trail.contains(where: { $0.id == version.location.id })
+    else { throw ReceivedShareTransferError.changed }
+    try await current.proof.requireFileRead(
+      version.location, driveID: current.driveID, authorization: credential.header(),
+      requireCurrent: requireCurrent)
+  }
+
+  private func proveDirectFile(
+    _ selected: ReceivedShare, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws -> ReceivedShareDirectFileProof.Result {
+    guard selected.canPrepareDirectFile,
+      selected.selection.accountID == Data(account.id.utf8),
+      selected.selection.server == Data(account.server.absoluteString.utf8)
+    else { throw ReceivedShareTransferError.changed }
+    let active = try await list(credential: credential, requireCurrent: requireCurrent)
+      .first { $0.id == selected.id }
+    guard let active, active.canPrepareDirectFile, active.selection == selected.selection,
+      let driveID = active.selection.driveID
+    else { throw CloudError.http(404) }
+    let policy = try EndpointPolicy(server: account.server)
+    let proof = ReceivedShareDirectFileProof(
+      graph: ReceivedShareFolderProof(client: self, policy: policy), policy: policy)
+    return try await proof.resolve(
+      driveID: String(decoding: driveID, as: UTF8.self),
+      remoteID: String(decoding: active.selection.remoteID, as: UTF8.self),
+      discoveryURL: active.selection.advertisedURL, authorization: credential.header(),
+      requireCurrent: requireCurrent)
+  }
+
+  public static func uploadCopyName(from filename: String, nonce: UUID) throws -> String {
+    try OrdinaryFileCopyReader.validateName(filename)
+    let original = filename as NSString
+    let stem = original.deletingPathExtension
+    guard !stem.hasPrefix("."), !stem.isEmpty,
+      !filename.unicodeScalars.contains(where: { $0.properties.generalCategory == .format })
+    else { throw CloudError.invalidName }
+    let suffix = original.pathExtension
+    let name = stem + "-" + nonce.uuidString.lowercased() + (suffix.isEmpty ? "" : "." + suffix)
+    try OrdinaryFileCopyReader.validateName(name)
+    return name
+  }
+
+  /// Use a fresh, undisclosed random name because a conditional PUT alone does not
+  /// establish atomic original-name creation across OpenCloud deployments.
+  public func uploadCopy(
+    from source: URL, filename: String, nonce: UUID, length: Int64,
+    to folder: ReceivedShareUploadFolder, in selected: ReceivedShare, credential: AccessCredential,
+    verifySource: @escaping @Sendable () async throws -> Void,
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) async throws {
+    guard folder.shareID == selected.id, folder.selection == selected.selection, length >= 0,
+      let parent = folder.trail.last
+    else { throw ReceivedShareTransferError.changed }
+    let name = try Self.uploadCopyName(from: filename, nonce: nonce)
+    let target = parent.url.appendingPathComponent(name, isDirectory: false)
+    let policy = try EndpointPolicy(server: account.server)
+    try policy.sameOrigin(target)
+    try policy.refuseVault(target)
+    guard ReceivedShareDAV.isChild(target, of: parent.url) else { throw CloudError.invalidEndpoint }
+    let proveWritable: @Sendable () async throws -> ProvedFolder = {
+      let current = try await proveFolder(
+        selected, trail: folder.trail, verifyEveryParent: true, credential: credential,
+        requireCurrent: requireCurrent)
+      guard try await current.allowsUpload(credential: credential, requireCurrent: requireCurrent)
+      else { throw CloudError.http(403) }
+      return current
+    }
+    var request = URLRequest(
+      url: target, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+    request.httpMethod = "PUT"
+    request.httpShouldHandleCookies = false
+    if disallowsCellular { request.allowsCellularAccess = false }
+    request.setValue(try credential.header(), forHTTPHeaderField: "Authorization")
+    request.setValue("*", forHTTPHeaderField: "If-None-Match")
+    request.setValue(String(length), forHTTPHeaderField: "Content-Length")
+    request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+    let writer = try uploadWriter(requireCurrent: requireCurrent)
+    let submitted = Mutex(false)
+    let receipt: FileUploadResponse
+    do {
+      try requireFreeName(name, in: await proveWritable())
+      receipt = try await writer.upload(
+        request: request, source: source, willSubmit: { submitted.withLock { $0 = true } },
+        beforeUpload: {
+          try self.requireFreeName(name, in: await proveWritable())
+          try await verifySource()
+          try await requireCurrent()
+        })
+    } catch CloudError.http(403) {
+      throw ReceivedShareTransferError.permissionDenied
+    } catch {
+      if submitted.withLock({ $0 }) {
+        throw ReceivedShareTransferError.uploadUncertain
+      }
+      throw error
+    }
+    do {
+      try await confirmUpload(
+        receipt, target: target, length: length, folder: folder, selected: selected,
+        credential: credential, requireCurrent: requireCurrent)
+    } catch {
+      throw ReceivedShareTransferError.uploadUncertain
+    }
+  }
+
+  private func requireFreeName(_ name: String, in folder: ProvedFolder) throws {
+    guard !folder.entries.contains(where: { $0.name.utf8.elementsEqual(name.utf8) })
+    else { throw FileUploadError.destinationOccupied }
+  }
+
+  private func uploadWriter(
+    requireCurrent: @escaping @Sendable () async throws -> Void
+  ) throws -> FileUploader {
+    let writer: any FileUploadTransport
+    if let adapter = transport as? any FileUploadTransport {
+      writer = adapter
+    } else if let native = transport as? URLSessionTransport, native.allowsNativeFileTransfers {
+      writer = URLSessionFileUploadTransport(singleUseAdmission: requireCurrent)
+    } else {
+      throw FileUploadError.invalidRequest
+    }
+    return FileUploader(
+      transport: writer,
+      preflight: ScopedReadTransport(
+        base: transport, requireCurrent: requireCurrent,
+        requireExactResponseURL: true))
+  }
+
+  private func confirmUpload(
+    _ receipt: FileUploadResponse, target: URL, length: Int64,
+    folder: ReceivedShareUploadFolder, selected: ReceivedShare, credential: AccessCredential,
+    requireCurrent: @Sendable () async throws -> Void
+  ) async throws {
+    guard receipt.status == 201, receipt.contentRange == nil,
+      receipt.url.absoluteString.utf8.elementsEqual(target.absoluteString.utf8),
+      let tag = try? OpenCloudClient.strongETag(receipt.etag)
+    else { throw ReceivedShareTransferError.uploadUncertain }
+    let verified = try await proveFolder(
+      selected, trail: folder.trail, verifyEveryParent: true, credential: credential,
+      requireCurrent: requireCurrent)
+    guard
+      verified.entries.contains(where: {
+        !$0.isFolder && ReceivedShareDAV.samePath($0.location.url, target) && $0.size == length
+          && $0.etag?.utf8.elementsEqual(tag.utf8) == true
+      })
+    else { throw ReceivedShareTransferError.uploadUncertain }
+    try await requireCurrent()
+    try Task.checkCancellation()
   }
 }
 
@@ -41,6 +262,7 @@ public struct ReceivedShareNavigableEntry: Identifiable, Sendable {
   public let descendant: ReceivedShareDescendant?
   public let textPreview: ReceivedShareTextFile?
   public let imagePreview: ReceivedShareImageFile?
+  public let transferableFile: ReceivedShareTransferFile?
   public var id: Data { entry.id }
 }
 
@@ -71,6 +293,46 @@ public struct ReceivedShareImageFile: Sendable {
   fileprivate let location: ReceivedShareDAV.Location
 }
 
+public struct ReceivedShareTransferFile: Sendable {
+  fileprivate enum Scope: Sendable {
+    case folder([ReceivedShareDAV.Location])
+    case direct([ReceivedShareDAV.Location])
+  }
+
+  fileprivate let shareID: Data
+  fileprivate let selection: ReceivedShare.Selection
+  fileprivate let scope: Scope
+  fileprivate let version: ReceivedShareFileVersion
+
+  public var name: String { version.name }
+  public var size: Int64 { version.length }
+  public var canOpenText: Bool { version.isText }
+  public var canOpenImage: Bool { version.isImage }
+  public var canOpenPDF: Bool { version.isPDF }
+
+  public func decodeTextPreview(_ verifiedBytes: Data) throws -> String {
+    guard canOpenText, verifiedBytes.count == size,
+      let text = String(validating: verifiedBytes, as: UTF8.self)
+    else { throw FileDownloadError.invalidResponse }
+    do { try TextEditorDocument.validateText(text) } catch {
+      throw FileDownloadError.invalidResponse
+    }
+    return text
+  }
+}
+
+public struct ReceivedShareFolderListing: Sendable {
+  public let rows: [ReceivedShareNavigableEntry]
+  public let uploadFolder: ReceivedShareUploadFolder?
+}
+
+/// A writable folder selection carries its original grant and path, not authority to write.
+public struct ReceivedShareUploadFolder: Sendable {
+  fileprivate let shareID: Data
+  fileprivate let selection: ReceivedShare.Selection
+  fileprivate let trail: [ReceivedShareDAV.Location]
+}
+
 /// Reads received share metadata and the immediate contents of a freshly proved folder.
 public struct ReceivedSharesClient: Sendable {
   // DEV-LIMIT(IOS-021): The foreground inventory has a fixed transport and row budget.
@@ -85,14 +347,17 @@ public struct ReceivedSharesClient: Sendable {
   private let account: CloudAccount
   private let transport: any HTTPTransport
   private let downloadTransport: any FileDownloadTransport
+  private let disallowsCellular: Bool
 
   public init(
     account: CloudAccount, transport: any HTTPTransport = URLSessionTransport(),
-    downloadTransport: any FileDownloadTransport = URLSessionFileDownloadTransport()
+    downloadTransport: any FileDownloadTransport = URLSessionFileDownloadTransport(),
+    disallowsCellular: Bool = false
   ) {
     self.account = account
     self.transport = transport
     self.downloadTransport = downloadTransport
+    self.disallowsCellular = disallowsCellular
   }
 
   public func list(
@@ -158,6 +423,7 @@ public struct ReceivedSharesClient: Sendable {
       request.httpBody = Data(ReceivedShareDAV.properties.utf8)
     }
     request.httpShouldHandleCookies = false
+    if disallowsCellular { request.allowsCellularAccess = false }
     request.setValue(authorization, forHTTPHeaderField: "Authorization")
     request.setValue(
       depth == nil ? "application/json" : "application/xml", forHTTPHeaderField: "Accept")
@@ -375,7 +641,7 @@ extension ReceivedSharesClient {
 
 extension ReceivedSharesClient {
   // DEV-LIMIT(IOS-021): Bound the number of ancestor checks for one foreground navigation.
-  private static let maximumDescendantDepth = 8
+  static let maximumDescendantDepth = 8
 
   /// Opens only the selected share root.
   public func browseFolder(
@@ -393,7 +659,8 @@ extension ReceivedSharesClient {
     requireCurrent: @Sendable () async throws -> Void
   ) async throws -> [ReceivedShareNavigableEntry] {
     try await browseNavigableFolder(
-      selected, trail: [], credential: credential, requireCurrent: requireCurrent)
+      selected, trail: [], credential: credential, requireCurrent: requireCurrent
+    ).rows
   }
 
   /// Refreshes trust in the share, then opens an exact folder issued for the displayed parent.
@@ -402,6 +669,28 @@ extension ReceivedSharesClient {
     opening child: ReceivedShareDescendant,
     credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void
   ) async throws -> [ReceivedShareNavigableEntry] {
+    let trail = try childTrail(child, under: parent, for: selected)
+    return try await browseNavigableFolder(
+      selected, trail: trail, credential: credential, requireCurrent: requireCurrent
+    ).rows
+  }
+
+  public func browseFolderActions(
+    _ selected: ReceivedShare, parent: ReceivedShareDescendant?,
+    opening child: ReceivedShareDescendant?, includeUpload: Bool = true,
+    credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void = {}
+  ) async throws -> ReceivedShareFolderListing {
+    let trail = try child.map { try childTrail($0, under: parent, for: selected) } ?? []
+    guard parent == nil || child != nil else { throw CloudError.http(404) }
+    return try await browseNavigableFolder(
+      selected, trail: trail, includeUpload: includeUpload, credential: credential,
+      requireCurrent: requireCurrent)
+  }
+
+  private func childTrail(
+    _ child: ReceivedShareDescendant, under parent: ReceivedShareDescendant?,
+    for selected: ReceivedShare
+  ) throws -> [ReceivedShareDAV.Location] {
     let maximumTrailLength = Self.maximumDescendantDepth + 1
     guard child.belongs(to: selected), (2...maximumTrailLength).contains(child.trail.count) else {
       throw CloudError.http(404)
@@ -413,14 +702,14 @@ extension ReceivedSharesClient {
     } else if child.trail.count != 2 {
       throw CloudError.http(404)
     }
-    return try await browseNavigableFolder(
-      selected, trail: child.trail, credential: credential, requireCurrent: requireCurrent)
+    return child.trail
   }
 
   private func browseNavigableFolder(
-    _ selected: ReceivedShare, trail: [ReceivedShareDAV.Location], credential: AccessCredential,
+    _ selected: ReceivedShare, trail: [ReceivedShareDAV.Location], includeUpload: Bool = false,
+    credential: AccessCredential,
     requireCurrent: @Sendable () async throws -> Void
-  ) async throws -> [ReceivedShareNavigableEntry] {
+  ) async throws -> ReceivedShareFolderListing {
     let listing = try await proveFolder(
       selected, trail: trail, verifyEveryParent: false, credential: credential,
       requireCurrent: requireCurrent)
@@ -453,11 +742,28 @@ extension ReceivedSharesClient {
           ? ReceivedShareImageFile(
             shareID: current.id, selection: current.selection,
             parentTrail: listing.trail, location: entry.location)
+          : nil,
+        transferableFile: !ancestorIDs.contains(entry.location.id)
+          ? ReceivedShareFileVersion(entry).map {
+            ReceivedShareTransferFile(
+              shareID: current.id, selection: current.selection, scope: .folder(listing.trail),
+              version: $0)
+          }
           : nil)
+    }
+    let upload: ReceivedShareUploadFolder?
+    if includeUpload, !current.isHidden,
+      (try? await listing.allowsUpload(credential: credential, requireCurrent: requireCurrent))
+        == true
+    {
+      upload = ReceivedShareUploadFolder(
+        shareID: current.id, selection: current.selection, trail: listing.trail)
+    } else {
+      upload = nil
     }
     try await requireCurrent()
     try Task.checkCancellation()
-    return rows
+    return ReceivedShareFolderListing(rows: rows, uploadFolder: upload)
   }
 
   /// Reads the current version of the same scoped file. It never writes a local file.
@@ -523,13 +829,29 @@ extension ReceivedSharesClient {
       transport: downloadTransport, authorization: authorization, requireCurrent: requireCurrent)
   }
 
+  private struct ProvedFolder: Sendable {
+    let share: ReceivedShare
+    let driveID: String
+    let proof: ReceivedShareFolderProof
+    let trail: [ReceivedShareDAV.Location]
+    let entries: [ReceivedShareDAV.Entry]
+    let rootAllowsUpload: Bool
+
+    func allowsUpload(
+      credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void
+    ) async throws -> Bool {
+      guard !share.isHidden, let folder = trail.last else { return false }
+      if trail.count == 1 { return rootAllowsUpload }
+      return try await proof.folderAllowsUpload(
+        folder, driveID: driveID, authorization: credential.header(), requireCurrent: requireCurrent
+      )
+    }
+  }
+
   private func proveFolder(
     _ selected: ReceivedShare, trail: [ReceivedShareDAV.Location], verifyEveryParent: Bool,
     credential: AccessCredential, requireCurrent: @Sendable () async throws -> Void
-  ) async throws -> (
-    share: ReceivedShare, driveID: String, proof: ReceivedShareFolderProof,
-    trail: [ReceivedShareDAV.Location], entries: [ReceivedShareDAV.Entry]
-  ) {
+  ) async throws -> ProvedFolder {
     try Task.checkCancellation()
     guard selected.isFolder, !selected.selection.isDeleted,
       selected.selection.accountID == Data(account.id.utf8),
@@ -552,6 +874,8 @@ extension ReceivedSharesClient {
       driveID: driveID, remoteID: remoteID, discoveryURL: current.selection.advertisedURL,
       trail: trail, verifyEveryParent: verifyEveryParent, authorization: credential.header(),
       requireCurrent: requireCurrent)
-    return (current, driveID, proof, result.trail, result.entries)
+    return ProvedFolder(
+      share: current, driveID: driveID, proof: proof, trail: result.trail, entries: result.entries,
+      rootAllowsUpload: result.rootAllowsUpload)
   }
 }

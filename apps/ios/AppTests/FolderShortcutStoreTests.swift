@@ -24,7 +24,7 @@ final class FolderShortcutStoreTests: XCTestCase {
   }
 
   @MainActor
-  func testReplacementAndRemovalRevokeOpaqueIDs() throws {
+  func testResavePreservesTheCodeAndRemovalRevokesIt() throws {
     let server = URL(string: "https://shortcut.example.test")!
     let account = CloudAccount(id: UUID().uuidString, server: server, displayName: "Synthetic")
     let space = CloudSpace(
@@ -37,18 +37,36 @@ final class FolderShortcutStoreTests: XCTestCase {
     defer { XCTAssertNoThrow(try store.remove(accountID: account.id), "Fixture cleanup") }
 
     let old = try SavedShortcut(account: account, space: space, item: folder)
-    try store.save(old, account: account)
-    XCTAssertEqual(try store.read(id: old.id, account: account).id, old.id)
-
-    let replacement = try SavedShortcut(account: account, space: space, item: folder)
-    try store.save(replacement, account: account)
-    XCTAssertThrowsError(try store.read(id: old.id, account: account)) {
+    XCTAssertEqual(try store.save(old, account: account), old.id)
+    let code = old.id.uuidString
+    let foreign = CloudAccount(id: UUID().uuidString, server: server, displayName: "Other account")
+    func resolveCode(in account: CloudAccount) throws -> SavedShortcut {
+      try SavedShortcutRequest.deliverItem(code: code)
+      let request = try XCTUnwrap(SavedShortcutRequest.pending())
+      XCTAssertTrue(request.claim())
+      guard case .savedItem(let id) = request.route else {
+        throw FolderShortcutError.unavailable
+      }
+      return try store.read(id: id, account: account)
+    }
+    XCTAssertEqual(try resolveCode(in: account).id, old.id)
+    XCTAssertThrowsError(try resolveCode(in: foreign)) {
       XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
     }
-    XCTAssertEqual(try store.read(id: replacement.id, account: account).id, replacement.id)
 
-    try store.remove(accountID: account.id)
+    let refreshed = CloudItem(
+      id: folder.id, name: "Updated label", url: folder.url,
+      isFolder: true, size: nil, modifiedAt: nil, etag: nil)
+    let replacement = try SavedShortcut(account: account, space: space, item: refreshed)
+    XCTAssertEqual(try store.save(replacement, account: account), old.id)
+    XCTAssertEqual(try resolveCode(in: account).displayName, "Updated label")
+    XCTAssertEqual(try store.all(account: account).map(\.id), [old.id])
     XCTAssertThrowsError(try store.read(id: replacement.id, account: account)) {
+      XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
+    }
+
+    _ = try store.remove(id: old.id, account: account)
+    XCTAssertThrowsError(try resolveCode(in: account)) {
       XCTAssertEqual($0 as? FolderShortcutError, .unavailable)
     }
   }

@@ -55,17 +55,20 @@ final class EncryptedFileContentTests: XCTestCase {
     let maximum = try RcloneCryptFileFraming.ciphertextSize(forPlaintextSize: Int64(limit))
     let row = try await listFile(length: Int(maximum))
     XCTAssertNil(row.file)
-    for name in ["scan.PDF", "scan.jpg", "scan.JPEG", "scan.png"] {
+    let supported = [
+      "scan.PDF", "scan.jpg", "scan.JPEG", "scan.png", "photo.HEIC", "photo.heif", "photo.WebP",
+    ]
+    for name in supported {
       XCTAssertEqual(row.onlineMediaFile(named: name)?.expectedPlaintextBytes, limit)
     }
-    for name in ["image.jpg.md", "file", "film.mp4"] {
+    for name in ["image.jpg.md", "file", "film.mp4", "animated.heics", "image.avif"] {
       XCTAssertNil(row.onlineMediaFile(named: name))
     }
     let weak = try await listFile(length: Int(maximum), etag: "W/\"v1\"")
     let stale = try await listFile(length: Int(maximum), bindEpoch: false)
     let larger = try await listFile(length: Int(maximum + 17))
     for unavailable in [weak, stale, larger] {
-      XCTAssertNil(unavailable.onlineMediaFile(named: "scan.pdf"))
+      for name in supported { XCTAssertNil(unavailable.onlineMediaFile(named: name)) }
     }
   }
 

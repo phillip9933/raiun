@@ -14,6 +14,8 @@ struct FolderOfflineDownloadSheet: View {
   @State private var offer: FolderOfflineDownloadOffer?
   @State private var failure: LocalizedStringKey?
   @State private var pinFailure = false
+  @State private var movedOffset = 0
+  @State private var reviewID = UUID()
 
   private var current: Bool {
     scenePhase == .active && sceneID == access.scene
@@ -26,6 +28,7 @@ struct FolderOfflineDownloadSheet: View {
   }
 
   private var running: Bool { report != nil && downloads.running }
+  private var cleanupNeeded: Bool { library.hasPendingDownloadCleanup(accountID: access.accountID) }
 
   var body: some View {
     NavigationStack {
@@ -34,6 +37,9 @@ struct FolderOfflineDownloadSheet: View {
           Text(verbatim: access.name)
             .font(.headline)
             .fixedSize(horizontal: false, vertical: true)
+          if cleanupNeeded && report == nil {
+            Label("Retry local cleanup", systemImage: "exclamationmark.triangle")
+          }
           if let offer {
             review(offer)
             if !access.isPinReview && !running { pinAction(offer) }
@@ -43,6 +49,7 @@ struct FolderOfflineDownloadSheet: View {
           if let failure {
             Text(failure).fixedSize(horizontal: false, vertical: true)
               .accessibilityIdentifier("folder-offline.failure")
+            Button("Review again", action: reviewAgain).disabled(downloads.running)
           }
         }
       }
@@ -58,7 +65,10 @@ struct FolderOfflineDownloadSheet: View {
     }
     .accessibilityIdentifier("screen.folder-offline")
     .interactiveDismissDisabled(running)
-    .task { await prepare() }
+    .task(id: reviewID) {
+      movedOffset = 0
+      await prepare()
+    }
     .onChange(of: current, initial: true) { _, available in
       if !available {
         withdraw()
@@ -69,15 +79,43 @@ struct FolderOfflineDownloadSheet: View {
   }
 
   @ViewBuilder private func review(_ offer: FolderOfflineDownloadOffer) -> some View {
+    let currentPlan = report != nil && !running ? offer.currentPlan(in: library.offline) : nil
+    let movedFiles = currentPlan?.movedFiles ?? offer.movedFiles
     if let report {
+      let saved =
+        running
+        ? offer.savedCount + report.result.saved : currentPlan?.savedCount
+      let incomplete = currentPlan?.remainingCount != 0
       Section {
-        LabeledContent("Saved offline", value: report.result.saved.formatted())
+        if let saved {
+          LabeledContent("Saved offline", value: saved.formatted())
+        }
         LabeledContent("Failed", value: report.result.failed.formatted())
         LabeledContent("Cancelled", value: report.result.cancelled.formatted())
         LabeledContent("Not started", value: report.result.notStarted.formatted())
-        if running {
-          ProgressView()
+        if report.result.cleanupPending && cleanupNeeded {
+          Text(
+            "The file was saved offline. Use Retry local cleanup to finish removing the previous copy."
+          )
+          .fixedSize(horizontal: false, vertical: true)
+        } else if report.result.publicationUncertain && cleanupNeeded {
+          Text(
+            "Raiun could not verify whether the file was saved. Retry local cleanup before downloading again."
+          )
+          .fixedSize(horizontal: false, vertical: true)
+        }
+        if running, let saved {
+          ProgressView(value: Double(saved), total: Double(offer.count)) {
+            Text("Saving files offline…")
+          }
           Button("Cancel", role: .cancel) { downloads.cancel(scopeID: offer.id) }
+        } else if incomplete {
+          Button("Review remaining files", action: reviewAgain)
+            .disabled(downloads.running || cleanupNeeded)
+        }
+      } footer: {
+        if !running && incomplete && !cleanupNeeded {
+          Text("Some files are still missing or out of date. Saved copies stay on this device.")
         }
       }
       .accessibilityIdentifier("folder-offline.progress")
@@ -86,20 +124,53 @@ struct FolderOfflineDownloadSheet: View {
     } else {
       Section {
         LabeledContent("Files", value: offer.count.formatted())
-        LabeledContent(
-          "Size",
-          value: ByteCountFormatter.string(fromByteCount: offer.totalBytes, countStyle: .file))
-        Button(access.isPinReview ? "Refresh files" : "Download") { start(offer) }
-          .disabled(downloads.running || failure != nil)
-          .accessibilityIdentifier("folder-offline.confirm")
+        LabeledContent("Saved offline", value: offer.savedCount.formatted())
+        if offer.remainingCount > 0 {
+          LabeledContent("Files to download", value: offer.remainingCount.formatted())
+          LabeledContent(
+            "Size",
+            value: ByteCountFormatter.string(fromByteCount: offer.remainingBytes, countStyle: .file)
+          )
+          Button(access.isPinReview ? "Refresh files" : "Download") { start(offer) }
+            .disabled(downloads.running || cleanupNeeded || failure != nil)
+            .accessibilityIdentifier("folder-offline.confirm")
+        } else if movedFiles.isEmpty {
+          Text("All reviewed files are saved offline.")
+        }
       } footer: {
-        Text(
-          access.isPinReview
-            ? "Raiun refreshes the reviewed files while the app stays open."
-            : "This downloads the reviewed files once while Raiun stays open."
-        )
-        .fixedSize(horizontal: false, vertical: true)
+        if offer.remainingCount > 0 {
+          Text(
+            access.isPinReview
+              ? "Raiun refreshes the reviewed files while the app stays open."
+              : "This downloads the reviewed files once while Raiun stays open."
+          )
+          .fixedSize(horizontal: false, vertical: true)
+        }
       }
+    }
+    if !movedFiles.isEmpty {
+      Section {
+        LabeledContent("Moved files", value: movedFiles.count.formatted())
+        Text("These files changed location. Raiun kept their existing offline copies.")
+          .fixedSize(horizontal: false, vertical: true)
+        DisclosureGroup("Show files") {
+          let pageSize = OrdinaryFileBatchDownloadPolicy.maximumCount
+          let start = movedOffset < movedFiles.count ? movedOffset : 0
+          let end = min(start + pageSize, movedFiles.count)
+          ForEach(start..<end, id: \.self) { index in
+            Text(verbatim: offer.relativeLabel(for: movedFiles[index]))
+              .font(.subheadline)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+          if start > 0 {
+            Button("Previous page") { movedOffset = max(0, start - pageSize) }
+          }
+          if end < movedFiles.count {
+            Button("Next page") { movedOffset = end }
+          }
+        }
+      }
+      .accessibilityIdentifier("folder-offline.moved-files")
     }
   }
 
@@ -109,20 +180,19 @@ struct FolderOfflineDownloadSheet: View {
         Label("Pinned for offline", systemImage: "pin.fill")
       } else {
         Button(
-          offer.count > 0 && report == nil ? "Pin and download" : "Pin for offline",
+          offer.remainingCount > 0 && report == nil ? "Pin and download" : "Pin for offline",
           systemImage: "pin"
         ) {
           guard current, self.offer?.id == offer.id else { return }
           do {
-            try store.pinReviewedOfflineFolder(offer)
+            let pin = try store.pinReviewedOfflineFolder(offer)
             pinFailure = false
+            if offer.remainingCount > 0 && report == nil { start(offer, pin: pin) }
           } catch {
             pinFailure = true
-            return
           }
-          if offer.count > 0 && report == nil { start(offer) }
         }
-        .disabled(downloads.running || failure != nil)
+        .disabled(downloads.running || cleanupNeeded || failure != nil)
         .accessibilityIdentifier("folder-offline.pin")
       }
       if pinFailure {
@@ -152,11 +222,20 @@ struct FolderOfflineDownloadSheet: View {
     }
   }
 
-  private func start(_ offer: FolderOfflineDownloadOffer) {
+  private func start(_ offer: FolderOfflineDownloadOffer, pin: OfflineFolderPin? = nil) {
     guard current, self.offer?.id == offer.id, report == nil else { return }
-    do { try store.startFolderOffline(offer) } catch {
+    do { try store.startFolderOffline(offer, pin: pin) } catch {
       failure = "Could not start the folder download."
     }
+  }
+
+  private func reviewAgain() {
+    guard current, !downloads.running else { return }
+    withdraw()
+    offer = nil
+    failure = nil
+    pinFailure = false
+    reviewID = UUID()
   }
 
   private func withdraw() {

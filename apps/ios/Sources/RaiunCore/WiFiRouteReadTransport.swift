@@ -112,6 +112,29 @@ public struct WiFiRouteReadTransport: HTTPTransport {
     }
   }
 
+  func withClientCertificateConfiguration<Value: Sendable>(
+    _ request: URLRequest, resourceTimeout: TimeInterval,
+    operation: (URLSessionConfiguration, ClientCertificateWiFiRoute) async throws -> Value
+  ) async throws -> Value {
+    guard let method = request.httpMethod, ["GET", "PROPFIND", "REPORT"].contains(method)
+    else { throw CloudError.invalidEndpoint }
+    return try await withTunnel(request) { proxy, tunnel in
+      guard let port = await tunnel.proxyPort else { throw CloudError.invalidEndpoint }
+      let authority = ClientCertificateWiFiRoute(port: port) {
+        try await requireAccount()
+        try await requireWiFi()
+        guard await tunnel.wasEstablished else { throw CloudError.invalidEndpoint }
+        try Task.checkCancellation()
+      }
+      let configuration = URLSessionTransport.ephemeralConfiguration()
+      configuration.proxyConfigurations = [proxy]
+      configuration.httpMaximumConnectionsPerHost = 1
+      configuration.timeoutIntervalForResource = resourceTimeout
+      configuration.allowsCellularAccess = false
+      return try await operation(configuration, authority)
+    }
+  }
+
   private func withTunnel<Value>(
     _ request: URLRequest,
     operation: (ProxyConfiguration, WiFiRouteTunnel) async throws -> Value

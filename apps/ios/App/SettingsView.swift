@@ -195,6 +195,15 @@ struct SettingsView: View {
         GallerySettingsView(preferences: store.galleryPreferences)
       }
       .disabled(store.searchContext() == nil)
+      if let account = store.selectedAccount {
+        settingsLink(
+          "Transfer diagnostics", detail: "View recent status without file names",
+          icon: "waveform.path.ecg", identifier: "settings.transfer-diagnostics-link"
+        ) {
+          TransferDiagnosticsView(accountID: account.id)
+        }
+        .disabled(!store.contentIsReady || store.recoveryRequired)
+      }
     } header: {
       sectionHeading("Data")
     }

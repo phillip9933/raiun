@@ -57,6 +57,62 @@ final class LocalFileChecksTests: XCTestCase {
     XCTAssertEqual(result.skipped, 1)
   }
 
+  func testLargeTextMatchesAcrossAUTF8ReadBoundaryButRejectsMalformedTrailingBytes() async throws {
+    let root = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    var bytes = Data(repeating: 0x61, count: 5 * 64 * 1_024 - 3)
+    bytes.append(contentsOf: "go🌧 now".utf8)
+    XCTAssertGreaterThan(bytes.count, TextEditorDocument.maximumBytes)
+    let cutOffScalar = bytes + Data([0xf0, 0x9f])
+    let admitted = candidate("large.txt", size: Int64(bytes.count))
+    let invalid = candidate("truncated.txt", size: Int64(cutOffScalar.count))
+    let oversized = candidate("oversized.txt", size: LocalTextSearch.maximumSourceBytes + 1)
+    let urls = try [
+      admitted.record.id: write(bytes, named: "large", in: root),
+      invalid.record.id: write(cutOffScalar, named: "truncated", in: root),
+    ]
+    let result = try await LocalFileChecks.run(
+      .text("GO🌧 NOW"), candidates: [admitted, invalid, oversized], urls: urls, isLimited: false
+    ) { _ in }
+
+    XCTAssertEqual(result.groups, [[admitted.item]])
+    XCTAssertEqual(result.skipped, 2)
+    XCTAssertTrue(result.isLimited)
+  }
+
+  func testDownloadedOCNoteMatchesVisibleTextWithoutSearchingMetadata() async throws {
+    let root = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let valid = Data(
+      """
+      {"type":"doc","content":[{"type":"paragraph","content":[
+        {"type":"text","text":"Open"},
+        {"type":"text","text":"Cloud","marks":[{"type":"link","attrs":{"href":"https://private.invalid"}}]},
+        {"type":"hardBreak"},{"type":"text","text":"Raiun"}]}]}
+      """.utf8)
+    let ambiguous = Data(
+      #"{"type":"doc","content":[{"type":"text","text":"OpenCloud","t\u0065xt":"OpenCloud"}]}"#.utf8
+    )
+    let admitted = candidate("project.OCNOTE", size: Int64(valid.count), mime: "text/plain")
+    let rejected = candidate("ambiguous.ocnote", size: Int64(ambiguous.count))
+    let urls = try [
+      admitted.record.id: write(valid, named: "note", in: root),
+      rejected.record.id: write(ambiguous, named: "invalid", in: root),
+    ]
+    let result = try await LocalFileChecks.run(
+      .text("opencloud"), candidates: [admitted, rejected], urls: urls, isLimited: false
+    ) { _ in }
+    XCTAssertEqual(result.groups, [[admitted.item]])
+    XCTAssertEqual(result.skipped, 1)
+    for hidden in ["private", "paragraph", "CloudRaiun"] {
+      let result = try await LocalFileChecks.run(
+        .text(hidden), candidates: [admitted], urls: urls, isLimited: false
+      ) { _ in }
+      XCTAssertTrue(result.groups.isEmpty)
+      XCTAssertEqual(result.skipped, 0)
+    }
+  }
+
   func testOCRRequiresOptInAndListedMIMEWhilePreservingTextMatches() async throws {
     let root = try fixture()
     defer { try? FileManager.default.removeItem(at: root) }
@@ -108,7 +164,7 @@ final class LocalFileChecksTests: XCTestCase {
     let untyped = candidate("untyped.pdf", size: length)
     let malformed = candidate("malformed.pdf", size: 7, mime: "application/pdf")
     let oversize = candidate(
-      "oversize.pdf", size: LocalImageTextSearch.maximumSourceBytes + 1, mime: "application/pdf")
+      "oversize.pdf", size: LocalPDFTextSearch.maximumSourceBytes + 1, mime: "application/pdf")
     let candidates = [pdf, untyped, malformed, oversize]
     let url = try write(bytes, named: "scan", in: root)
     let urls = try [

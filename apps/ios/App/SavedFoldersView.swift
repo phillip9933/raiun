@@ -1,5 +1,7 @@
 import RaiunCore
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 struct SavedItemsView: View {
   @Environment(\.raiunTheme) private var theme
@@ -7,16 +9,20 @@ struct SavedItemsView: View {
   @State private var records: [SavedShortcut]
   @State private var pendingRemoval: SavedShortcut?
   @State private var removeFailed = false
+  @State private var codeCopied: Bool?
   let open: (UUID) -> Void
   let remove: (UUID) throws -> [SavedShortcut]
+  let shortcutCode: (UUID) throws -> String
 
   init(
     records: [SavedShortcut], open: @escaping (UUID) -> Void,
-    remove: @escaping (UUID) throws -> [SavedShortcut]
+    remove: @escaping (UUID) throws -> [SavedShortcut],
+    shortcutCode: @escaping (UUID) throws -> String
   ) {
     _records = State(initialValue: records)
     self.open = open
     self.remove = remove
+    self.shortcutCode = shortcutCode
   }
 
   var body: some View {
@@ -34,7 +40,19 @@ struct SavedItemsView: View {
               Text("Could not remove the saved item.")
                 .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(records) { item in row(item) }
+            Section {
+              ForEach(records) { item in row(item) }
+            } footer: {
+              VStack(alignment: .leading, spacing: 4) {
+                if let codeCopied {
+                  Text(codeCopied ? "Shortcut code copied." : "Could not copy the shortcut code.")
+                }
+                Text(
+                  "In Shortcuts, add Raiun’s Open Saved Item action, paste the code, then choose Add to Home Screen."
+                )
+              }
+              .fixedSize(horizontal: false, vertical: true)
+            }
           }
         }
       }
@@ -62,22 +80,37 @@ struct SavedItemsView: View {
   private func row(_ item: SavedShortcut) -> some View {
     let path = [item.spaceLabel, item.parentPath].compactMap { $0 }
       .filter { !$0.isEmpty }.joined(separator: " / ")
-    return Button {
-      open(item.id)
-    } label: {
-      Label {
-        VStack(alignment: .leading, spacing: 4) {
-          Text(verbatim: item.displayName)
-            .fixedSize(horizontal: false, vertical: true)
-          if !path.isEmpty {
-            Text(verbatim: path)
-              .font(.caption).foregroundStyle(theme.mutedText)
+    return HStack {
+      Button {
+        open(item.id)
+      } label: {
+        Label {
+          VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: item.displayName)
               .fixedSize(horizontal: false, vertical: true)
+            if !path.isEmpty {
+              Text(verbatim: path)
+                .font(.caption).foregroundStyle(theme.mutedText)
+                .fixedSize(horizontal: false, vertical: true)
+            }
           }
+        } icon: {
+          Image(systemName: item.isFolder ? "folder" : "doc")
         }
-      } icon: {
-        Image(systemName: item.isFolder ? "folder" : "doc")
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
       }
+      .buttonStyle(.plain)
+      Button {
+        copyCode(for: item)
+      } label: {
+        Image(systemName: "doc.on.doc")
+          .frame(minWidth: 44, minHeight: 44)
+          .contentShape(Rectangle())
+      }
+      .buttonStyle(.borderless)
+      .accessibilityLabel("Copy shortcut code")
+      .accessibilityHint(Text(verbatim: item.displayName))
     }
     .swipeActions(allowsFullSwipe: false) {
       Button(role: .destructive) {
@@ -85,6 +118,18 @@ struct SavedItemsView: View {
       } label: {
         Label("Remove saved item", systemImage: "trash")
       }
+    }
+  }
+
+  private func copyCode(for item: SavedShortcut) {
+    do {
+      let code = try shortcutCode(item.id)
+      UIPasteboard.general.setItems(
+        [[UTType.plainText.identifier: code]],
+        options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+      codeCopied = true
+    } catch {
+      codeCopied = false
     }
   }
 }

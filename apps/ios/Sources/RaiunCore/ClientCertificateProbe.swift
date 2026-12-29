@@ -260,6 +260,7 @@ final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @u
   private let ticket: ClientCertificateProbeTicket
   private let requestMatcher: @Sendable (URLRequest?) -> Bool
   private let routeURL: URL?
+  private let wiFiRoute: ClientCertificateWiFiRoute?
   private let handshake = Mutex(Handshake.awaitingTrust)
 
   var systemTrustAccepted: Bool {
@@ -283,7 +284,7 @@ final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @u
     scope: ClientCertificateProbeScope, credential: URLCredential,
     requireCurrent: @escaping @MainActor @Sendable () throws -> Void,
     ticket: ClientCertificateProbeTicket,
-    routeURL: URL? = nil,
+    routeURL: URL? = nil, wiFiRoute: ClientCertificateWiFiRoute? = nil,
     requestMatcher: (@Sendable (URLRequest?) -> Bool)? = nil
   ) {
     self.scope = scope
@@ -291,6 +292,7 @@ final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @u
     self.requireCurrent = requireCurrent
     self.ticket = ticket
     self.routeURL = routeURL
+    self.wiFiRoute = wiFiRoute
     self.requestMatcher = requestMatcher ?? { scope.admitsTaskRequest($0) }
   }
 
@@ -318,6 +320,13 @@ final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @u
   ) {
     let space = challenge.protectionSpace
     let current = ticket.isCurrent
+    if space.isProxy() && wiFiRoute?.admitsProxyAuthentication(space) == true,
+      current, taskIsScoped, challenge.previousFailureCount == 0
+    {
+      // Only the explicitly configured loopback proxy credentials participate here.
+      completionHandler(.performDefaultHandling, nil)
+      return
+    }
     #if DEBUG && os(iOS) && targetEnvironment(simulator)
       switch space.authenticationMethod {
       case NSURLAuthenticationMethodServerTrust: print("native-tls challenge=server-trust")
@@ -352,7 +361,7 @@ final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @u
         }
         return .performDefaultHandling
       case (.trustAccepted(let leaf), NSURLAuthenticationMethodClientCertificate):
-        guard scope.systemRouteIsDirect(to: routeURL) else {
+        guard wiFiRoute != nil || scope.systemRouteIsDirect(to: routeURL) else {
           state = .refused
           return .cancel
         }
@@ -373,6 +382,7 @@ final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @u
       // Never call a Foundation completion handler while holding a mutex.
       Task { @MainActor in
         do {
+          try await wiFiRoute?.requireEstablished()
           try requireCurrent()
           guard ticket.claimIdentityOffer() else { throw CancellationError() }
           let offered = handshake.withLock { state -> Bool in
@@ -381,7 +391,9 @@ final class ClientCertificateProbeDelegate: NSObject, URLSessionTaskDelegate, @u
             return true
           }
           guard offered else { throw CancellationError() }
-          guard scope.systemRouteIsDirect(to: routeURL) else { throw CloudError.network }
+          guard wiFiRoute != nil || scope.systemRouteIsDirect(to: routeURL) else {
+            throw CloudError.network
+          }
           completeChallenge(.useCredential, handler: completionHandler)
         } catch {
           completeChallenge(.cancelAuthenticationChallenge, handler: completionHandler)

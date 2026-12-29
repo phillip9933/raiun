@@ -4,6 +4,24 @@ The published baseline is [Android 1.7.1](https://github.com/phillip9933/raiun/r
 
 ## Current iOS validation
 
+### Mobile 2.0 follow-up after iOS build 7
+
+These changes are in local source. They replace the earlier limits below where they differ. Portable tests exercise the storage, protocol and decision rules. The last installed builds predate this work.
+
+| Journey | Behavior to verify on both platforms |
+| --- | --- |
+| Resume an edit | Open **Drafts** without service after relaunch. Text, Markdown and supported OpenCloud notes keep the saved version. iOS saves to the device. Use **Show original folder** online to compare or upload. A previous upload and a newer edit remain distinct. |
+| Keep a folder offline | Review the whole ordinary tree, then process up to 20 downloads at a time. Retry after interruption. Unchanged saved files count toward progress. A failed refresh keeps the old copy. Expand **Moved files** to check changed paths. Clean up interrupted saves in **Transfers** before resuming. Try 20, 21 and 250 files. |
+| View a camera photo | Open a 4,032 × 3,024 JPEG and an eligible HEIC from an encrypted location, a saved file and a folder snapshot. Lock during decoding. Check the on-screen image disappears. |
+| Use a received share | Preview eligible text, images and PDFs, or save a separate copy to Files. A writable received folder can accept an explicitly confirmed new file with a unique name. Test read-only grants, revocation and a missing parent proof on a direct share. |
+| Sign in | Test an advertised iOS client, an administrator-provided ID, public native registration and a server refusing registration. A browser sign-in uses the issuer's advertised code flow. |
+| Recover a missing cloud file | Compare first. If the device copy still matches the previously verified version, review **Save device copy to cloud**. Check the resulting unique name and unchanged sync history. Interrupt after submission and check there is no automatic replay. |
+| Work between locations | Open an unlocked vault. Prepare an encrypted copy from an ordinary folder or confirm an unencrypted export to one. Both leave the original in place. Check the warning, exact destination and cancellation. |
+| Find and reopen items | Search downloaded text, visible note text and optional PDF OCR. Open a local .ocnote from Files and save a copy. Add a saved item through Shortcuts and verify its code survives re-saving, then stops working after removal. |
+| Use local Wi-Fi with a certificate | Verify the original HTTPS name on the selected network, then leave that network. Confirm a fresh read uses the normal address with the same identity. Paired file changes stay unavailable. |
+
+The [Files provider rehearsal](../FilesLocation/README.md) has a separate simulator-only target. The shipping project still lacks Android-style live roots in the system file browser. Background timing, device unlock policy, backup names and certificate scope vary by platform. Never enable unattended creation of new two-way upload names to mimic a one-way backup.
+
 ### OpenCloud apps
 
 From an ordinary folder, choose **OpenCloud apps**. **In this folder** offers **New note**, **Find duplicates** and filters for Notes, Archives, Forms and Drawings. These actions use Raiun’s own file tools. **Find duplicates** selects Cloud files when available. The regular **File checks** entry starts on Downloaded files. Both wait for an explicit check. The server’s duplicate finder remains separate.
@@ -31,13 +49,13 @@ This flow supports public links of the form `https://cloud.example/forms-api/p/<
 * **Offline editing** opens a saved text or Markdown file from an approved vault snapshot, even after a disconnected restart. You can also save just one document when other files in its folder cannot be pinned. Choose **Allow offline unlock** after saving. You can edit and save an encrypted draft without a server session. Reopen the original online to review and apply it. A newer snapshot cannot silently change the draft’s starting version. Only older snapshots missing a draft binding need a new capture to enable editing.
 * **Backup & sync** has separate, default-off switches for checking and uploading. Ordinary uploads use existing folders by default and append a random suffix before the extension. A separate opt-in permits missing date folders and subfolders below the chosen backup destination. An unconfirmed creation blocks that branch for review. Transfers shows the original name. New names in two-way sync still require confirmation. The next scheduled check survives relaunch. Scheduled Photos checks page through up to 20,000 asset identifiers. Manual review still accepts up to 500 assets.
 * **Encrypted camera backup** accepts Photos or a Files source in a nested vault folder. Choose **Use Photos** to include local photos and videos taken after setup. Full Photos access is required. Review up to eight originals from Photos or 16 files from Files, then approve unique encrypted names. **Back up while open** lasts for the review. **Back up on vault unlock** separately approves checks on later online unlocks and every 15 minutes while the vault stays open. Pause stops this run. Closing the vault stops new uploads. With App Lock off, a scheduled upload or a manual upload with **Finish manual uploads in the background** enabled can finish sending one encrypted file already in progress for up to 20 seconds. After a lost reply, **Check interrupted uploads** verifies the encrypted file without sending it again. Native acceptance is pending.
-* **Scan** in an unlocked online vault saves a PDF or a single JPEG in the current folder. Save pending text edits before opening the camera. Online JPEG, PNG and PDF previews accept up to 32 MiB. Individual offline media also allow 32 MiB. **Save snapshot** allows up to 512 MiB of ciphertext on disk across eligible files.
+* **Scan** in an unlocked online vault saves a PDF or a single JPEG in the current folder. Save pending text edits before opening the camera. Online JPEG, HEIC, PNG, WebP and PDF previews accept up to 32 MiB. Individual offline media also allow 32 MiB. **Save snapshot** allows up to 512 MiB of ciphertext on disk across eligible files.
 * **Copy within vault** opens the folder picker in the current vault. Choose **Copy here** and review the proposed name. The source stays in place. Copies use the selected cloud revision and accept nonempty originals when there is enough temporary storage. Local draft text stays on this device. Copying folders and copying between vaults remain unavailable.
 * In an unlocked online vault use **New folder** or hold an item and choose **Move within vault** or **Rename**. Review the full name, including its unique ending. Another client could still change the source or destination during the operation. If the result is uncertain, check both locations. Snapshots and drafts retain their original paths.
 * **Upload file** prepares a single encrypted copy per folder from Files. Reopen the folder after an interruption to approve a prepared copy or verify a submitted one. **Save to Files** exports an unencrypted copy after a warning. A partial download can resume for the same version. Both actions support nonempty files larger than 512 MiB when space permits. Offline pin and preview limits are separate.
 * **Recover a version** saves a checked earlier text or Markdown revision to a separate local draft. **Save as** in an unlocked online vault can create a new encrypted sibling from a saved draft. Both leave the original file untouched.
 * **Deleted files** can select a full list or the first 20 entries for explicit review. A second confirmation is required. A refresh clears the selection. For eligible individual files, **Restore with a unique name** shows a proposed filename in the original folder. Confirm once. Check the original folder after an uncertain result. Restoring under the original name remains unavailable.
-* **Wi-Fi & certificates** offers a memory-only client certificate and a cellular switch for Files listings, previews, Search, server thumbnails and reviewed offline downloads. Gallery also applies these choices when rechecking a folder or opening an item. Sign-in and unrelated requests retain their own settings. For one sign-in, **Local address on Wi-Fi** can route supported reads over a chosen network while keeping the public HTTPS name. **Use local address for file changes** separately enables Files picker uploads, folder creation, rename, copy, move and single-file deletion. Use either the local route or the client certificate. Native testing is pending.
+* **Wi-Fi & certificates** offers a memory-only client certificate and a cellular switch for Files listings, previews, Search, server thumbnails and reviewed offline downloads. Gallery also applies these choices when rechecking a folder or opening an item. Sign-in and unrelated requests retain their own settings. For one sign-in, **Local address on Wi-Fi** can route supported reads over a chosen network while keeping the public HTTPS name. **Use local address for file changes** separately enables Files picker uploads, folder creation, rename, copy, move and single-file deletion. When both are enabled, only eligible file reads use the paired connection. File changes stay disabled. Native testing is pending.
 
 * **Select** up to 20 ordinary items from one folder to review a copy, move or deletion. Occupied names are skipped. Stop leaves earlier changes in place. **Save copies to Files** exports supported files up to 16 MiB each. Choose a folder and confirm. Files manages the exported copies independently.
 * **Restore version** replaces an eligible ordinary file with the selected historical contents after confirmation. It requires a nonempty revision up to 100 MiB, a verified current version and an eligible resource ID. Saving a local draft remains a separate action.
@@ -133,7 +151,7 @@ An unlocked vault can save one complete encrypted snapshot of the selected
 folder and its descendants, including hidden files. It replaces the previous
 snapshot for that vault. The foreground capture holds at most 128 files,
 64 directories and 512 MiB of ciphertext on disk. Supported text and Markdown
-are limited to 256 KiB per file. JPEG, PNG and PDF allow 32 MiB each within that total. Browse saved
+are limited to 256 KiB per file. JPEG, HEIC, PNG, WebP and PDF allow 32 MiB each within that total. Browse saved
 versions after a fresh online unlock. A separate **Allow offline unlock**
 opt-in permits password-only access to one snapshot per sign-in
 through Settings with an active account. Approval is tied to the exact
@@ -429,8 +447,8 @@ local editor’s rules gets a unique basename. The editor checks the document
 contents before saving.
 
 Recognition shares a budget of eight files, 32 MiB, 32 million pixels and
-20 seconds per search. Each file may use up to 8 MiB and six seconds. PDFs
-are limited to 20 pages with up to three million pixels per rendered page.
+20 seconds per search. A still image may use up to 8 MiB and six seconds. PDFs
+are limited to 32 MiB and 20 pages with up to three million pixels per rendered page.
 Cancellation waits for a synchronous Core Graphics call to return. The
 raster size limit does not bound all internal PDF processing memory.
 
@@ -762,7 +780,7 @@ and size. The displayed size is an estimate derived from the encrypted
 listing length. A bottom pager shows up to 128 visible entries at a time,
 matching the Android control. The existing one-directory limit remains 512
 entries and 4 MiB. Native coverage of the paged list is pending.
-JPEG and PNG vault previews can pinch or use buttons to zoom from
+Supported still image previews in a vault can pinch or use buttons to zoom from
 1× to 5×. Panning stays inside the preview, and leaving it clears
 the magnification. The preview uses the existing memory and image
 size limits. Native gesture and accessibility checks are pending.
@@ -784,8 +802,8 @@ saved file. Size, date, extension and row-divider settings carry through.
 Offline actions also opens the active account's temporary-file cleanup
 screen, which shows whether a protected copy still needs cleanup.
 
-An ordinary folder menu can review a one-time foreground offline download
-of up to 20 files. Raiun verifies the folder and completes its review before
+An ordinary folder menu can review a foreground offline download
+in successive batches of up to 20 files. Raiun verifies the folder and completes its review before
 starting the first file. Each download checks the file version again. The
 review shows file count and size, and the result shows saved, failed,
 cancelled and pending files. Native and live-server acceptance are pending.
@@ -995,10 +1013,10 @@ existing exclusions and date rules. Earlier saved profiles open as
 **All files**. Automatic backup and validation with physical Files
 providers remain open.
 
-An unlocked vault can open an eligible JPEG or PNG on tap. The preview
+An unlocked vault can open an eligible JPEG, HEIC, PNG or WebP on tap. The preview
 uses authenticated content up to 32 MiB online and produces a bitmap up to
-512 pixels per side for the owning active scene. Inline thumbnails,
-and larger source dimensions remain open. Individual offline media now allow 32 MiB. Native rendering
+512 pixels per side for the owning active scene. JPEG and supported HEIC stills can use up to 25 million source pixels
+with a maximum side of 6,144 pixels. Inline thumbnails remain separate. Individual offline media now allow 32 MiB. Native rendering
 and device acceptance are pending.
 
 The iOS 18.5, 26.5 and 27.2 simulators each passed the selected

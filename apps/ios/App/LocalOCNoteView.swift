@@ -41,6 +41,7 @@ private final class LocalOCNoteAttempt: Sendable {
 struct LocalOCNoteView: View {
   let access: LocalOCNoteAccess
   let cloudSelection: CloudOCNoteSelection?
+  private let incoming: URL?
 
   @EnvironmentObject private var store: AppStore
   @Environment(\.dismiss) private var dismiss
@@ -69,12 +70,14 @@ struct LocalOCNoteView: View {
   @State private var notice: LocalizedStringKey?
   @State private var cloudEditor: ExistingCloudNoteSession?
 
-  init(access: LocalOCNoteAccess) {
+  init(access: LocalOCNoteAccess, incoming: URL? = nil) {
+    self.incoming = incoming
     self.access = access
     cloudSelection = nil
   }
 
   init(cloudSelection: CloudOCNoteSelection) {
+    incoming = nil
     access = cloudSelection.access
     self.cloudSelection = cloudSelection
   }
@@ -346,6 +349,9 @@ struct LocalOCNoteView: View {
       if let cloudSelection {
         readRevision = revision
         read(.cloud(cloudSelection), revision: revision)
+      } else if let incoming, attempt.acceptSelection() {
+        readRevision = revision
+        read(.files(incoming), revision: revision)
       } else {
         pickerPresented = true
       }
@@ -378,7 +384,7 @@ struct LocalOCNoteView: View {
           close()
           return
         }
-        mount(document, revision: revision, editable: false)
+        mount(document, revision: revision, editable: incoming != nil)
       } catch {
         guard attempt.isCurrent else { return }
         guard currentRead(revision) else {

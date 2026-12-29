@@ -20,6 +20,30 @@ struct OpenSavedFoldersIntent: AppIntent {
   }
 }
 
+/// A configurable action in Shortcuts. The widget's separate target shares
+/// only generic navigation actions.
+struct OpenSavedItemIntent: AppIntent {
+  static let title: LocalizedStringResource = "Open Saved Item"
+  static let description = IntentDescription("Open a file or folder using its Raiun shortcut code.")
+
+  @Parameter(title: "Saved item code")
+  var code: String
+
+  @available(*, deprecated)
+  static var openAppWhenRun: Bool { true }
+  #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+  #endif
+  static var authenticationPolicy: IntentAuthenticationPolicy { .requiresLocalDeviceAuthentication }
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    try SavedShortcutRequest.deliverItem(code: code)
+    return .result()
+  }
+}
+
 struct RaiunAppShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -60,12 +84,13 @@ struct RaiunAppShortcuts: AppShortcutsProvider {
 }
 
 /// One short-lived navigation request can wait for launch or authentication.
-/// No file identity, account or operation is persisted or sent to the launcher.
+/// A saved-item route carries only the opaque Keychain shelf record UUID.
 @MainActor
 final class SavedShortcutRequest {
   enum Route: Equatable {
     case savedItems, home, recents, offline, newItem
     case quickNote, scanInbox, search, drafts, transfers
+    case savedItem(UUID)
   }
   let route: Route
   static let requests = PassthroughSubject<SavedShortcutRequest, Never>()
@@ -80,6 +105,14 @@ final class SavedShortcutRequest {
     let request = SavedShortcutRequest(route: route, now: now)
     waiting = request
     requests.send(request)
+  }
+
+  static func deliverItem(code: String, now: ContinuousClock.Instant = .now) throws {
+    try Task.checkCancellation()
+    guard code.utf8.count == 36, let id = UUID(uuidString: code),
+      code.lowercased().utf8.elementsEqual(id.uuidString.lowercased().utf8)
+    else { throw SavedShortcutCodeError.invalid }
+    deliver(.savedItem(id), now: now)
   }
 
   static func pending(now: ContinuousClock.Instant = .now) -> SavedShortcutRequest? {
@@ -107,4 +140,23 @@ final class SavedShortcutRequest {
     Self.cancel()
     return true
   }
+}
+
+enum SavedShortcutCodeError: Error, Equatable, LocalizedError {
+  case invalid
+
+  var errorDescription: String? {
+    String(localized: "Copy the shortcut code from Saved Items in Raiun.")
+  }
+}
+
+/// A scene must be idle to start navigation. Its own Saved Items sheet or preview
+/// can keep using the admission it captured before presentation.
+struct SavedShortcutPresentation {
+  let epoch: UUID
+  let hasPresentation: Bool
+
+  var idleEpoch: UUID? { hasPresentation ? nil : epoch }
+
+  func owns(_ expected: UUID) -> Bool { epoch == expected }
 }

@@ -76,6 +76,20 @@ final class LocalImageTextSearchTests: XCTestCase {
     for _ in 0..<4 { try bytes.reserve(bytes: LocalImageTextSearch.maximumSourceBytes) }
     assertLimit { try bytes.reserve(bytes: 1) }
 
+    var pdfBytes = LocalImageTextSearch.Budget()
+    assertLimit {
+      try pdfBytes.reserve(bytes: LocalPDFTextSearch.maximumSourceBytes + 1, source: .pdf)
+    }
+    try pdfBytes.reserve(bytes: LocalPDFTextSearch.maximumSourceBytes, source: .pdf)
+    assertLimit { try pdfBytes.reserve(bytes: 1) }
+
+    var mixed = LocalImageTextSearch.Budget()
+    try mixed.reserve(bytes: LocalImageTextSearch.maximumSourceBytes)
+    assertLimit { try mixed.reserve(bytes: LocalPDFTextSearch.maximumSourceBytes, source: .pdf) }
+    try mixed.reserve(
+      bytes: LocalPDFTextSearch.maximumSourceBytes - LocalImageTextSearch.maximumSourceBytes,
+      source: .pdf)
+
     var pixels = LocalImageTextSearch.Budget()
     try pixels.reserve(bytes: 1)
     assertLimit { _ = try pixels.reserve(pixels: LocalImageTextSearch.maximumImagePixels + 1) }
@@ -90,7 +104,7 @@ final class LocalImageTextSearchTests: XCTestCase {
     let hugePage = try Self.makePDF(pageCount: 1, pageSize: CGSize(width: 20_000, height: 400))
     for bytes in [encrypted, Data("not a PDF".utf8), hugePage, oversized] {
       var budget = LocalImageTextSearch.Budget()
-      try budget.reserve(bytes: Int64(bytes.count))
+      try budget.reserve(bytes: Int64(bytes.count), source: .pdf)
       do {
         _ = try await LocalPDFTextSearch.contains(
           "invoice", in: bytes, budget: &budget, requireCurrent: {})
@@ -107,7 +121,7 @@ final class LocalImageTextSearchTests: XCTestCase {
   func testPDFStopsWhenTheCapturedScopeExpiresBeforeRendering() async throws {
     let bytes = try Self.makePDF(pageCount: 2)
     var budget = LocalImageTextSearch.Budget()
-    try budget.reserve(bytes: Int64(bytes.count))
+    try budget.reserve(bytes: Int64(bytes.count), source: .pdf)
     var admissions = 0
     do {
       _ = try await LocalPDFTextSearch.contains(

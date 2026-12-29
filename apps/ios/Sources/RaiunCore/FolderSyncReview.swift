@@ -8,6 +8,8 @@ public enum FolderSyncReview {
   public static let maximumFileBytes = 16 * 1_024 * 1_024
   private static let serverCopyPrefix = "Raiun server copy-"
   private static let foldedServerCopyPrefix = foldedName(serverCopyPrefix)
+  private static let recoveryPrefix = "Raiun device recovery-"
+  private static let foldedRecoveryPrefix = foldedName(recoveryPrefix)
   static func foldedName(_ name: String) -> String {
     name.precomposedStringWithCompatibilityMapping.folding(
       options: .caseInsensitive, locale: Locale(identifier: "en_US_POSIX"))
@@ -23,6 +25,37 @@ public enum FolderSyncReview {
 
   static func validLocalEditName(_ name: String) -> Bool {
     validCopyName(name) && !foldedName(name).hasPrefix(foldedServerCopyPrefix)
+      && !isRecoveryCopy(name)
+  }
+
+  static func isRecoveryCopy(_ name: String) -> Bool {
+    foldedName(name).hasPrefix(foldedRecoveryPrefix)
+  }
+
+  /// The generated name stays private until the conditional PUT. The extension
+  /// is carried over only when it is a short, ordinary ASCII suffix.
+  public static func cloudRecoveryName(for original: String) throws -> String {
+    guard validLocalEditName(original) else { throw CloudError.invalidName }
+    let ext = (original as NSString).pathExtension
+    let suffix = validRecoveryExtension(ext) ? ".\(ext)" : ""
+    return recoveryPrefix + UUID().uuidString.lowercased() + suffix
+  }
+
+  private static func validRecoveryExtension(_ value: String) -> Bool {
+    (1...10).contains(value.utf8.count)
+      && value.utf8.allSatisfy {
+        (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+      }
+  }
+
+  static func validateCloudRecoveryDestination(_ name: String) throws {
+    let parts = name.dropFirst(recoveryPrefix.count).split(
+      separator: ".", omittingEmptySubsequences: false)
+    guard name.utf8.starts(with: recoveryPrefix.utf8), (1...2).contains(parts.count),
+      let raw = parts.first, let nonce = UUID(uuidString: String(raw)),
+      raw.utf8.elementsEqual(nonce.uuidString.lowercased().utf8),
+      parts.count == 1 || validRecoveryExtension(String(parts[1]))
+    else { throw CloudError.invalidName }
   }
 
   public typealias Decision = FolderSyncDecision
@@ -242,7 +275,8 @@ public enum FolderSyncReview {
     let original: String
     let folded: String
     var artifact: Bool {
-      folded.hasPrefix(FolderSyncReview.foldedServerCopyPrefix) || folded.hasPrefix(".trashed-")
+      folded.hasPrefix(FolderSyncReview.foldedServerCopyPrefix)
+        || folded.hasPrefix(FolderSyncReview.foldedRecoveryPrefix) || folded.hasPrefix(".trashed-")
         || folded.hasPrefix(".pending-")
     }
   }

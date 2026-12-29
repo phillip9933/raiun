@@ -96,6 +96,14 @@ public struct ExistingDocumentDraftSummary: Identifiable, Sendable, Equatable {
   public var folder: String { originalURL.deletingLastPathComponent().lastPathComponent }
 }
 
+/// Local editor input only. It never represents a newly verified cloud version.
+public struct ResumedDocumentDraft: Sendable {
+  public let summary: ExistingDocumentDraftSummary
+  public let body: Data
+  public let baseETag: String
+  fileprivate let hasUTF8BOM: Bool
+}
+
 public struct ExistingDocumentDraftInventory: Sendable {
   public let drafts: [ExistingDocumentDraftSummary]
   public let hasSkippedRecords: Bool
@@ -239,6 +247,58 @@ public final class TextDraftStore {
       kind: kind == .cloudNote
         ? .openCloudNote : NewTextDraftKind(copyingTextNamed: item.name) ?? .plainText,
       editedAt: editedAt, transferID: record.transferID)
+  }
+
+  public func resume(_ summary: ExistingDocumentDraftSummary, account: CloudAccount) throws
+    -> ResumedDocumentDraft
+  {
+    let (_, _, record) = try checkedDraft(summary, account: account)
+    return ResumedDocumentDraft(
+      summary: summary, body: Data(record.text.utf8), baseETag: record.baseETag,
+      hasUTF8BOM: record.hasUTF8BOM)
+  }
+
+  /// Editing locally preserves the original server precondition and encoding.
+  /// Never create a record if sign-out or another editor already removed it.
+  public func saveResumed(
+    _ draft: ResumedDocumentDraft, body: Data, account: CloudAccount
+  ) throws -> ResumedDocumentDraft {
+    let (scope, kind, current) = try checkedDraft(draft.summary, account: account)
+    guard same(current.baseETag, draft.baseETag), current.hasUTF8BOM == draft.hasUTF8BOM,
+      Data(current.text.utf8) == draft.body
+    else { throw TextDraftError.changed }
+    if body == draft.body { return draft }
+    guard body.count + (current.hasUTF8BOM ? 3 : 0) <= TextEditorDocument.maximumBytes,
+      let text = String(validating: body, as: UTF8.self)
+    else { throw TextDraftError.invalidRecord }
+    let updated = Record(
+      version: current.version, revision: UUID(), accountID: current.accountID,
+      server: current.server,
+      spaceID: current.spaceID, itemID: current.itemID, originalURL: current.originalURL,
+      baseETag: current.baseETag, text: text, hasUTF8BOM: current.hasUTF8BOM,
+      savedSpace: scope.space, editedAt: .now, transferID: current.transferID)
+    try write(updated, scope: scope, kind: kind)
+    let summary = ExistingDocumentDraftSummary(
+      id: updated.revision, space: scope.space, itemID: current.itemID,
+      originalURL: current.originalURL, kind: draft.summary.kind,
+      editedAt: updated.editedAt ?? .now, transferID: updated.transferID)
+    return ResumedDocumentDraft(
+      summary: summary, body: body, baseETag: current.baseETag, hasUTF8BOM: current.hasUTF8BOM)
+  }
+
+  private func checkedDraft(_ summary: ExistingDocumentDraftSummary, account: CloudAccount) throws
+    -> (TextDraftScope, Kind, Record)
+  {
+    let item = CloudItem(
+      id: summary.itemID, name: summary.filename, url: summary.originalURL,
+      isFolder: false, size: nil, modifiedAt: nil, etag: nil)
+    let scope = try TextDraftScope(account: account, space: summary.space, item: item)
+    let kind: Kind = summary.kind == .openCloudNote ? .cloudNote : .text
+    guard let record = try loadRecord(scope, kind: kind),
+      record.revision == summary.id, record.transferID == summary.transferID,
+      same(record.originalURL.absoluteString, summary.originalURL.absoluteString)
+    else { throw TextDraftError.changed }
+    return (scope, kind, record)
   }
 
   /// Use the revision returned by load/write. A stale editor cannot overwrite a

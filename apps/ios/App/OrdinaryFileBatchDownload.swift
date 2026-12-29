@@ -57,10 +57,14 @@ struct OrdinaryFileBatchDownloadScope: Sendable {
 /// One foreground-owned batch. It never adopts an existing account transfer.
 @MainActor
 final class OrdinaryFileBatchDownload: ObservableObject {
-  enum Outcome: Equatable, Sendable { case saved, failed, cancelled, notStarted }
+  enum Outcome: Equatable, Sendable {
+    case saved, savedWithCleanupPending, publicationUncertain, failed, cancelled, notStarted
+  }
   struct Result: Equatable, Sendable {
     var outcomes: [Outcome]
-    var saved: Int { outcomes.filter { $0 == .saved }.count }
+    var saved: Int { outcomes.filter { $0 == .saved || $0 == .savedWithCleanupPending }.count }
+    var cleanupPending: Bool { outcomes.contains(.savedWithCleanupPending) }
+    var publicationUncertain: Bool { outcomes.contains(.publicationUncertain) }
     var failed: Int { outcomes.filter { $0 == .failed }.count }
     var cancelled: Int { outcomes.filter { $0 == .cancelled }.count }
     var notStarted: Int { outcomes.filter { $0 == .notStarted }.count }
@@ -111,15 +115,16 @@ final class OrdinaryFileBatchDownload: ObservableObject {
     guard task == nil else { throw CancellationError() }
     try scope.consume()
     return try startObserved(
-      items: scope.targets.map(\.item), driver: store.batchDownloadDriver(scope), scopeID: scope.id,
+      batches: [scope.targets.map(\.item)], driver: store.batchDownloadDriver(scope),
+      scopeID: scope.id,
       store: store)
   }
 
   @discardableResult
   func startObserved(
-    items: [CloudItem], driver: Driver, scopeID: UUID, store: AppStore
+    batches: [[CloudItem]], driver: Driver, scopeID: UUID, store: AppStore
   ) throws -> Task<Result, Never> {
-    let work = try start(items: items, driver: driver, scopeID: scopeID)
+    let work = try start(batches: batches, driver: driver, scopeID: scopeID)
     let identity = self.identity
     // Observe authority changes, never retain the store through a subscription.
     let changed: @MainActor () -> Void = { [weak self, weak store] in
@@ -139,14 +144,26 @@ final class OrdinaryFileBatchDownload: ObservableObject {
   func start(
     items: [CloudItem], driver: Driver, scopeID: UUID = UUID()
   ) throws -> Task<Result, Never> {
+    try start(batches: [items], driver: driver, scopeID: scopeID)
+  }
+
+  @discardableResult
+  func start(
+    batches: [[CloudItem]], driver: Driver, scopeID: UUID = UUID()
+  ) throws -> Task<Result, Never> {
     try Task.checkCancellation()
-    guard task == nil, (1...OrdinaryFileBatchDownloadPolicy.maximumCount).contains(items.count)
+    guard task == nil, !batches.isEmpty,
+      batches.allSatisfy({
+        (1...OrdinaryFileBatchDownloadPolicy.maximumCount).contains($0.count)
+      })
     else { throw CancellationError() }
     try driver.requireCurrent()
     let identity = UUID()
     self.identity = identity
     report = Report(
-      scopeID: scopeID, result: Result(outcomes: Array(repeating: .notStarted, count: items.count)))
+      scopeID: scopeID,
+      result: Result(
+        outcomes: Array(repeating: .notStarted, count: batches.reduce(0) { $0 + $1.count })))
     running = true
     let work = Task { [self] in
       defer {
@@ -156,38 +173,43 @@ final class OrdinaryFileBatchDownload: ObservableObject {
         task = nil
         running = false
       }
-      for (index, item) in items.enumerated() {
-        var preparing = false
-        do {
-          try Task.checkCancellation()
-          try driver.requireCurrent()
-          preparing = true
-          guard let transfer = try await driver.enqueue(item) else { break }
-          let owner = OwnedTransfer(transfer)
-          active = owner
-          // Cancellation may have arrived during an uncooperative enqueue.
-          if Task.isCancelled { owner.cancel() }
-          let outcome = await withTaskCancellationHandler {
-            await transfer.wait()
-          } onCancel: {
-            Task { @MainActor in owner.cancel() }
-          }
-          owner.finish()
-          active = nil
+      var index = 0
+      for batch in batches {
+        for item in batch {
+          let outcome = await download(item, driver: driver)
           report?.result.outcomes[index] = outcome
-          guard outcome == .saved else { break }
-        } catch {
-          if preparing {
-            report?.result.outcomes[index] =
-              Task.isCancelled || error is CancellationError ? .cancelled : .failed
-          }
-          break
+          guard outcome == .saved else { return result }
+          index += 1
         }
       }
       return result
     }
     task = work
     return work
+  }
+
+  private func download(_ item: CloudItem, driver: Driver) async -> Outcome {
+    do {
+      try Task.checkCancellation()
+      try driver.requireCurrent()
+    } catch { return .notStarted }
+    do {
+      guard let transfer = try await driver.enqueue(item) else { return .notStarted }
+      let owner = OwnedTransfer(transfer)
+      active = owner
+      // Cancellation can arrive while an uncooperative enqueue is suspended.
+      if Task.isCancelled { owner.cancel() }
+      let outcome = await withTaskCancellationHandler {
+        await transfer.wait()
+      } onCancel: {
+        Task { @MainActor in owner.cancel() }
+      }
+      owner.finish()
+      active = nil
+      return outcome
+    } catch {
+      return Task.isCancelled || error is CancellationError ? .cancelled : .failed
+    }
   }
 
   func cancel() {
@@ -212,7 +234,16 @@ final class OrdinaryFileBatchDownload: ObservableObject {
 @MainActor
 private final class OrdinaryFileDownloadReceipt {
   var outcome = OrdinaryFileBatchDownload.Outcome.failed
+  var publicationRecovery: FileLibrary.DownloadPublicationRecovery?
+
   func settle(_ status: TransferEntry.Status) {
+    if let publicationRecovery {
+      switch publicationRecovery {
+      case .cleanupPending: outcome = .savedWithCleanupPending
+      case .uncertain: outcome = .publicationUncertain
+      }
+      return
+    }
     switch status {
     case .completed: outcome = .saved
     case .cancelled: outcome = .cancelled
@@ -253,7 +284,8 @@ extension AppStore {
 
   func enqueueCheckedOfflineDownload(
     _ item: CloudItem, in space: CloudSpace, account: SavedAccount,
-    replacing expectedPrevious: OfflineRecord? = nil,
+    expecting previous: OfflineCatalog.ExistingCopy = .unrestricted,
+    expectedAncestorIDs: [Data]? = nil,
     requireCurrent: @escaping @MainActor @Sendable () throws -> Void
   ) async throws -> OrdinaryFileBatchDownload.Transfer? {
     try requireCurrent()
@@ -265,6 +297,7 @@ extension AppStore {
     let request = try await network {
       try await client.checkedDownloadRequest(
         for: item, in: space, credential: authorization,
+        expectedAncestorIDs: expectedAncestorIDs,
         requireCurrent: { try await requireCurrent() })
     }
     try requireCurrent()
@@ -273,7 +306,8 @@ extension AppStore {
       let id = library.download(
         item: item, space: space, account: account, request: request,
         using: transport.downloader(for: item.url, in: space.davRoot),
-        requireCurrent: requireCurrent, replacing: expectedPrevious,
+        requireCurrent: requireCurrent, expecting: previous,
+        onPublicationRecovery: { receipt.publicationRecovery = $0 },
         onSettled: { receipt.settle($0) })
     else { return nil }
     let library = self.library

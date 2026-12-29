@@ -883,6 +883,240 @@ extension ReceivedShareFolderTests {
   }
 }
 
+extension ReceivedShareFolderTests {
+  private var uploadActions: String {
+    #"["libre.graph/driveItem/children/read","libre.graph/driveItem/upload/create"]"#
+  }
+
+  private func transferFolderReplies(actions: String? = nil, extra: String = "") -> [HTTPResponse] {
+    [
+      inventory(), effective(actions: actions ?? uploadActions, address: folder.absoluteString),
+      dav(row()), dav(row() + extra),
+    ]
+  }
+
+  private func uploadHandle(for share: ReceivedShare) async throws -> ReceivedShareUploadFolder {
+    let result = try await client(SearchFixtureTransport(transferFolderReplies()))
+      .browseFolderActions(share, parent: nil, opening: nil, credential: credential)
+    return try XCTUnwrap(result.uploadFolder)
+  }
+
+  func testFolderActionsOnlyAdvertiseAnExplicitUploadGrant() async throws {
+    let share = try await selection()
+    for actions in [
+      #"["libre.graph/driveItem/children/read"]"#,
+      #"["libre.graph/driveItem/children/read","libre.graph/driveItem/children/create"]"#,
+      uploadActions,
+    ] {
+      let result = try await client(SearchFixtureTransport(transferFolderReplies(actions: actions)))
+        .browseFolderActions(share, parent: nil, opening: nil, credential: credential)
+      XCTAssertEqual(result.uploadFolder != nil, actions == uploadActions)
+    }
+    let restricted = try await client(SearchFixtureTransport(transferFolderReplies()))
+      .browseFolderActions(
+        share, parent: nil, opening: nil, includeUpload: false, credential: credential)
+    XCTAssertNil(restricted.uploadFolder)
+  }
+
+  func testChildFolderRequiresItsOwnEffectiveUploadGrant() async throws {
+    let share = try await selection()
+    let child = folder.appendingPathComponent("Nested")
+    let childID = "storage$team!nested"
+    let childRow = row(href: child.path, id: childID)
+    var childEndpoint = try XCTUnwrap(URLComponents(url: graph, resolvingAgainstBaseURL: false))
+    childEndpoint.percentEncodedPath =
+      String(childEndpoint.percentEncodedPath.dropLast(item.utf8.count)) + childID
+    let childGraph = try XCTUnwrap(childEndpoint.url)
+    let root = transferFolderReplies(extra: childRow)
+    let rows = try await client(SearchFixtureTransport(root))
+      .browseNavigableFolder(share, credential: credential, requireCurrent: {})
+    let childHandle = try XCTUnwrap(rows.first?.descendant)
+    for route in [child.absoluteString, folder.absoluteString] {
+      let writable = response(
+        """
+        {"id":"\(childID)","folder":{},"parentReference":{"driveId":"\(drive)"},
+          "webDavUrl":"\(route)","@libre.graph.permissions.actions.allowedValues":\(uploadActions)}
+        """, url: childGraph)
+      let listing = try await client(
+        SearchFixtureTransport(
+          root + [dav(childRow, url: child), dav(childRow, url: child), writable])
+      )
+      .browseFolderActions(share, parent: nil, opening: childHandle, credential: credential)
+      XCTAssertEqual(listing.uploadFolder != nil, route == child.absoluteString)
+    }
+  }
+
+  func testReceivedUploadUsesOneConditionalPutAndRequiresVerifiedReadback() async throws {
+    let share = try await selection()
+    let handle = try await uploadHandle(for: share)
+    let nonce = UUID()
+    let name = try ReceivedSharesClient.uploadCopyName(from: "Plan.txt", nonce: nonce)
+    let target = folder.appendingPathComponent(name)
+    let added = row(href: target.path, id: "storage$team!new", isFolder: false, etag: #""new""#)
+    let preflight =
+      transferFolderReplies() + [response("", url: target, status: 404)]
+      + transferFolderReplies()
+    for extra in [added, ""] {
+      let fixture = ReceivedUploadFixture(
+        preflight + transferFolderReplies(extra: extra),
+        receipt: FileUploadResponse(url: target, status: 201, receivedBytes: 0, etag: #""new""#))
+      do {
+        try await attemptUpload(share, folder: handle, nonce: nonce, using: fixture)
+        XCTAssertEqual(extra, added)
+      } catch {
+        XCTAssertTrue(extra.isEmpty)
+        XCTAssertEqual(error as? ReceivedShareTransferError, .uploadUncertain)
+      }
+      let puts = await fixture.puts
+      XCTAssertEqual(puts.count, 1)
+      XCTAssertEqual(puts.first?.url, target)
+      XCTAssertEqual(puts.first?.value(forHTTPHeaderField: "If-None-Match"), "*")
+      XCTAssertNil(puts.first?.value(forHTTPHeaderField: "If-Match"))
+      XCTAssertEqual(puts.first?.httpShouldHandleCookies, false)
+    }
+  }
+
+  func testRevocationAfterSelectionOrHeadNeverSendsUpload() async throws {
+    let share = try await selection()
+    let handle = try await uploadHandle(for: share)
+    let nonce = UUID()
+    let name = try ReceivedSharesClient.uploadCopyName(from: "Plan.txt", nonce: nonce)
+    let target = folder.appendingPathComponent(name)
+    let denied = transferFolderReplies(actions: #"["libre.graph/driveItem/children/read"]"#)
+    for prefix in [[], transferFolderReplies() + [response("", url: target, status: 404)]] {
+      let fixture = ReceivedUploadFixture(prefix + denied)
+      do {
+        try await attemptUpload(share, folder: handle, nonce: nonce, using: fixture)
+        XCTFail("Stale upload permission reached PUT")
+      } catch { XCTAssertEqual(error as? ReceivedShareTransferError, .permissionDenied) }
+      let puts = await fixture.puts
+      XCTAssertTrue(puts.isEmpty)
+    }
+  }
+
+  func testExistingDestinationAndLostReplyNeverTriggerASecondPut() async throws {
+    let share = try await selection()
+    let handle = try await uploadHandle(for: share)
+    let nonce = UUID()
+    let name = try ReceivedSharesClient.uploadCopyName(from: "Plan.txt", nonce: nonce)
+    let target = folder.appendingPathComponent(name)
+    for status in [200, 404] {
+      let fixture = ReceivedUploadFixture(
+        transferFolderReplies() + [response("", url: target, status: status)]
+          + (status == 404 ? transferFolderReplies() : []))
+      do {
+        try await attemptUpload(share, folder: handle, nonce: nonce, using: fixture)
+        XCTFail("Expected collision or lost response")
+      } catch {
+        if status == 404 {
+          XCTAssertEqual(error as? ReceivedShareTransferError, .uploadUncertain)
+        } else {
+          XCTAssertEqual(error as? FileUploadError, .destinationOccupied)
+        }
+      }
+      let puts = await fixture.puts
+      XCTAssertEqual(puts.count, status == 404 ? 1 : 0)
+    }
+  }
+
+  func testFileCopyChecksSameVersionAndCurrentGrantAroundBody() async throws {
+    let share = try await selection()
+    let replies = previewReplies(tag: #""current""#)
+    let listing = try await client(SearchFixtureTransport(Array(replies.prefix(4))))
+      .browseFolderActions(share, parent: nil, opening: nil, credential: credential)
+    let file = try XCTUnwrap(listing.rows.first?.transferableFile)
+    for revoked in [false, true] {
+      let download = ReceivedTextDownloadFixture(metadata: previewMetadata())
+      let transport = SearchFixtureTransport(
+        replies
+          + previewReplies(
+            tag: #""current""#, contentAllowed: !revoked))
+      let received = ReceivedSharesClient(
+        account: account, transport: transport, downloadTransport: download,
+        disallowsCellular: true)
+      do {
+        let result = try await received.readFileCopy(file, in: share, credential: credential) {}
+        XCTAssertFalse(revoked)
+        XCTAssertEqual(result, Data("hello world\n".utf8))
+      } catch {
+        XCTAssertTrue(revoked)
+        XCTAssertEqual(error as? CloudError, .http(403))
+      }
+      let requests = await transport.recorded()
+      XCTAssertEqual(
+        requests.map(\.url),
+        [shares, graph, folder, folder, previewGraphURL] + [
+          shares, graph, folder, folder, previewGraphURL,
+        ])
+      let downloaded = await download.finishedBody
+      XCTAssertTrue(downloaded)
+      XCTAssertTrue(requests.allSatisfy { !$0.allowsCellularAccess })
+      let bodyRequest = await download.request
+      XCTAssertEqual(bodyRequest?.allowsCellularAccess, false)
+    }
+  }
+
+  func testFileCopyRefusesVersionReplacementAndCrossGrantBeforeRequestingBytes() async throws {
+    let share = try await selection()
+    let other = try await selection(shareID: "sharejail$mounts!different")
+    let listing = try await client(
+      SearchFixtureTransport(Array(previewReplies(tag: #""old""#).prefix(4)))
+    )
+    .browseFolderActions(share, parent: nil, opening: nil, credential: credential)
+    let file = try XCTUnwrap(listing.rows.first?.transferableFile)
+    for selected in [share, other] {
+      let metadata = SearchFixtureTransport(previewReplies(tag: #""current""#))
+      let download = ReceivedTextDownloadFixture(metadata: previewMetadata())
+      do {
+        _ = try await ReceivedSharesClient(
+          account: account, transport: metadata, downloadTransport: download
+        )
+        .readFileCopy(file, in: selected, credential: credential) {}
+        XCTFail("The selection no longer identifies the same granted file version")
+      } catch { XCTAssertEqual(error as? ReceivedShareTransferError, .changed) }
+      let bodyRequest = await download.request
+      XCTAssertNil(bodyRequest)
+    }
+  }
+
+  private func attemptUpload(
+    _ share: ReceivedShare, folder: ReceivedShareUploadFolder, nonce: UUID,
+    using fixture: ReceivedUploadFixture
+  ) async throws {
+    let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let payload = Data("hello world\n".utf8)
+    try payload.write(to: source)
+    defer { try? FileManager.default.removeItem(at: source) }
+    try await ReceivedSharesClient(account: account, transport: fixture).uploadCopy(
+      from: source, filename: "Plan.txt", nonce: nonce, length: Int64(payload.count), to: folder,
+      in: share, credential: credential, verifySource: {}, requireCurrent: {})
+  }
+}
+
+private actor ReceivedUploadFixture: HTTPTransport, FileUploadTransport {
+  private var responses: [HTTPResponse]
+  private let receipt: FileUploadResponse?
+  private(set) var puts: [URLRequest] = []
+
+  init(_ responses: [HTTPResponse], receipt: FileUploadResponse? = nil) {
+    self.responses = responses
+    self.receipt = receipt
+  }
+
+  func send(_ request: URLRequest, maximumResponseBytes: Int) throws -> HTTPResponse {
+    guard !responses.isEmpty else { throw CloudError.network }
+    return responses.removeFirst()
+  }
+
+  func upload(_ request: URLRequest, from source: URL, maximumResponseBytes: Int) throws
+    -> FileUploadResponse
+  {
+    puts.append(request)
+    guard let receipt else { throw CloudError.network }
+    return receipt
+  }
+}
+
 private actor ReceivedImageDownloadFixture: FileDownloadTransport {
   let metadata: FileDownloadMetadata
   let bytes: Data

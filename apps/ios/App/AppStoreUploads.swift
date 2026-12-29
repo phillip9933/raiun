@@ -48,8 +48,12 @@ extension AppStore {
     let isCurrent: @MainActor @Sendable () -> Bool = { [weak self] in
       guard let self else { return false }
       return self.appLock.accepts(admission)
+        && !self.pairedConnectionBlocksFileChanges
         && self.appLock.activeSceneRevision(ownerScene) == revision
         && self.pickerUploadDestinationIsCurrent(destination)
+    }
+    guard !pairedConnectionBlocksFileChanges else {
+      throw WiFiRouteNetwork.SetupError.pairedWritesUnavailable
     }
     guard isCurrent() else { throw UploadAdmissionError.destinationChanged }
     try UploadPickerCopies.shared.requireUnchanged(copy, accountID: destination.account.id)

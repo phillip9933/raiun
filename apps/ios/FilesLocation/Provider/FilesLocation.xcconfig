@@ -1,0 +1,9 @@
+#include "Base.xcconfig"
+APPLICATION_EXTENSION_API_ONLY = YES
+PRODUCT_BUNDLE_IDENTIFIER = app.raiun.ios.files
+PRODUCT_NAME = RaiunFiles
+INFOPLIST_FILE = FilesLocation/Provider/Info.plist
+CODE_SIGN_ENTITLEMENTS = FilesLocation/Provider/Files.entitlements
+SUPPORTED_PLATFORMS = iphonesimulator
+SKIP_INSTALL = YES
+LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks @executable_path/../../Frameworks

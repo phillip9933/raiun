@@ -7,7 +7,7 @@ public enum FolderShortcutError: Error, Equatable, Sendable {
 /// A private locator for a user-selected ordinary file or folder. The record itself
 /// grants no browse or account admission.
 public struct SavedShortcut: Codable, Identifiable, Sendable {
-  public let id: UUID
+  public private(set) var id: UUID
   private let version: Int
   private let accountID: String
   private let server: URL
@@ -62,6 +62,14 @@ public struct SavedShortcut: Codable, Identifiable, Sendable {
       && davRoot.absoluteString.utf8.elementsEqual(other.davRoot.absoluteString.utf8)
       && itemID.utf8.elementsEqual(other.itemID.utf8)
       && itemURL.absoluteString.utf8.elementsEqual(other.itemURL.absoluteString.utf8)
+  }
+
+  /// Refresh shelf metadata for the same item without invalidating its shortcut code.
+  public func retainingCode(from previous: Self) throws -> Self {
+    guard matchesItem(previous) else { throw FolderShortcutError.unavailable }
+    var updated = self
+    updated.id = previous.id
+    return updated
   }
 
   public func requireAccount(_ account: CloudAccount) throws {

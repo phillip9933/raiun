@@ -6,6 +6,18 @@ import unittest
 
 
 class AppPrivacyManifestTests(unittest.TestCase):
+    def test_only_notes_are_imported_and_documents_directory_stays_private(self):
+        root = Path(__file__).resolve().parents[2]
+        info = plistlib.loads((root / "Config/Info.plist").read_bytes())
+        self.assertIs(info["UIFileSharingEnabled"], False)
+        self.assertIs(info["LSSupportsOpeningDocumentsInPlace"], True)
+        document, = info["CFBundleDocumentTypes"]
+        imported, = info["UTImportedTypeDeclarations"]
+        self.assertEqual(document["LSItemContentTypes"], ["app.raiun.ios.ocnote"])
+        self.assertEqual(document["LSHandlerRank"], "Alternate")
+        self.assertEqual(imported["UTTypeIdentifier"], "app.raiun.ios.ocnote")
+        self.assertEqual(imported["UTTypeTagSpecification"], {"public.filename-extension": ["ocnote"]})
+
     def test_app_lock_elapsed_time_has_a_required_reason(self):
         app = Path(__file__).resolve().parents[2] / "App"
         manifest = plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes())
