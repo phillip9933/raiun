@@ -992,3 +992,9 @@ large-text captures and accessibility acceptance remain pending.
 For ordinary files, show the account, source, selected names and destination before a bulk operation. Label the final command with its effect. Keep Stop visible during work. Distinguish completed, skipped, unconfirmed and unstarted items. Show a separate Files location picker and a warning about external copies before export.
 
 In an unlocked vault, **Move to Raiun Trash** explains how to recover the item. Avoid permanent deletion controls. Keep **Remove download** in the saved-copy actions. Larger documents use **Edit text online**. Explain the need to save before leaving the app and label Markdown preview with its current-page scope.
+
+### Recovery during editing and transfers
+
+Keep the latest save result visible above the keyboard. Pause a pending autosave while the user decides whether to keep or discard edits. If the note editor stops responding, explain which copy Retry can reopen and whether it includes the latest changes. Distinguish keeping a recovery copy from saving the current document.
+
+Keep the filename and destination readable through confirmation and any uncertain result. If Raiun cannot queue a share, keep the inbox available and announce the failure to VoiceOver. When cleanup needs attention, name the action and where to find it. Keep Stop reachable while a comparison or transfer is running and give it time to report what finished before leaving that operation.

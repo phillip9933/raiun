@@ -52,6 +52,10 @@ struct TextFileEditorView: View {
   private var canEdit: Bool { ready && !needsDraftReview && saveAttempt == nil }
   private var draftSavedLocally: Bool { draft != nil && !unsaved }
 
+  private var autosaveID: UUID? {
+    ready && unsaved && handoff == nil && pendingAction == nil ? inputRevision : nil
+  }
+
   private var needsDraftReview: Bool {
     guard let session, let draft, !resolvedOlderDraft else { return false }
     return !draft.baseETag.utf8.elementsEqual(session.document.baseETag.utf8)
@@ -233,12 +237,12 @@ struct TextFileEditorView: View {
       history.updateSelection(
         text: value, selection: DocumentEditorHistory.selectionOffsets(selection, in: value))
     }
-    .task(id: handoff == nil ? inputRevision : nil) {
-      guard handoff == nil, ready, unsaved else { return }
+    .task(id: autosaveID) { [request = autosaveID] in
       do {
-        try await Task.sleep(for: .milliseconds(450))
-        guard handoff == nil, ready, unsaved else { return }
-        _ = try writeDraft()
+        try await TextFileDraftAutosave.write(
+          request: request, current: { autosaveID },
+          pause: { try await Task.sleep(for: .milliseconds(450)) },
+          save: { _ = try writeDraft() })
       } catch is CancellationError {
         return
       } catch {
@@ -346,7 +350,7 @@ struct TextFileEditorView: View {
         .accessibilityIdentifier("text-editor.save-to-files")
     }
     if draft != nil && saveAttempt == nil {
-      Button("Discard saved draft", role: .destructive) { pendingAction = .discardDraft }
+      Button("Discard saved draft", role: .destructive) { confirm(.discardDraft) }
     }
   }
 
@@ -490,7 +494,14 @@ struct TextFileEditorView: View {
   }
 
   private func requestClose() {
-    if unsaved { pendingAction = .close } else { close() }
+    if unsaved { confirm(.close) } else { close() }
+  }
+
+  private func confirm(_ action: Confirmation) {
+    // Dismissing the prompt can resume autosave, but an earlier task cannot save its input.
+    inputRevision = UUID()
+    typing = false
+    pendingAction = action
   }
 
   private func keepAndClose() {

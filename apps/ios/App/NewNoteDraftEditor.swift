@@ -20,11 +20,12 @@ struct NewNoteDraftEditor: View {
   @State private var revision: UUID?
   @State private var originalBytes: Data?
   @State private var savedBytes = NewNoteDraftEditor.emptyNote
-  @State private var latestBytes: Data?
+  @State private var capture = OCNoteCapturedBody()
   @State private var recoveryStatus: NewDraftRecoveryStatus = .idle
   @State private var baseline: Data?
   @State private var busy = false
   @State private var editorFailure: LocalizedStringKey?
+  @State private var retryable = false
   @State private var message: LocalizedStringKey?
   @State private var confirmClose = false
   @State private var confirmUpload = false
@@ -49,7 +50,7 @@ struct NewNoteDraftEditor: View {
   private var inputAdmitted: Bool { current && baseline != nil && !busy }
   private var canSave: Bool { !name.isEmpty && !nameTooLong }
   private var nameChanged: Bool { nameTooLong || !name.utf8.elementsEqual(savedName.utf8) }
-  private var editsPending: Bool { nameChanged || latestBytes != savedBytes }
+  private var editsPending: Bool { nameChanged || capture.current != savedBytes }
 
   init(
     session: NewTextDraftSession, title: LocalizedStringKey, close: @escaping @MainActor () -> Void
@@ -75,18 +76,31 @@ struct NewNoteDraftEditor: View {
       }
       ToolbarItemGroup(placement: .keyboard) {
         Spacer()
-        Button("Done") { nameFocused = false }
+        Button("Done") {
+          nameFocused = false
+          owner?.dismissEditorKeyboard()
+        }
       }
     }
     .interactiveDismissDisabled()
     .sheet(item: $handoff) { SendDraftView(review: $0) }
     .confirmationDialog("Save changes before closing?", isPresented: $confirmClose) {
-      Button("Save on this device") { save(andClose: true) }
-        .disabled(!inputAdmitted || !canSave)
-      Button("Keep recovery copy") { saveRecovery(andClose: true) }
-        .disabled(!inputAdmitted && recoveryStatus != .saved)
+      if inputAdmitted {
+        Button("Save on this device") { save(andClose: true) }
+          .disabled(!canSave)
+        Button("Keep recovery copy") { saveRecovery(andClose: true) }
+      } else if session.hasRecoveryCheckpoint {
+        Button("Keep last recovery copy and close") {
+          guard current, !busy, !inputAdmitted, session.hasRecoveryCheckpoint else { return }
+          exit()
+        }
+      }
       Button("Discard unsaved edits", role: .destructive, action: discardAndExit)
       Button("Cancel", role: .cancel) {}
+    } message: {
+      if !inputAdmitted {
+        Text("Raiun couldn’t read your latest edits. Closing won’t save them.")
+      }
     }
     .alert("Upload note?", isPresented: $confirmUpload, presenting: uploadReview) { review in
       Button("Upload") { startUpload(review) }
@@ -123,7 +137,7 @@ struct NewNoteDraftEditor: View {
             .focused($nameFocused)
             .disabled(busy)
             .accessibilityIdentifier("note-draft.name")
-          if name.isEmpty, let latestBytes, let title = QuickNoteName.fromNote(latestBytes) {
+          if name.isEmpty, let bytes = capture.current, let title = QuickNoteName.fromNote(bytes) {
             Button {
               nameInput.wrappedValue = title
             } label: {
@@ -196,8 +210,9 @@ struct NewNoteDraftEditor: View {
 
   private var editorContent: some View {
     ZStack(alignment: .topLeading) {
-      if let owner {
+      if let owner, let ownerID {
         OCNoteReadOnlyView(owner: owner)
+          .id(ownerID)
           .containerRelativeFrame(.vertical) { height, _ in max(220, height * 0.62) }
           .opacity(baseline == nil ? 0 : 1)
           .allowsHitTesting(inputAdmitted)
@@ -205,9 +220,20 @@ struct NewNoteDraftEditor: View {
           .accessibilityIdentifier("note-draft.body")
       }
       if let editorFailure {
-        Text(editorFailure)
-          .fixedSize(horizontal: false, vertical: true)
-          .accessibilityIdentifier("note-draft.editor-error")
+        VStack(alignment: .leading) {
+          Text(editorFailure)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("note-draft.editor-error")
+          if retryable {
+            if capture.current == nil {
+              Text("Retry opens the last captured copy. Recent edits may be missing.")
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Retry", action: retryEditor)
+              .disabled(busy)
+              .accessibilityIdentifier("note-draft.retry")
+          }
+        }
       } else if baseline == nil {
         ProgressView("Opening note…")
       }
@@ -236,6 +262,9 @@ struct NewNoteDraftEditor: View {
     } else if publication != nil {
       Text("Open the draft’s destination folder in Files to check the upload.")
         .fixedSize(horizontal: false, vertical: true)
+    } else if revision != nil && session.resumed == nil {
+      Text("Open the original folder in Files before uploading this draft.")
+        .fixedSize(horizontal: false, vertical: true)
     }
   }
 
@@ -247,14 +276,14 @@ struct NewNoteDraftEditor: View {
         nameTooLong = value.utf8.count > Self.maximumBasenameBytes
         if !nameTooLong {
           name = value
-          if let latestBytes { checkpoint(latestBytes) }
+          if let bytes = capture.current { checkpoint(bytes) }
         }
         message = nil
       })
   }
 
   private func mount() {
-    guard current, owner == nil else { return }
+    guard current, owner == nil, editorFailure == nil else { return }
     let saved = session.savedNote
     savedName = session.resumed?.summary.filename ?? saved?.summary.basename ?? ""
     let recovery = session.initialRecovery
@@ -265,8 +294,19 @@ struct NewNoteDraftEditor: View {
     uploadUncertain = publication != nil
     savedBytes = session.resumed?.body ?? saved?.body ?? Self.emptyNote
     let bytes = recovery?.body ?? savedBytes
+    capture.record(bytes)
+    mountEditor(bytes)
+  }
+
+  private func retryEditor() {
+    guard current, !busy, owner == nil, retryable, let bytes = capture.last else { return }
+    mountEditor(bytes)
+  }
+
+  private func mountEditor(_ bytes: Data) {
     originalBytes = bytes
-    latestBytes = bytes
+    editorFailure = nil
+    retryable = false
     let id = UUID()
     ownerID = id
     let dark = colorScheme == .dark
@@ -290,6 +330,7 @@ struct NewNoteDraftEditor: View {
           return
         }
         baseline = bytes
+        if capture.current == nil, let originalBytes { checkpoint(originalBytes) }
         let observing = owner?.observeChanges(onFailure: {
           guard current, ownerID == id else { return }
           recoveryObservationFailed()
@@ -305,7 +346,7 @@ struct NewNoteDraftEditor: View {
       }
       if started != true { failEditor("This note could not be edited.") }
     case .unsupported:
-      failEditor("This note uses an unsupported format.")
+      failEditor("This note uses an unsupported format.", retryable: false)
     case .unavailable:
       failEditor("This note could not be displayed.")
     }
@@ -374,7 +415,7 @@ struct NewNoteDraftEditor: View {
         self.baseline = bytes
         self.originalBytes = body
         savedBytes = body
-        latestBytes = body
+        capture.record(body)
         message = "Draft saved on this device."
         do {
           try store.finishNewDraftSave(session)
@@ -401,7 +442,7 @@ struct NewNoteDraftEditor: View {
 
   private func checkpoint(_ bytes: Data) {
     guard current else { return }
-    latestBytes = bytes
+    capture.record(bytes)
     guard editsPending || session.hasRecoveryCheckpoint else {
       recoveryStatus = .idle
       return
@@ -417,16 +458,12 @@ struct NewNoteDraftEditor: View {
 
   private func recoveryObservationFailed() {
     // A filename edit must not mark the last known body as the current recovery copy.
-    latestBytes = nil
+    capture.invalidate()
     recoveryStatus = .failed
   }
 
   private func saveRecovery(andClose: Bool) {
-    guard current else { return }
-    guard inputAdmitted else {
-      if andClose && recoveryStatus == .saved { exit() }
-      return
-    }
+    guard inputAdmitted else { return }
     recoveryStatus = .saving
     snapshot { bytes in
       guard bytes != nil else { return }
@@ -560,13 +597,15 @@ struct NewNoteDraftEditor: View {
     }
   }
 
-  private func failEditor(_ failure: LocalizedStringKey) {
+  private func failEditor(_ failure: LocalizedStringKey, retryable: Bool = true) {
+    if baseline != nil { recoveryObservationFailed() }
     ownerID = nil
     owner?.revoke()
     owner = nil
     baseline = nil
     editorFailure = failure
-    busy = false
+    self.retryable = retryable
+    busy = uploadTask != nil
   }
 
   private func exit() {
@@ -591,7 +630,7 @@ struct NewNoteDraftEditor: View {
     owner = nil
     originalBytes = nil
     savedBytes = Self.emptyNote
-    latestBytes = nil
+    capture = OCNoteCapturedBody()
     recoveryStatus = .idle
     baseline = nil
     revision = nil
@@ -602,6 +641,7 @@ struct NewNoteDraftEditor: View {
     busy = false
     confirmClose = false
     editorFailure = nil
+    retryable = false
     message = nil
   }
 }

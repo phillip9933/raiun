@@ -18,6 +18,33 @@ final class TransferListFiltersTests: XCTestCase {
     XCTAssertFalse(filters.matches(entry(name: "photo.JPG", status: .failed, direction: .upload)))
   }
 
+  func testNativeNotesAndLongMarkdownExtensionMatchDocuments() {
+    var filters = TransferListFilters()
+    filters.fileType = .documents
+    for name in ["meeting.OCNOTE", "README.markdown"] {
+      XCTAssertTrue(filters.matches(entry(name: name, mime: "application/octet-stream")), name)
+      XCTAssertTrue(filters.matches(entry(name: name)), name)
+    }
+  }
+
+  func testGenericBinaryMimeUsesTheFilenameButSpecificMediaMimeTakesPriority() {
+    let media: [(String, TransferListFilters.FileType)] = [
+      ("photo.JPG", .images), ("clip.mp4", .videos), ("recording.m4a", .audio),
+    ]
+    var filters = TransferListFilters()
+    for (name, fileType) in media {
+      filters.fileType = fileType
+      XCTAssertTrue(
+        filters.matches(entry(name: name, mime: "Application/Octet-Stream; charset=binary")),
+        name)
+      XCTAssertFalse(filters.matches(entry(name: "unknown.bin", mime: "application/octet-stream")))
+    }
+    filters.fileType = .videos
+    XCTAssertTrue(filters.matches(entry(name: "clip.jpg", mime: "video/mp4")))
+    filters.fileType = .images
+    XCTAssertFalse(filters.matches(entry(name: "clip.jpg", mime: "video/mp4")))
+  }
+
   func testSucceededIncludesAlreadyPresentAndAttentionIncludesInterrupted() {
     var filters = TransferListFilters()
     filters.status = .succeeded
@@ -119,13 +146,14 @@ final class TransferListFiltersTests: XCTestCase {
   private func entry(
     name: String = "notes.txt", accountID: String = "account",
     status: TransferEntry.Status = .completed,
-    direction: TransferEntry.Direction = .download, startedAt: Date = Date()
+    direction: TransferEntry.Direction = .download, startedAt: Date = Date(), mime: String? = nil
   ) -> TransferEntry {
     let url = URL(string: "https://cloud.example.invalid/dav/")!
     return TransferEntry(
       id: "transfer", accountID: accountID,
       item: CloudItem(
-        id: "item", name: name, url: url, isFolder: false, size: 10, modifiedAt: nil, etag: nil),
+        id: "item", name: name, url: url, isFolder: false, size: 10, modifiedAt: nil, etag: nil,
+        listedContentType: mime),
       space: CloudSpace(id: "space", name: "Personal", davRoot: url, rootItemID: "root"),
       startedAt: startedAt, status: status, received: 0, direction: direction)
   }

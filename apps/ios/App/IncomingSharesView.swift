@@ -38,6 +38,7 @@ struct IncomingSharesView: View {
   @State private var selected: ShareHandoffMetadata?
   @State private var loading = true
   @State private var failed = false
+  @State private var uploadFailed = false
   @State private var closed = false
 
   private var current: Bool {
@@ -64,6 +65,11 @@ struct IncomingSharesView: View {
             Text("Share a file with Raiun from another app, then return here to upload it.")
               .fixedSize(horizontal: false, vertical: true)
           } else {
+            if uploadFailed {
+              Text("The upload could not be queued. Check the destination and your sign-in.")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("incoming-shares.upload-error")
+            }
             if skipped {
               Text("Some shared files could not be read. They were left in place.")
                 .fixedSize(horizontal: false, vertical: true)
@@ -73,6 +79,7 @@ struct IncomingSharesView: View {
             }
             ForEach(items, id: \.id) { file in
               Button {
+                uploadFailed = false
                 selected = file
               } label: {
                 VStack(alignment: .leading, spacing: 4) {
@@ -128,6 +135,7 @@ struct IncomingSharesView: View {
     advanced = !restart
     items = []
     failed = false
+    uploadFailed = false
     loading = true
     request = UUID()
   }
@@ -174,8 +182,11 @@ struct IncomingSharesView: View {
       try store.uploadIncomingShare(file, from: inbox, destination: destination)
       close()
     } catch {
-      failed = true
+      uploadFailed = true
       selected = nil
+      AccessibilityNotification.Announcement(
+        String(localized: "The upload could not be queued. Check the destination and your sign-in.")
+      ).post()
     }
   }
 

@@ -37,8 +37,13 @@ struct FolderOfflineDownloadSheet: View {
           Text(verbatim: access.name)
             .font(.headline)
             .fixedSize(horizontal: false, vertical: true)
-          if cleanupNeeded && report == nil {
-            Label("Retry local cleanup", systemImage: "exclamationmark.triangle")
+          if cleanupNeeded && !running {
+            Label(
+              "Close this review, then choose Retry local cleanup in Transfers.",
+              systemImage: "exclamationmark.triangle"
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("folder-offline.cleanup-required")
           }
           if let offer {
             review(offer)
@@ -64,6 +69,7 @@ struct FolderOfflineDownloadSheet: View {
       }
     }
     .accessibilityIdentifier("screen.folder-offline")
+    .privacySensitive()
     .interactiveDismissDisabled(running)
     .task(id: reviewID) {
       movedOffset = 0
@@ -85,7 +91,7 @@ struct FolderOfflineDownloadSheet: View {
       let saved =
         running
         ? offer.savedCount + report.result.saved : currentPlan?.savedCount
-      let incomplete = currentPlan?.remainingCount != 0
+      let incomplete = currentPlan.map { $0.remainingCount > 0 }
       Section {
         if let saved {
           LabeledContent("Saved offline", value: saved.formatted())
@@ -109,13 +115,19 @@ struct FolderOfflineDownloadSheet: View {
             Text("Saving files offline…")
           }
           Button("Cancel", role: .cancel) { downloads.cancel(scopeID: offer.id) }
-        } else if incomplete {
-          Button("Review remaining files", action: reviewAgain)
-            .disabled(downloads.running || cleanupNeeded)
+        } else if incomplete != false {
+          Button(
+            incomplete == true ? "Review remaining files" : "Review again", action: reviewAgain
+          )
+          .disabled(downloads.running || cleanupNeeded)
         }
       } footer: {
-        if !running && incomplete && !cleanupNeeded {
-          Text("Some files are still missing or out of date. Saved copies stay on this device.")
+        if !running && !cleanupNeeded {
+          if incomplete == true {
+            Text("Some files are still missing or out of date. Saved copies stay on this device.")
+          } else if incomplete == nil {
+            Text("Raiun could not verify which files are still missing.")
+          }
         }
       }
       .accessibilityIdentifier("folder-offline.progress")

@@ -45,6 +45,22 @@ struct SyncReviewProgress: Equatable {
   }
 }
 
+enum SyncReviewBackAction: Equatable {
+  case waitForTask
+  case close
+  case parent(compare: Bool)
+
+  init(hasActiveTask: Bool, isRoot: Bool, canCompare: Bool) {
+    if hasActiveTask {
+      self = .waitForTask
+    } else if isRoot {
+      self = .close
+    } else {
+      self = .parent(compare: canCompare)
+    }
+  }
+}
+
 struct FolderSyncReviewView: View {
   let pair: FolderSyncPair
   let session: AccountSearchContext
@@ -104,6 +120,9 @@ struct FolderSyncReviewView: View {
     visible && phase == .active && sceneRevision != nil && store.searchContextIsCurrent(session)
   }
   private var ready: Bool { current && task == nil && !runs.running }
+  private var backAction: SyncReviewBackAction {
+    SyncReviewBackAction(hasActiveTask: task != nil, isRoot: path.steps.isEmpty, canCompare: ready)
+  }
   private var automaticDownloadsEnabled: Bool { (refreshedPair ?? pair).automaticDownloads == true }
   private var automaticEditsEnabled: Bool { (refreshedPair ?? pair).syncsEdits }
   private var automaticSubfoldersEnabled: Bool {
@@ -241,19 +260,25 @@ struct FolderSyncReviewView: View {
             .disabled(!ready)
             .raiunSettingsRowSurface()
             if task != nil {
-              HStack {
-                ProgressView()
+              VStack(alignment: .leading, spacing: 8) {
                 if let batchProgress {
-                  Text("Verified \(batchProgress.verified) of \(batchProgress.total)")
+                  ProgressView(
+                    value: Double(batchProgress.verified), total: Double(batchProgress.total)
+                  ) {
+                    Text("Verified \(batchProgress.verified) of \(batchProgress.total)")
+                  }
                 } else if enablingAutomaticDownloads {
-                  Text("Enabling automatic transfers…")
+                  ProgressView("Enabling automatic transfers…")
                 } else if creatingFolder {
-                  Text("Creating folder…")
+                  ProgressView("Creating folder…")
                 } else {
-                  Text(comparing ? "Comparing files…" : "Copying file…")
+                  ProgressView(
+                    comparing ? LocalizedStringKey("Comparing files…") : "Copying file…")
                 }
-                Spacer()
-                Button("Stop", action: cancelTask)
+                Button(action: cancelTask) {
+                  Text("Stop").frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
               }
               .raiunSettingsRowSurface()
             }
@@ -342,16 +367,24 @@ struct FolderSyncReviewView: View {
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button("Back") {
-            if path.steps.isEmpty {
+            switch backAction {
+            case .waitForTask:
+              break
+            case .close:
               stop()
               dismiss()
-            } else if ready {
+            case .parent(let compareParent):
               path = path.parent
-              compare()
-            } else {
-              cancelTask()
+              if compareParent {
+                compare()
+              } else {
+                clearComparison()
+                stoppedBatch = nil
+                status = nil
+              }
             }
           }
+          .disabled(backAction == .waitForTask)
         }
       }
     }
@@ -483,15 +516,16 @@ struct FolderSyncReviewView: View {
 
   @ViewBuilder private var automaticRunStatus: some View {
     if automaticRunIsCurrentPair {
-      HStack {
-        ProgressView()
-        Text(
+      VStack(alignment: .leading, spacing: 8) {
+        ProgressView(
           automaticEditsEnabled
             ? LocalizedStringKey("Running automatic sync…") : "Downloading new cloud files…")
-        Spacer()
-        Button("Stop", action: cancelAutomaticRun)
-          .accessibilityIdentifier("sync.stopAutomaticDownloads")
-          .disabled(stoppingAutomaticRun)
+        Button(action: cancelAutomaticRun) {
+          Text("Stop").frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("sync.stopAutomaticDownloads")
+        .disabled(stoppingAutomaticRun)
       }
       .raiunSettingsRowSurface()
     }
@@ -730,8 +764,14 @@ struct FolderSyncReviewView: View {
             Text(explanation).font(.footnote).foregroundStyle(theme.mutedText)
           }
           if copy != nil {
-            Button(copyLabel(row)) { pending = row }
-              .buttonStyle(.borderless).disabled(!ready)
+            Button {
+              pending = row
+            } label: {
+              Text(copyLabel(row)).fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless).disabled(!ready)
+            .accessibilityValue(Text(verbatim: row.name))
           }
         }
         .raiunSettingsRowSurface()

@@ -35,11 +35,21 @@ struct ReceivedShareTransferView: View {
   @State private var staged: Selection?
   @State private var work: Task<Void, Never>?
   @State private var notice: LocalizedStringKey?
-  @State private var finished = false
+  @State private var submittedSelection: String?
+  @State private var cleanupFailed = false
+  @State private var stopping = false
+  @AccessibilityFocusState private var resultFocused: Bool
 
   private enum Selection {
     case file(UploadPickerCopy, nonce: UUID, uploadName: String)
     case folder(URL)
+
+    var displayName: String {
+      switch self {
+      case .file(_, _, let name): name
+      case .folder(let url): url.lastPathComponent
+      }
+    }
   }
 
   private var current: Bool {
@@ -49,7 +59,7 @@ struct ReceivedShareTransferView: View {
 
   private var ready: Bool {
     current && phase == .active && store.receivedSharesAreCurrent(context, in: owner)
-      && picker == nil && work == nil && !finished
+      && picker == nil && work == nil && submittedSelection == nil
   }
 
   var body: some View {
@@ -63,6 +73,12 @@ struct ReceivedShareTransferView: View {
           if let notice {
             Text(notice).fixedSize(horizontal: false, vertical: true)
               .accessibilityIdentifier("received-share-transfer.result")
+              .accessibilityFocused($resultFocused)
+              .onAppear { resultFocused = true }
+          }
+          if cleanupFailed {
+            Text("A temporary file could not be removed. Keep Raiun open and retry cleanup.")
+              .fixedSize(horizontal: false, vertical: true)
           }
         }
       }
@@ -70,9 +86,15 @@ struct ReceivedShareTransferView: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button(finished && work == nil ? "Done" : "Cancel") {
-            if let work { work.cancel() } else { dismiss() }
+          Button(submittedSelection != nil && work == nil ? "Done" : "Cancel") {
+            if let work {
+              stopping = true
+              work.cancel()
+            } else {
+              dismiss()
+            }
           }
+          .disabled(stopping && work != nil)
         }
       }
     }
@@ -108,19 +130,19 @@ struct ReceivedShareTransferView: View {
   @ViewBuilder private var review: some View {
     switch operation {
     case .upload:
-      LabeledContent("Folder") { Text(verbatim: destinationName) }
+      selectionDetail("Folder", value: destinationName)
       Text("Raiun adds a unique suffix to the filename in this shared folder.")
-      if case .file(_, _, let name) = staged {
-        LabeledContent("Name") { Text(verbatim: name) }
+      if let name = submittedSelection ?? staged?.displayName {
+        selectionDetail("Name", value: name)
       }
     case .save(_, let file):
-      LabeledContent("Name") { Text(verbatim: file.name) }
+      selectionDetail("Name", value: file.name)
       Text("The copy will be outside Raiun and may sync with the Files provider you choose.")
-      if case .folder(let folder) = staged {
-        LabeledContent("Folder") { Text(verbatim: folder.lastPathComponent) }
+      if let folder = submittedSelection ?? staged?.displayName {
+        selectionDetail("Folder", value: folder)
       }
     }
-    if !finished {
+    if submittedSelection == nil {
       Button(operation.isUpload ? "Choose file" : "Choose folder", systemImage: "folder") {
         guard ready, clearSelection() else { return }
         notice = nil
@@ -130,6 +152,14 @@ struct ReceivedShareTransferView: View {
       Button(operation.isUpload ? "Upload" : "Save a copy", action: submit)
         .disabled(!ready || staged == nil)
     }
+  }
+
+  private func selectionDetail(_ label: LocalizedStringKey, value: String) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(label).font(.headline)
+      Text(verbatim: value).fixedSize(horizontal: false, vertical: true)
+    }
+    .accessibilityElement(children: .combine)
   }
 
   private func selected(_ urls: [URL], request: UUID) {
@@ -166,7 +196,7 @@ struct ReceivedShareTransferView: View {
   private func submit() {
     guard ready, let choice = staged, let revision = store.appLock.activeSceneRevision(owner)
     else { return }
-    finished = true
+    submittedSelection = choice.displayName
     work = Task {
       defer {
         _ = clearSelection()
@@ -228,13 +258,14 @@ struct ReceivedShareTransferView: View {
       return true
     } catch {
       store.library.message = UploadPickerError.cleanup.localizedDescription
-      notice = "A temporary file could not be removed. Keep Raiun open and retry cleanup."
+      cleanupFailed = true
       return false
     }
   }
 
   private func invalidate() {
     picker = nil
+    submittedSelection = nil
     if let work { work.cancel() } else { clearSelection() }
   }
 }

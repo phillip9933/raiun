@@ -10,6 +10,7 @@ struct ReceivedShareDirectFileView: View {
   @Environment(\.scenePhase) private var phase
   @State private var state: LoadState = .checking
   @State private var saving: SaveSelection?
+  @State private var refresh = UUID()
 
   private struct Access: Equatable {
     let scene: AppLockSceneState.ID
@@ -22,6 +23,11 @@ struct ReceivedShareDirectFileView: View {
     let scene: AppLockSceneState.ID
     let admission: AppLockController.Admission
     var id: UUID { operation.id }
+  }
+
+  private struct LoadRequest: Equatable {
+    let access: Access?
+    let revision: UUID
   }
 
   private enum LoadState {
@@ -41,6 +47,7 @@ struct ReceivedShareDirectFileView: View {
 
   var body: some View {
     let access = current
+    let request = LoadRequest(access: access, revision: refresh)
     List {
       if let access {
         switch state {
@@ -66,6 +73,11 @@ struct ReceivedShareDirectFileView: View {
           }
         case .failed(let owner, let notice) where owner == access:
           Text(notice).fixedSize(horizontal: false, vertical: true)
+          Button("Refresh", systemImage: "arrow.clockwise") {
+            state = .checking
+            refresh = UUID()
+          }
+          .accessibilityIdentifier("received-direct-file.refresh")
         default:
           ProgressView("Checking shared file…")
         }
@@ -78,7 +90,7 @@ struct ReceivedShareDirectFileView: View {
     .opaqueNavigationBarOnModernIOS()
     .navigationTitle(access == nil ? Text("Shared with me") : Text(verbatim: share.name))
     .navigationBarTitleDisplayMode(.inline)
-    .task(id: access) { await load(access) }
+    .task(id: request) { await load(request) }
     .sheet(item: $saving) { selection in
       ReceivedShareTransferView(
         operation: selection.operation, context: context, share: share, destinationName: share.name,
@@ -110,17 +122,17 @@ struct ReceivedShareDirectFileView: View {
     }
   }
 
-  private func load(_ access: Access?) async {
-    guard !Task.isCancelled, access == current else { return }
+  private func load(_ request: LoadRequest) async {
+    guard !Task.isCancelled, request.access == current, request.revision == refresh else { return }
     state = .checking
-    guard let access else { return }
+    guard let access = request.access else { return }
     do {
       let file = try await store.prepareDirectReceivedFile(
         share, context: context, scene: access.scene, revision: access.revision)
-      guard !Task.isCancelled, current == access else { return }
+      guard !Task.isCancelled, current == access, request.revision == refresh else { return }
       state = .verified(access, file)
     } catch {
-      guard !Task.isCancelled, current == access else { return }
+      guard !Task.isCancelled, current == access, request.revision == refresh else { return }
       let notice =
         if case CloudError.responseTooLarge = error {
           LocalizedStringKey("This shared file exceeds the supported size.")

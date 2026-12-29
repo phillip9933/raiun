@@ -396,6 +396,13 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     }
   }
 
+  func dismissEditorKeyboard() {
+    guard phase == .visible, editingAdmission != nil, recheckAdmission(),
+      let browser, ownsPage(browser)
+    else { return }
+    browser.endEditing(true)
+  }
+
   private func ownsPage(_ webView: WKWebView) -> Bool {
     browser === webView && webView.url?.absoluteString == OCNoteReadOnlyAssets.page
   }
@@ -431,6 +438,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
         let state = OCNoteFormattingState(envelope)
       else {
         self.formatting.state = nil
+        self.checkEditingBridge(browser)
         return
       }
       self.formatting.state = state
@@ -454,6 +462,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
         // lets the same editor resume watching for subsequent edits.
         self.resumeChangesAfterSnapshot = true
         self.changeFailureHandler?()
+        self.checkEditingBridge(browser)
         return
       }
       // A late change cannot resurrect bytes superseded by an explicit snapshot.
@@ -469,6 +478,22 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
         self.changeFailureHandler?()
       }
       self.requestNextChange()
+    }
+  }
+
+  private func checkEditingBridge(_ webView: WKWebView) {
+    guard phase == .visible, editingAdmission != nil, recheckAdmission(), ownsPage(webView)
+    else { return }
+    webView.callAsyncJavaScript(
+      OCNoteEditableBridge.call, arguments: editArguments("status", value: ""), in: nil, in: .page
+    ) { [weak self, weak webView] result in
+      guard let self, let webView, self.recheckAdmission(), self.ownsPage(webView),
+        self.phase == .visible
+      else { return }
+      guard case .success(let status) = result, status as? String == "ready" else {
+        self.finish(.unavailable)
+        return
+      }
     }
   }
 
@@ -488,7 +513,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
     if let expectedSnapshotID {
       snapshotID = expectedSnapshotID
       // Let UIKit finish input before the editor blurs and waits one frame for its snapshot.
-      browser.endEditing(true)
+      dismissEditorKeyboard()
     }
     editOperation = EditOperation(ticket: ticket, completion: completion)
     editDeadline = Task { @MainActor [weak self] in
@@ -513,6 +538,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
         }
       case .failure:
         self.finishEditOperation(ticket, data: nil, successful: false)
+        self.checkEditingBridge(browser)
       }
     }
     return true
@@ -523,7 +549,7 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
       operation.ticket == ticket
     else { return }
     guard let browser, ownsPage(browser) else {
-      revoke()
+      finish(.unavailable)
       return
     }
 
@@ -549,17 +575,15 @@ final class OCNoteReadOnlyController: UIViewController, WKNavigationDelegate, WK
   private func finish(_ status: Status) {
     guard recheckAdmission() else { return }
     let callback = onStatus
-    onStatus = nil
     if status == .ready {
+      guard phase == .loadingNote else { return }
       deadline?.cancel()
       deadline = nil
       phase = .visible
       browser?.isHidden = false
       if editingAdmission != nil { requestNextFormatting() }
     } else {
-      let failure = changeFailureHandler
       revoke()
-      failure?()
     }
     callback?(status)
   }

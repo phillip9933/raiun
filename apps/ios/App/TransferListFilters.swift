@@ -90,7 +90,7 @@ struct TransferListFilters {
     switch status {
     case .all: break
     case .active: if !entry.status.isActive { return false }
-    case .attention: if entry.status != .failed && entry.status != .interrupted { return false }
+    case .attention: if !TransferDownloadRetryPolicy.needsAttention(entry) { return false }
     case .succeeded:
       if entry.status != .completed && entry.status != .alreadyPresent { return false }
     case .cancelled: if entry.status != .cancelled { return false }
@@ -114,13 +114,15 @@ struct TransferListFilters {
     let mime = entry.item.listedContentType?.split(separator: ";").first?
       .trimmingCharacters(in: .whitespaces).lowercased()
     let suffix = (entry.item.name as NSString).pathExtension.lowercased()
-    let type = mime.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: suffix)
+    let type =
+      mime.flatMap { $0 == "application/octet-stream" ? nil : UTType(mimeType: $0) }
+      ?? UTType(filenameExtension: suffix)
     if mime?.hasPrefix("image/") == true || type?.conforms(to: .image) == true { return .images }
     if mime?.hasPrefix("video/") == true || type?.conforms(to: .movie) == true { return .videos }
     if mime?.hasPrefix("audio/") == true || type?.conforms(to: .audio) == true { return .audio }
     let documents = [
-      "pdf", "txt", "md", "rtf", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
-      "odp", "epub",
+      "pdf", "txt", "md", "markdown", "ocnote", "rtf", "csv", "doc", "docx", "xls", "xlsx", "ppt",
+      "pptx", "odt", "ods", "odp", "epub",
     ]
     if mime?.hasPrefix("text/") == true || type?.conforms(to: .text) == true
       || type?.conforms(to: .pdf) == true || documents.contains(suffix)

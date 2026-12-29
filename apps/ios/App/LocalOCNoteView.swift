@@ -58,10 +58,12 @@ struct LocalOCNoteView: View {
   @State private var owner: OCNoteReadOnlyController?
   @State private var ready = false
   @State private var failure: LocalizedStringKey?
+  @State private var cloudReadFailed = false
 
   @State private var ownerID: UUID?
   @State private var editable = false
   @State private var document: Data?
+  @State private var observedCopy: Data?
   @State private var baseline: Data?
   @State private var editorBusy = false
   @State private var copy: CopyRequest?
@@ -148,6 +150,12 @@ struct LocalOCNoteView: View {
         ToolbarItem(placement: .cancellationAction) {
           Button("Close", role: .cancel, action: requestClose)
             .accessibilityIdentifier("local-note.close")
+        }
+        ToolbarItemGroup(placement: .keyboard) {
+          if editable && owner != nil && copy == nil {
+            Spacer()
+            Button("Done") { owner?.dismissEditorKeyboard() }
+          }
         }
         ToolbarItem(placement: .primaryAction) {
           if copy == nil && ready && !editable {
@@ -240,6 +248,8 @@ struct LocalOCNoteView: View {
             Text(failure).accessibilityIdentifier("local-note.error")
             if owner == nil && editable && document != nil {
               Button("Retry", action: retryEditor)
+            } else if owner == nil && cloudReadFailed {
+              Button("Retry", action: retryCloudRead).disabled(work != nil)
             }
           }
           .padding()
@@ -365,6 +375,17 @@ struct LocalOCNoteView: View {
     read(.files(url), revision: revision)
   }
 
+  private func retryCloudRead() {
+    guard cloudReadFailed, let cloudSelection, let readRevision, currentRead(readRevision),
+      work == nil
+    else {
+      return
+    }
+    failure = nil
+    cloudReadFailed = false
+    read(.cloud(cloudSelection), revision: readRevision)
+  }
+
   private func read(_ source: Source, revision: UUID) {
     let attempt = attempt
     work = Task {
@@ -392,6 +413,7 @@ struct LocalOCNoteView: View {
           return
         }
         if !Task.isCancelled {
+          cloudReadFailed = cloudSelection != nil
           failure =
             cloudSelection == nil ? importFailure(error) : "This note could not be displayed."
         }
@@ -418,6 +440,7 @@ struct LocalOCNoteView: View {
     self.editable = editable
     readRevision = revision
     failure = nil
+    cloudReadFailed = false
     let id = UUID()
     ownerID = id
     let admitted: @MainActor () -> Bool = {
@@ -443,6 +466,7 @@ struct LocalOCNoteView: View {
     owner?.revoke()
     owner = nil
     document = nil
+    observedCopy = nil
     baseline = nil
     editorBusy = false
     ready = false
@@ -459,7 +483,11 @@ struct LocalOCNoteView: View {
       preserveEditableSnapshot()
       failure = "This note uses an unsupported format."
     case .unavailable:
+      if editable && baseline != nil {
+        notice = "Retry opens the last captured copy. Recent edits may be missing."
+      }
       preserveEditableSnapshot()
+      cloudReadFailed = cloudSelection != nil
       failure = "This note could not be displayed."
     }
   }
@@ -495,7 +523,7 @@ struct LocalOCNoteView: View {
   }
 
   private func preserveEditableSnapshot() {
-    let retryBytes = editable ? document : nil
+    let retryBytes = editable ? (observedCopy ?? document) : nil
     detachOwner()
     document = retryBytes
   }
@@ -503,6 +531,7 @@ struct LocalOCNoteView: View {
   private func retryEditor() {
     guard editable, owner == nil, let document, let readRevision, currentRead(readRevision)
     else { return }
+    notice = nil
     mount(document, revision: readRevision, editable: true)
   }
 
@@ -512,6 +541,13 @@ struct LocalOCNoteView: View {
       guard self.ownerID == ownerID, currentRead(revision) else { return }
       if let bytes, (try? OCNoteImport.validateBytes(bytes)) != nil {
         baseline = bytes
+        // Only for an explicit retry in this admitted view. Save a copy always asks for a fresh snapshot.
+        owner.observeChanges { changed in
+          guard self.ownerID == ownerID, currentRead(revision), editable, let document,
+            (try? OCNoteImport.validateBytes(changed)) != nil
+          else { return }
+          observedCopy = changed == bytes ? document : changed
+        }
       } else {
         editingFailed(revision: revision)
       }

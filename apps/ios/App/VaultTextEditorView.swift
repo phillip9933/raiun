@@ -143,10 +143,6 @@
             }
             if let status = edit.status { Text(message(status)).font(.footnote) }
             if let result = edit.saveAsResult { Text(saveAsMessage(result)).font(.footnote) }
-            if edit.localSaveFailed {
-              Text("The encrypted draft could not be saved or removed.").font(.footnote)
-            }
-            if edit.busy { ProgressView() }
             if markdown {
               Button(
                 preview
@@ -175,6 +171,15 @@
                 .accessibilityIdentifier("vault.editor.empty")
             }
             if let rejection { Text(rejection).font(.footnote) }
+          }
+          if edit.localSaveFailed {
+            Text("The encrypted draft could not be saved or removed.")
+              .font(.footnote)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("vault.editor.local-save-error")
+          }
+          if edit.busy {
+            ProgressView().accessibilityIdentifier("vault.editor.progress")
           }
           if sourceFocused {
             HStack {

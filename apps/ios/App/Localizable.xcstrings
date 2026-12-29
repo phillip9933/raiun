@@ -1,6 +1,216 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Keep last recovery copy and close": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte Wiederherstellungskopie behalten und schließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conservar la última copia de recuperación y cerrar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conserver la dernière copie de récupération et fermer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最後の復元用コピーを残して閉じる"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter a última cópia de recuperação e fechar"
+          }
+        }
+      }
+    },
+    "Close without saving": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Speichern schließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar sin guardar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermer sans enregistrer"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存せずに閉じる"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar sem guardar"
+          }
+        }
+      }
+    },
+    "Raiun couldn’t read your latest edits. Closing won’t save them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun konnte deine letzten Änderungen nicht lesen. Beim Schließen werden sie nicht gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun no pudo leer tus últimos cambios. No se guardarán al cerrar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun n’a pas pu lire vos dernières modifications. Elles ne seront pas enregistrées à la fermeture."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最新の変更を読み込めませんでした。閉じると変更は保存されません。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun não conseguiu ler as últimas alterações. Estas não serão guardadas ao fechar."
+          }
+        }
+      }
+    },
+    "Retry opens the last captured copy. Recent edits may be missing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim erneuten Versuch wird die zuletzt erfasste Kopie geöffnet. Neuere Änderungen können fehlen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al volver a intentarlo se abre la última copia registrada. Es posible que falten cambios recientes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayer ouvre la dernière copie enregistrée. Des modifications récentes peuvent manquer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再試行すると、最後に記録したコピーを開きます。直近の変更が含まれていない場合があります。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao tentar novamente, é aberta a última cópia registada. Podem faltar alterações recentes."
+          }
+        }
+      }
+    },
+    "Close this review, then choose Retry local cleanup in Transfers.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließe diese Ansicht und wähle unter Übertragungen „Lokale Bereinigung erneut versuchen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cierra esta revisión y selecciona «Reintentar la limpieza local» en Transferencias."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermez cet aperçu, puis choisissez « Réessayer le nettoyage local » dans Transferts."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この確認画面を閉じて、「転送」で「ローカルのクリーンアップを再試行」を選択してください。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Feche esta revisão e escolha «Repetir limpeza local» em Transferências."
+          }
+        }
+      }
+    },
+    "Raiun could not verify which files are still missing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun konnte nicht prüfen, welche Dateien noch fehlen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun no pudo verificar qué archivos siguen faltando."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun n’a pas pu vérifier quels fichiers sont encore manquants."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raiun は、どのファイルがまだ不足しているか確認できませんでした。"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Raiun não conseguiu verificar que ficheiros ainda estão em falta."
+          }
+        }
+      }
+    },
     "Transfer diagnostics": {
       "extractionState": "manual",
       "localizations": {

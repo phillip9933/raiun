@@ -23,7 +23,9 @@ struct ExistingCloudNoteEditor: View {
   @State private var work: Task<Void, Never>?
   @State private var busy = false
   @State private var ready = false
-  @State private var failed = false
+  @State private var editorFailure: LocalizedStringKey?
+  @State private var retryable = false
+  @State private var lostEditor = false
   @State private var closing = false
   @State private var replaced = false
   @State private var reloadRequired = false
@@ -39,12 +41,12 @@ struct ExistingCloudNoteEditor: View {
   }
 
   private enum Confirmation: Equatable {
-    case discard, close
+    case discard, close, closeAfterFailure
 
     var title: LocalizedStringKey {
       switch self {
       case .discard: "Discard the saved draft?"
-      case .close: "Close this note?"
+      case .close, .closeAfterFailure: "Close this note?"
       }
     }
   }
@@ -57,6 +59,7 @@ struct ExistingCloudNoteEditor: View {
   }
   private var inputAdmitted: Bool {
     current && !latestOnly && !replaced && !reloadRequired && baseline != nil && !busy
+      && editorFailure == nil
       && copySnapshot == nil && handoff == nil
   }
   private var closeTitle: LocalizedStringKey { replaced ? "Done" : "Close" }
@@ -79,7 +82,7 @@ struct ExistingCloudNoteEditor: View {
               recovery(stale)
             }
             editor
-            if !latestOnly && !replaced && !reloadRequired {
+            if !latestOnly && !replaced && !reloadRequired && editorFailure == nil {
               editingControls
             }
             if let work {
@@ -113,6 +116,10 @@ struct ExistingCloudNoteEditor: View {
           .disabled(busy)
           .accessibilityIdentifier("cloud-note-editor.close")
       }
+      ToolbarItemGroup(placement: .keyboard) {
+        Spacer()
+        Button("Done") { owner?.dismissEditorKeyboard() }
+      }
     }
     .sheet(item: $handoff) { SendDraftView(review: $0) }
     .sheet(item: $copySnapshot) { copy in
@@ -135,6 +142,8 @@ struct ExistingCloudNoteEditor: View {
       switch action {
       case .discard:
         Button("Discard draft", role: .destructive, action: discard)
+      case .closeAfterFailure:
+        Button("Close without saving", role: .destructive) { exit() }
       case .close:
         Button("Save on this device") { saveOnDevice(andClose: true) }
         Button("Discard unsaved edits", role: .destructive) {
@@ -143,6 +152,10 @@ struct ExistingCloudNoteEditor: View {
         }
       }
       Button("Cancel", role: .cancel) {}
+    } message: { action in
+      if action == .closeAfterFailure {
+        Text("Raiun couldn’t read your latest edits. Closing won’t save them.")
+      }
     }
     .task { prepare() }
     .onChange(of: current, initial: true) { _, isCurrent in
@@ -156,14 +169,30 @@ struct ExistingCloudNoteEditor: View {
 
   private var editor: some View {
     ZStack(alignment: .topLeading) {
-      if let owner {
-        OCNoteReadOnlyView(owner: owner).frame(height: editorHeight)
-          .allowsHitTesting(inputAdmitted || latestOnly)
+      if let owner, let ownerID {
+        OCNoteReadOnlyView(owner: owner)
+          .id(ownerID)
+          .frame(height: editorHeight)
+          .opacity(ready && (baseline != nil || latestOnly) ? 1 : 0)
+          .allowsHitTesting(inputAdmitted || (latestOnly && ready))
+          .accessibilityHidden(!ready || (baseline == nil && !latestOnly))
           .accessibilityIdentifier("cloud-note-editor.document")
       }
-      if failed {
-        Text("This note could not be displayed.")
-          .fixedSize(horizontal: false, vertical: true)
+      if let editorFailure {
+        VStack(alignment: .leading) {
+          Text(editorFailure)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("cloud-note-editor.error")
+          if retryable && !replaced && !reloadRequired {
+            if lostEditor {
+              Text("Retry opens the last captured copy. Recent edits may be missing.")
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Button("Retry", action: retryEditor)
+              .disabled(busy)
+              .accessibilityIdentifier("cloud-note-editor.retry")
+          }
+        }
       } else if !ready || (baseline == nil && !latestOnly) {
         ProgressView("Opening note…")
       }
@@ -242,15 +271,26 @@ struct ExistingCloudNoteEditor: View {
   }
 
   private func prepare() {
-    guard current, owner == nil, !failed else { return }
+    guard current, owner == nil, editorFailure == nil else { return }
     savedDraft = session.initialDraft
-    if latestOnly {
-      mount(session.source.encodedBytes, editable: false)
+    mountCurrentDraft()
+  }
+
+  private func retryEditor() {
+    guard current, !busy, !replaced, !reloadRequired, owner == nil, retryable else { return }
+    mountCurrentDraft()
+  }
+
+  private func mountCurrentDraft() {
+    if latestOnly, let savedDraft {
+      let bytes =
+        comparisonVersion == .cloud ? session.source.encodedBytes : savedDraft.encodedBytes
+      mount(bytes, editable: false)
     } else if let recoveryKey, let bytes = store.cloudNoteRecovery.restored(for: recoveryKey) {
       message = "Recovered unsaved edits. Save on this device to keep them."
       mount(bytes, editable: true)
     } else {
-      if savedDraft != nil { recoveryStatus = .saved }
+      recoveryStatus = savedDraft == nil ? .idle : .saved
       mount(savedDraft?.encodedBytes ?? session.source.encodedBytes, editable: true)
     }
   }
@@ -287,7 +327,8 @@ struct ExistingCloudNoteEditor: View {
     owner?.revoke()
     baseline = nil
     ready = false
-    failed = false
+    editorFailure = nil
+    retryable = false
     mountedBytes = bytes
     let id = UUID()
     ownerID = id
@@ -303,10 +344,10 @@ struct ExistingCloudNoteEditor: View {
       case .ready:
         ready = true
         if editable { captureBaseline(ownerID: id) }
-      case .unsupported, .unavailable:
-        failed = true
-        owner?.revoke()
-        owner = nil
+      case .unsupported:
+        failEditor("This note uses an unsupported format.", retryable: false)
+      case .unavailable:
+        failEditor("This note could not be displayed.")
       }
     }
     if editable {
@@ -323,16 +364,37 @@ struct ExistingCloudNoteEditor: View {
     let started = owner?.requestSnapshot { bytes in
       guard current, ownerID == id else { return }
       guard let bytes, (try? OCNoteImport.validateBytes(bytes)) != nil else {
-        failed = true
+        failEditor("This note could not be edited.")
         return
       }
       baseline = bytes
-      owner?.observeChanges { changed in
-        guard ownerID == id, !replaced, !reloadRequired, let mountedBytes else { return }
+      let observing = owner?.observeChanges(onFailure: {
+        guard current, ownerID == id, !replaced, !reloadRequired else { return }
+        recoveryStatus = .failed
+      }) { changed in
+        guard current, ownerID == id, !replaced, !reloadRequired, let mountedBytes else { return }
+        guard (try? OCNoteImport.validateBytes(changed)) != nil else {
+          recoveryStatus = .failed
+          return
+        }
         checkpoint(changed == bytes ? mountedBytes : changed)
       }
+      if observing != true { recoveryStatus = .failed }
     }
-    if started != true { failed = true }
+    if started != true { failEditor("This note could not be edited.") }
+  }
+
+  private func failEditor(_ failure: LocalizedStringKey, retryable: Bool = true) {
+    lostEditor = lostEditor || baseline != nil
+    ownerID = nil
+    owner?.revoke()
+    owner = nil
+    ready = false
+    baseline = nil
+    mountedBytes = nil
+    busy = work != nil
+    editorFailure = failure
+    self.retryable = retryable
   }
 
   private func format(_ command: OCNoteFormattingCommand) {
@@ -360,6 +422,7 @@ struct ExistingCloudNoteEditor: View {
       busy = false
       guard let bytes, (try? OCNoteImport.validateBytes(bytes)) != nil else {
         message = "The note could not be saved."
+        recoveryStatus = .failed
         onFailure()
         return
       }
@@ -479,7 +542,11 @@ struct ExistingCloudNoteEditor: View {
 
   private func askToClose() {
     guard inputAdmitted else {
-      exit()
+      if lostEditor && editorFailure != nil {
+        confirmation = .closeAfterFailure
+      } else {
+        exit()
+      }
       return
     }
     snapshot(

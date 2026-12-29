@@ -101,11 +101,58 @@ final class DocumentEditorUndoUITests: XCTestCase {
   }
 
   @MainActor
-  private func launch() -> XCUIApplication {
+  func testNoteOrderAtAccessibilitySizeKeepsArrowsIndependentAndResetPending() {
+    continueAfterFailure = false
+    let app = launch(noteFormatting: true)
+    defer { app.terminate() }
+    let up = app.buttons["ocnote.formatting.move-up.bold"]
+    let down = app.buttons["ocnote.formatting.move-down.bold"]
+    let reset = app.buttons["ocnote.formatting.order-reset"]
+    let save = app.buttons["ocnote.formatting.order-save"]
+    let cancel = app.buttons["ocnote.formatting.order-cancel"]
+    func reviewOrder() {
+      let menu = app.buttons["ocnote.formatting.overflow"]
+      XCTAssertTrue(menu.waitForExistence(timeout: 5))
+      menu.tap()
+      let edit = app.buttons["ocnote.formatting.rearrange"]
+      XCTAssertTrue(edit.waitForExistence(timeout: 5))
+      edit.tap()
+      XCTAssertTrue(up.waitForExistence(timeout: 5))
+    }
+
+    reviewOrder()
+    XCTAssertFalse(up.isEnabled)
+    XCTAssertFalse(reset.isEnabled)
+    XCTAssertTrue(down.isHittable)
+    XCTAssertFalse(up.frame.intersects(down.frame))
+    down.tap()
+    XCTAssertTrue(up.isEnabled)
+    XCTAssertTrue(reset.isEnabled)
+    save.tap()
+    XCTAssertTrue(save.waitForNonExistence(timeout: 5))
+
+    reviewOrder()
+    XCTAssertTrue(up.isEnabled)
+    reset.tap()
+    XCTAssertFalse(up.isEnabled)
+    cancel.tap()
+    XCTAssertTrue(cancel.waitForNonExistence(timeout: 5))
+
+    reviewOrder()
+    XCTAssertTrue(up.isEnabled)
+    up.tap()
+    XCTAssertFalse(up.isEnabled)
+    XCTAssertFalse(reset.isEnabled)
+    save.tap()
+  }
+
+  @MainActor
+  private func launch(noteFormatting: Bool = false) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = [
       "--ui-testing", "--ui-document-editor-history-test", "--ui-theme", "light",
     ]
+    if noteFormatting { app.launchArguments.append("--ui-note-formatting-test") }
     app.launchEnvironment["RAIUN_UI_EDITOR_TOOLBAR_FIXTURE"] = UUID().uuidString
     app.launch()
     return app

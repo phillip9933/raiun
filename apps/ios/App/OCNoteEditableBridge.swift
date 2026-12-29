@@ -184,6 +184,7 @@ enum OCNoteEditableBridge {
 
     Object.defineProperty(window, key, { value: async (ticket, operation, value) => {
       if (ticket !== owner || !ownsPage()) throw new Error('Unexpected note session');
+      if (operation === 'status') return status;
       if (operation === 'retire') {
         retire();
         return 'retired';

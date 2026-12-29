@@ -236,6 +236,35 @@ final class OCNoteEditableBridgeTests: XCTestCase {
     XCTAssertEqual(discarded, .completed)
   }
 
+  func testContentProcessFailureAfterReadyReportsTerminalStatusOnce() async throws {
+    let ready = expectation(description: "Editor ready")
+    let failed = expectation(description: "Editor retired after process failure")
+    var statuses: [OCNoteReadOnlyController.Status] = []
+    let owner = makeOwner(
+      editingAdmitted: { true },
+      onStatus: { status in
+        statuses.append(status)
+        if status == .ready { ready.fulfill() }
+        if status == .unavailable { failed.fulfill() }
+      })
+    let (window, previousKey) = try mount(owner)
+    defer {
+      owner.revoke()
+      unmount(window, previousKey: previousKey)
+    }
+    let mounted = await XCTWaiter().fulfillment(of: [ready], timeout: Self.initialLoadWait)
+    XCTAssertEqual(mounted, .completed)
+    let page = try XCTUnwrap(owner.view.subviews.compactMap { $0 as? WKWebView }.first)
+    XCTAssertTrue(owner.requestSnapshot { _ in XCTFail("Retired editor published a snapshot.") })
+    owner.webViewWebContentProcessDidTerminate(page)
+    owner.webViewWebContentProcessDidTerminate(page)
+    let reported = await XCTWaiter().fulfillment(of: [failed], timeout: 3)
+    XCTAssertEqual(reported, .completed)
+    XCTAssertEqual(statuses, [.ready, .unavailable])
+    XCTAssertTrue(owner.view.subviews.isEmpty)
+    XCTAssertFalse(owner.requestSnapshot { _ in XCTFail("Retired editor published bytes.") })
+  }
+
   private func makeOwner(
     source: String = OCNoteEditableBridgeTests.note,
     editingAdmitted: (@MainActor () -> Bool)? = nil,

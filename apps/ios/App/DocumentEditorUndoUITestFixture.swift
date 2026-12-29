@@ -35,6 +35,17 @@
     }
 
     var body: some View {
+      if let preferences, ProcessInfo.processInfo.arguments.contains("--ui-note-formatting-test") {
+        OCNoteFormattingMenu(format: { _ in })
+          .defaultAppStorage(preferences)
+          .dynamicTypeSize(.accessibility2)
+          .padding()
+      } else {
+        textEditor
+      }
+    }
+
+    private var textEditor: some View {
       VStack(alignment: .leading, spacing: 16) {
         Text("Synthetic text editor")
         DocumentEditorTools(

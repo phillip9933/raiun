@@ -152,6 +152,56 @@ enum DocumentSourceEdit: String, CaseIterable {
   import RaiunCore
   import SwiftUI
 
+  struct EditorActionOrderRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.raiunTheme) private var theme
+    let title: LocalizedStringKey
+    let id: String
+    let identifier: String
+    let isFirst: Bool
+    let isLast: Bool
+    let move: (Int) -> Void
+
+    var body: some View {
+      let layout =
+        typeSize.isAccessibilitySize
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+        : AnyLayout(HStackLayout(spacing: 8))
+      layout {
+        Text(title)
+          .fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+        HStack(spacing: 8) {
+          Button {
+            move(-1)
+          } label: {
+            Label("Move action up", systemImage: "arrow.up")
+              .frame(minWidth: 44, minHeight: 44)
+              .contentShape(Rectangle())
+          }
+          .disabled(isFirst)
+          .accessibilityValue(Text(title))
+          .accessibilityIdentifier(identifier + ".move-up." + id)
+          Button {
+            move(1)
+          } label: {
+            Label("Move action down", systemImage: "arrow.down")
+              .frame(minWidth: 44, minHeight: 44)
+              .contentShape(Rectangle())
+          }
+          .disabled(isLast)
+          .accessibilityValue(Text(title))
+          .accessibilityIdentifier(identifier + ".move-down." + id)
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .tint(theme.accent)
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier(identifier + ".order-row." + id)
+    }
+  }
+
   struct DocumentEditorTools: View {
     @Environment(\.raiunTheme) private var theme
     @Binding var text: String
@@ -307,36 +357,13 @@ enum DocumentSourceEdit: String, CaseIterable {
         List {
           ForEach(Array(draftOrder.enumerated()), id: \.element) { index, id in
             if let action = actions.first(where: { $0.id == id }) {
-              HStack(spacing: 8) {
-                Text(action.title)
-                  .fixedSize(horizontal: false, vertical: true)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                Button {
-                  draftOrder = DocumentEditorToolbarOrder.moving(
-                    id, by: -1, in: draftOrder, markdown: markdown)
-                } label: {
-                  Image(systemName: "arrow.up")
-                    .frame(minWidth: 44, minHeight: 44)
-                }
-                .disabled(index == 0)
-                .accessibilityLabel("Move action up")
-                .accessibilityValue(Text(action.title))
-                .accessibilityIdentifier(identifier + ".move-up." + id)
-                Button {
-                  draftOrder = DocumentEditorToolbarOrder.moving(
-                    id, by: 1, in: draftOrder, markdown: markdown)
-                } label: {
-                  Image(systemName: "arrow.down")
-                    .frame(minWidth: 44, minHeight: 44)
-                }
-                .disabled(index == draftOrder.count - 1)
-                .accessibilityLabel("Move action down")
-                .accessibilityValue(Text(action.title))
-                .accessibilityIdentifier(identifier + ".move-down." + id)
+              EditorActionOrderRow(
+                title: action.title, id: id, identifier: identifier,
+                isFirst: index == 0, isLast: index == draftOrder.count - 1
+              ) { offset in
+                draftOrder = DocumentEditorToolbarOrder.moving(
+                  id, by: offset, in: draftOrder, markdown: markdown)
               }
-              .buttonStyle(.borderless)
-              .accessibilityElement(children: .contain)
-              .accessibilityIdentifier(identifier + ".order-row." + id)
             }
           }
         }

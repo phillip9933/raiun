@@ -5,6 +5,21 @@ import XCTest
 @testable import Raiun
 
 final class FolderBackupHealthTests: XCTestCase {
+  func testSyncBackWaitsForOwnedWorkButCanLeaveNestedReviewDuringOtherRuns() {
+    for isRoot in [true, false] {
+      XCTAssertEqual(
+        SyncReviewBackAction(hasActiveTask: true, isRoot: isRoot, canCompare: false), .waitForTask)
+    }
+    XCTAssertEqual(
+      SyncReviewBackAction(hasActiveTask: false, isRoot: false, canCompare: false),
+      .parent(compare: false))
+    XCTAssertEqual(
+      SyncReviewBackAction(hasActiveTask: false, isRoot: false, canCompare: true),
+      .parent(compare: true))
+    XCTAssertEqual(
+      SyncReviewBackAction(hasActiveTask: false, isRoot: true, canCompare: false), .close)
+  }
+
   func testInterruptedSelectionDistinguishesPreflightFromUnconfirmedChange() {
     var progress = SyncReviewProgress(total: 5)
     XCTAssertEqual(progress.untouched, 5)

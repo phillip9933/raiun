@@ -66,44 +66,38 @@ struct OCNoteFormattingMenu: View {
         List(Array(draftOrder.enumerated()), id: \.element) { entry in
           let (index, id) = entry
           if let action = actions.first(where: { $0.id == id }) {
-            HStack {
-              Label(action.title, systemImage: action.symbol)
-              Spacer(minLength: 12)
-              Button {
-                move(id, by: -1)
-              } label: {
-                Image(systemName: "arrow.up")
-                  .frame(minWidth: 44, minHeight: 44)
-                  .contentShape(Rectangle())
-              }
-              .accessibilityLabel("Move up")
-              .disabled(index == 0)
-              Button {
-                move(id, by: 1)
-              } label: {
-                Image(systemName: "arrow.down")
-                  .frame(minWidth: 44, minHeight: 44)
-                  .contentShape(Rectangle())
-              }
-              .accessibilityLabel("Move down")
-              .disabled(index == draftOrder.count - 1)
+            EditorActionOrderRow(
+              title: action.title, id: id, identifier: "ocnote.formatting",
+              isFirst: index == 0, isLast: index == draftOrder.count - 1
+            ) { offset in
+              move(id, by: offset)
             }
           }
         }
-        .navigationTitle("Formatting")
+        .navigationTitle("Rearrange actions")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button("Cancel") { editingOrder = false }
+              .accessibilityIdentifier("ocnote.formatting.order-cancel")
           }
           ToolbarItem(placement: .confirmationAction) {
             Button("Save") {
               savedOrder = draftOrder.joined(separator: ",")
               editingOrder = false
             }
+            .accessibilityIdentifier("ocnote.formatting.order-save")
+          }
+          ToolbarItem(placement: .bottomBar) {
+            Button("Reset") {
+              draftOrder = actions.map(\.id)
+            }
+            .disabled(draftOrder == actions.map(\.id))
+            .accessibilityIdentifier("ocnote.formatting.order-reset")
           }
         }
       }
-      .presentationDetents([.medium, .large])
+      .presentationDetents([.large])
     }
   }
 
@@ -145,10 +139,11 @@ struct OCNoteFormattingMenu: View {
         .disabled(!available(action.command))
       }
       if !hidden.isEmpty { Divider() }
-      Button("Edit", systemImage: "arrow.up.arrow.down") {
+      Button("Rearrange actions", systemImage: "slider.horizontal.3") {
         draftOrder = orderedActions.map(\.id)
         editingOrder = true
       }
+      .accessibilityIdentifier("ocnote.formatting.rearrange")
     } label: {
       Image(systemName: "ellipsis")
         .font(.system(size: 19))
